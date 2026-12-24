@@ -59,14 +59,24 @@ public class CrossplayTest implements RoomLink.Listener {
             next();
             assertEquals(Game.Phase.LIVE, game.phase);
             for (int ammo = 5; ammo >= 0; ammo--) {
-                act(Game.Action.FIRE, Game.Zone.MISS);
+                assertFalse(game.active);
+                act(Game.Action.FIRE, Game.Zone.HEAD);
+                assertEquals(Game.Zone.MISS, game.effect.zone());
+                assertEquals(100,game.friend.hp());
                 assertEquals(ammo,game.me.ammo());
             }
             assertTrue(game.me.reloading());
             next();
             assertEquals(6,game.me.ammo());
+            act(Game.Action.HELD,Game.Zone.MISS);
+            assertTrue(game.active);
+            act(Game.Action.FLAT,Game.Zone.MISS);
+            assertFalse(game.active);
+            act(Game.Action.HELD,Game.Zone.MISS);
+            assertTrue(game.active);
             int hp = 100;
             for (Game.Zone zone : new Game.Zone[]{Game.Zone.HEAD,Game.Zone.ARM,Game.Zone.LEG,Game.Zone.TORSO}) {
+                instrumentation.runOnMainSync(() -> link.send(game,Game.Action.HELD,Game.Zone.MISS));
                 act(Game.Action.FIRE,zone);
                 assertEquals(zone,game.effect.zone());
                 if (zone == Game.Zone.HEAD) {

@@ -158,6 +158,17 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                 }
                 return
             }
+            // Use exposure time, so a frame already queued at tap time cannot confirm a hit.
+            let age = CMClockGetTime(CMClockGetHostTimeClock()).seconds - CMSampleBufferGetPresentationTimeStamp(sample).seconds
+            let captured = now - max(0,age)
+            let id = frameScanID
+            var result: Sight?
+            defer {
+                let current = result ?? tracker.sample([],badge:nil,at:captured)
+                DispatchQueue.main.async {
+                    if id == self.scanID && self.requested { self.onSight(current) }
+                }
+            }
             let requests: [VNRequest] = expectedBadge == nil ? [body] : [body, barcode]
             guard (try? handler.perform(requests)) != nil else { return }
             var badge: CGPoint?
@@ -180,17 +191,12 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                 }) else { return nil }
                 return Candidate(pose:pose,color:color)
             }
-            let current: Sight
             if people.count < (body.results?.count ?? 0) && (body.results?.count ?? 0) > 1 {
-                current = Sight(crowded:true, capturedAt:now)
+                result = Sight(crowded:true, capturedAt:captured)
             } else {
-                current = tracker.sample(people, badge:badge, at:now)
+                result = tracker.sample(people, badge:badge, at:captured)
             }
-            if current.verified { expectedBadge = nil }
-            let id = frameScanID
-            DispatchQueue.main.async {
-                if id == self.scanID && self.requested { self.onSight(current) }
-            }
+            if result?.verified == true { expectedBadge = nil }
         }
     }
 }

@@ -8,7 +8,7 @@ import java.util.Base64;
 // Matches Room.swift. Only the derived service name is advertised on the LAN.
 final class Room {
     static final String SERVICE = "_popback._tcp.";
-    private static final String PREFIX = "popback/2/";
+    private static final String PREFIX = "popback/3/";
     private static final String HEX = "0123456789ABCDEF";
     final byte[] secret;
     final String name;

@@ -48,10 +48,33 @@ struct Rules {
         precondition(act(.rescan,.guest,6.1)?.duel.scanning == .guest)
         precondition(act(.fire(zone:.head),.host,6.1) == nil)
         precondition(act(.verified,.guest,6.2)?.duel.scanning == nil)
+        var table = game
+        _ = table.apply(.held,from:.host,now:6.21)
+        precondition(table.apply(.fire(zone:.head),from:.host,now:6.22)?.event == .fire(.host,.miss))
+        precondition(table.apply(.held,from:.guest,now:6.23)?.duel.active == true)
+        _ = table.apply(.fire(zone:.head),from:.host,now:6.24)
+        precondition(table.apply(.flat,from:.guest,now:6.25)?.duel.active == false)
+        _ = table.tick(6.4)
+        precondition(table.duel[.guest].hp == 100 && table.duel[.host].ammo == 4)
+        _ = table.apply(.held,from:.guest,now:6.41)
+        precondition(table.tick(6.75)?.duel.active == false)
+        precondition(table.apply(.fire(zone:.torso),from:.guest,now:6.76)?.event == .fire(.guest,.miss))
+        var grip = Grip()
+        for at in [1.0,1.05,1.10] { grip.sample(x:1,y:0,z:0,at:at) }
+        precondition(grip.held(1.12) && !grip.held(1.4))
+        for z in [1.0,-1.0] {
+            grip.sample(x:0,y:0,z:z,at:1.15)
+            precondition(!grip.held(1.16))
+        }
+        print("PASS: both screens must be raised, dropped phone cancels in-flight hit, heartbeat timeout")
+        _ = act(.held,.host,6.28)
+        _ = act(.held,.guest,6.29)
         for zone: HitZone in [.arm,.leg,.torso] {
             precondition(act(.fire(zone:zone),.host,6.3)?.event == .fire(.host,zone))
         }
         precondition(game.tick(6.5)?.duel[.guest].hp == 48)
+        _ = act(.held,.host,6.99)
+        _ = act(.held,.guest,6.99)
         precondition(act(.fire(zone:.head),.guest,7) != nil)
         precondition(act(.fire(zone:.head),.host,7) != nil)
         precondition(act(.fire(zone:.head),.guest,7.1) != nil)
@@ -63,6 +86,9 @@ struct Rules {
         precondition(act(.ready,.host,8)?.duel.round == 2)
         precondition(game.tick(11)?.duel[.guest].hp == 100)
         precondition(game.receive(Request(round:1,serial:2,move:.reload),now:11) == nil)
+        precondition(!game.duel.active)
+        _ = act(.held,.host,11)
+        _ = act(.held,.guest,11)
         for _ in 0..<2 { _ = act(.fire(zone:.head),.guest,11) }
         precondition(game.tick(11.2)?.duel.winner == .guest)
         var parser = PacketBuffer()
@@ -83,6 +109,12 @@ struct Rules {
         precondition(pose.hit() == .torso && pose.hit(.init(x:0.5,y:0.22)) == .head)
         precondition(pose.hit(.init(x:0.36,y:0.40)) == .arm && pose.hit(.init(x:0.42,y:0.76)) == .leg)
         precondition(pose.hit(.init(x:0.8,y:0.8)) == .miss)
+        var partialPose = pose
+        partialPose.leftHip = nil
+        precondition(partialPose.hit() == .miss)
+        partialPose = pose
+        partialPose.nose = nil
+        precondition(partialPose.hit() == .miss)
         var tracker = RivalTracker()
         let rival = Candidate(pose:pose,color:[1,0,0])
         let stranger = Candidate(pose:pose,color:[0,0,1])
@@ -91,6 +123,17 @@ struct Rules {
         precondition(!tracker.sample([rival,stranger],badge:pose.shoulder,at:0).verified)
         let enrolled = tracker.sample([rival],badge:pose.shoulder,at:1)
         precondition(enrolled.damageZone(1.1) == .torso && enrolled.damageZone(1.3) == .miss)
+        var shots = ShotQueue()
+        shots.tap(.torso,at:1.05)
+        precondition(shots.resolve(enrolled,active:true,now:1.06).isEmpty)
+        precondition(shots.resolve(Sight(capturedAt:1.07),active:true,now:1.1) == [.miss])
+        shots.tap(.torso,at:1.11)
+        shots.tap(.head,at:1.12)
+        let fresh = tracker.sample([rival],badge:nil,at:1.13)
+        precondition(shots.resolve(fresh,active:true,now:1.14) == [.torso,.miss])
+        shots.tap(.torso,at:1.15)
+        precondition(shots.resolve(fresh,active:true,now:1.41) == [.miss])
+        print("PASS: no inferred torso, reject stale aim and missing post-tap frame, preserve rapid shots")
         precondition(tracker.sample([stranger],badge:nil,at:1.2).damageZone(1.2) == .miss)
         precondition(tracker.sample([rival,stranger],badge:nil,at:1.3).damageZone(1.3) == .miss)
         for time in [4.0,4.1,4.2] { precondition(!tracker.sample([rival],badge:nil,at:time).fresh(time)) }

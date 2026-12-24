@@ -13,12 +13,16 @@ struct Pose {
     var heightUnit: CGFloat { width * aspect }
     var hips: CGPoint {
         guard let a = leftHip, let b = rightHip else {
-            return CGPoint(x:shoulder.x,y:shoulder.y + heightUnit * 1.18)
+            return shoulder
         }
         return CGPoint(x:(a.x+b.x)/2,y:(a.y+b.y)/2)
     }
     var valid: Bool {
-        width > 0.043 && abs(left.y-right.y) < heightUnit * 0.82 && hips.y > shoulder.y + 0.05
+        guard let face, let leftHip, let rightHip, width > 0.043,
+              abs(left.y-right.y) < heightUnit * 0.82 else { return false }
+        return face.y < shoulder.y && abs(face.x-shoulder.x) < width*0.8 &&
+            min(leftHip.y,rightHip.y) > shoulder.y + 0.05 &&
+            [face,left,right,leftHip,rightHip].allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) }
     }
 
     var face: CGPoint? {
@@ -93,7 +97,7 @@ struct Sight: Equatable {
     var capturedAt = -Double.infinity
 
     func fresh(_ now: Double) -> Bool {
-        label != nil && verified && !crowded && (0...0.28).contains(now-capturedAt)
+        label != nil && verified && !crowded && (0...0.20).contains(now-capturedAt)
     }
     func damageZone(_ now: Double) -> HitZone { fresh(now) ? zone : .miss }
 
@@ -104,6 +108,38 @@ struct Sight: Equatable {
         let y = size.height/2 + (p.y-0.5)*h
         guard x >= 0, x <= size.width, y <= size.height else { return nil }
         return CGPoint(x:max(68,min(size.width-68,x)),y:max(24,y-15))
+    }
+}
+
+// A horizontal phone (either face), stale sensor or violent movement disarms immediately.
+struct Grip {
+    private var last = -Double.infinity
+    private var count = 0
+    mutating func sample(x: Double, y: Double, z: Double, at now: Double) {
+        let g = sqrt(x*x + y*y + z*z)
+        if now-last > 0.25 { count = 0 }
+        count = (0.65...1.35).contains(g) && abs(z) < g*0.80 ? min(3,count+1) : 0
+        last = now
+    }
+    func held(_ now: Double) -> Bool { count >= 3 && (0...0.25).contains(now-last) }
+}
+
+// A tap can only keep its original hit if the first frame after it agrees.
+// Preserve tap order, including rapid shots, and fail closed when frames stop.
+struct ShotQueue {
+    private var pending: [(time: Double, zone: HitZone)] = []
+    mutating func tap(_ zone: HitZone, at now: Double) {
+        if pending.count < Player.capacity { pending.append((now,zone)) }
+    }
+    mutating func resolve(_ sight: Sight, active: Bool, now: Double) -> [HitZone] {
+        var result: [HitZone] = []
+        while let shot = pending.first {
+            let eligible = active && shot.zone != .miss && now-shot.time <= 0.24
+            if eligible && sight.capturedAt <= shot.time { break }
+            result.append(eligible && sight.damageZone(now) == shot.zone ? shot.zone : .miss)
+            pending.removeFirst()
+        }
+        return result
     }
 }
 

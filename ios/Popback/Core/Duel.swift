@@ -68,7 +68,7 @@ struct Player: Equatable, Codable {
 }
 
 enum Move: Equatable, Codable {
-    case verified, rescan, ready, fire(zone: HitZone), reload
+    case verified, rescan, ready, held, flat, fire(zone: HitZone), reload
 }
 
 struct Request: Codable, Equatable {
@@ -95,6 +95,12 @@ struct Duel: Equatable, Codable {
         let due: Double
     }
     private var bolts: [Bolt] = []
+    private(set) var active = false
+
+    mutating func setActive(_ enabled: Bool) {
+        active = enabled && phase == .live && scanning == nil
+        if !active { bolts.removeAll() }
+    }
 
     subscript(side: Side) -> Player {
         get { side == .host ? a : b }
@@ -117,6 +123,7 @@ struct Duel: Equatable, Codable {
         }
         if !bothAlive && bolts.isEmpty {
             phase = .finished
+            setActive(false)
             winner = a.hp == b.hp ? nil : a.hp > b.hp ? .host : .guest
             a.ready = false
             b.ready = false
@@ -129,6 +136,7 @@ struct Duel: Equatable, Codable {
         advance(now)
         if move == .rescan, phase == .live, scanning == nil, bothAlive, bolts.isEmpty {
             self[side].verified = false
+            setActive(false)
             return nil
         }
         if move == .verified, phase == .lobby || phase == .live, side == scanning {
@@ -151,8 +159,9 @@ struct Duel: Equatable, Codable {
         switch move {
         case .reload:
             return self[side].reload(now) ? .reload(side) : nil
-        case .fire(let zone):
+        case .fire(let requested):
             guard self[side].shoot(now) else { return nil }
+            let zone: HitZone = active ? requested : .miss
             if zone != .miss {
                 bolts.append(Bolt(target:side.other, damage:zone.damage, due:now+0.14))
             }
@@ -173,6 +182,13 @@ struct Referee {
     private(set) var duel = Duel()
     private var lastGuestSerial = 0
     private var revision = 0
+    // Only the host clock is authoritative. Neither phone has to aim back.
+    private var heldUntil: [Side: Double] = [:]
+
+    private mutating func checkPresence(_ now: Double) {
+        if duel.phase != .live || duel.scanning != nil { heldUntil.removeAll() }
+        duel.setActive(heldUntil[.host, default: 0] > now && heldUntil[.guest, default: 0] > now)
+    }
 
     mutating func snapshot(now: Double, event: Effect? = nil) -> Snapshot {
         revision += 1
@@ -181,6 +197,7 @@ struct Referee {
 
     mutating func tick(_ now: Double) -> Snapshot? {
         let before = duel
+        checkPresence(now)
         duel.advance(now)
         guard before != duel else { return nil }
         return snapshot(now: now)
@@ -188,7 +205,13 @@ struct Referee {
 
     mutating func apply(_ move: Move, from side: Side, now: Double) -> Snapshot? {
         let before = duel
+        checkPresence(now)
+        if move == .held || move == .flat {
+            heldUntil[side] = move == .held ? now + 0.5 : nil
+            checkPresence(now)
+        }
         let event = duel.apply(move, from: side, now: now)
+        if duel.scanning != nil || duel.phase != .live { heldUntil.removeAll() }
         guard before != duel else { return nil }
         return snapshot(now: now, event: event)
     }

@@ -1,6 +1,6 @@
 // npm ci && npm run render on macOS with ffmpeg. No camera, network, or audio track.
 import { createCanvas, loadImage, Path2D, GlobalFonts } from '@napi-rs/canvas'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url'
 process.chdir(fileURLToPath(new URL('.', import.meta.url)))
 const resources = '../../android/app/src/main/res'
 const sheet = await loadImage(resources + '/drawable-nodpi/blaster.webp')
-const panels = JSON.parse(readFileSync(resources + '/raw/display.json'))
 const out = '../../ios/Popback/Resources/tutorial.mp4'
 const fps = 30, seconds = 15.5
 const surface = createCanvas(1440,720), c = surface.getContext('2d')
@@ -272,16 +271,11 @@ function scope(col,locked) {
     disc(0,0,3.4,col)
   })
 }
-function gun(ammo,kick,reload) {
+function gun(kick,reload) {
   const n=reload>=0 && reload<.9 ? Math.min(35,9+Math.floor(30*reload)):
     kick>=0 && kick<.27 ? Math.min(8,1+Math.floor(30*kick)):0
   group(381,319-416*.46,()=>{
     c.drawImage(sheet,n%6*608,Math.floor(n/6)*416,608,416,0,0,608,416)
-    const [ax,ay,bx,by,,,dx,dy]=panels[n]
-    c.transform((bx-ax)/160,(by-ay)/160,(dx-ax)/123,(dy-ay)/123,ax,ay)
-    const col=ammo?mint:orange
-    text('0'+ammo,80,80,87,col,'Arial',700)
-    for(let i=0;i<ammo;i++)box(4+27*i,103,21,11,3,col)
   },.46)
 }
 function health(x,hp,lift) {
@@ -364,7 +358,7 @@ function demo(t) {
   backdrop(t,pan*.6)
   group(0,lift,()=>friend(360+pan,t,-1,Math.exp(-incoming*incoming/.02),false))
   health(360+pan, hp,lift)
-  gun(ammo,shot,reload)
+  gun(shot,reload)
   if (locked && shots>0 && hit>=0 && hit<.52 && impacts[shots-1]) {
     burst(360,180,hit,mint)
     const damage=['ตัว −25','แขน −15','หัว −50'][shots-1]

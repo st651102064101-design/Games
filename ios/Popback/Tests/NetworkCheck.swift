@@ -27,8 +27,11 @@ struct NetworkCheck {
             host.send(.state(state))
             switch request.serial {
             case 1: host.send(.state(judge.apply(.ready,from:.host,now:t)!))
-            case 2: host.send(.state(judge.tick(8)!))
-            case 3:
+            case 2:
+                host.send(.state(judge.tick(8)!))
+                _ = judge.apply(.held,from:.host,now:8.01)
+            case 3: precondition(state.duel.active)
+            case 4:
                 host.send(.state(judge.apply(.fire(zone:.arm),from:.host,now:t)!))
                 host.send(.state(judge.tick(8.3)!))
             default: fatalError("Extra input")
@@ -49,10 +52,13 @@ struct NetworkCheck {
             case 4: precondition(state.duel.phase == .countdown)
             case 5:
                 precondition(state.duel.phase == .live)
-                guest.send(.input(Request(round:1,serial:3,move:.fire(zone:.head))))
-            case 6: precondition(state.event == .fire(.guest,.head))
-            case 7: precondition(state.event == .fire(.host,.arm))
-            case 8:
+                guest.send(.input(Request(round:1,serial:3,move:.held)))
+            case 6:
+                precondition(state.duel.active)
+                guest.send(.input(Request(round:1,serial:4,move:.fire(zone:.head))))
+            case 7: precondition(state.event == .fire(.guest,.head))
+            case 8: precondition(state.event == .fire(.host,.arm))
+            case 9:
                 precondition(state.duel[.guest].hp == 85 && state.duel[.host].hp == 50)
                 precondition(state.duel == judge.duel)
                 guest.stop()
@@ -61,7 +67,7 @@ struct NetworkCheck {
             }
         }
         host.failed = { message in
-            if step == 8 { print("PASS: disconnect"); exit(0) }
+            if step == 9 { print("PASS: disconnect"); exit(0) }
             fail(message)
         }
         host.host(room)

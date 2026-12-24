@@ -10,10 +10,11 @@ trap 'rm -rf "$dir"' EXIT
     sed -n '/final class Rig {/,/func animate(reload:/p' ../ios/Popback/App/Blaster.swift |
         sed -e '/func animate(reload:/d' -e 's/UIColor/NSColor/g' -e 's/Float/CGFloat/g' -e 's/CGCGFloat/CGFloat/g'
     echo '}'
+    sed -n '/^enum DroneModel/,$p' ../ios/Popback/App/Blaster.swift |
+        sed -e 's/UIColor/NSColor/g' -e 's/Float/CGFloat/g' -e 's/CGCGFloat/CGFloat/g'
     cat tools/Atlas.swift
 } > "$dir/main.swift"
 swiftc -suppress-warnings "$dir/main.swift" -o "$dir/render"
 "$dir/render" "$dir"
 cwebp -quiet -q 92 -m 5 "$dir/atlas.png" -o app/src/main/res/drawable-nodpi/blaster.webp
-mkdir -p app/src/main/res/raw
-cp "$dir/display.json" app/src/main/res/raw/display.json
+cwebp -quiet -q 95 -m 5 "$dir/drone.png" -o app/src/main/res/drawable-nodpi/drone.webp

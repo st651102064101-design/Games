@@ -12,6 +12,8 @@
     <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
     <key>LSRequiresIPhoneOS</key><true/>
+    <key>NSMotionUsageDescription</key>
+    <string>ตรวจว่าถือมือถือขึ้นเล่นอยู่ เพื่อหยุดนับดาเมจเมื่อวางเครื่องราบ</string>
     <key>NSCameraUsageDescription</key>
     <string>ใช้กล้องหลังสแกน QR ตรวจท่าทางและตำแหน่งผู้เล่น และวางเป้า AR ในห้อง ภาพจะอยู่ใน iPhone ของคุณ</string>
     <key>NSLocalNetworkUsageDescription</key>

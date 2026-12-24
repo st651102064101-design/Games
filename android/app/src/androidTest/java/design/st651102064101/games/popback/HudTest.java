@@ -21,7 +21,7 @@ public class HudTest {
                 .put("verified",true);
         JSONObject me = new JSONObject(player.toString()).put("hp",phase.equals("finished") ? 0 : 100);
         JSONObject duel = new JSONObject().put("a",player).put("b",me).put("phase",phase)
-                .put("round",1).put("beginAt",12);
+                .put("active",true).put("round",1).put("beginAt",12);
         return new Game(new JSONObject().put("revision",1).put("time",10).put("duel",duel));
     }
 

@@ -73,11 +73,12 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
             if (closed) return;
             try {
                 provider = future.get();
-                preview = new Preview.Builder().build();
+                // Limit exposure delay on dark scenes, including a phone resting on a table.
+                preview = new Preview.Builder().setTargetFrameRate(new android.util.Range<>(30,30)).build();
                 preview.setSurfaceProvider(view.getSurfaceProvider());
                 analysis = new ImageAnalysis.Builder()
                         .setResolutionSelector(new ResolutionSelector.Builder().setResolutionStrategy(
-                                new ResolutionStrategy(new Size(1280, 720),
+                                new ResolutionStrategy(new Size(960, 720),
                                         ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)).build())
                         .setOutputImageRotationEnabled(true)
                         .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
@@ -104,7 +105,11 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
     private void analyze(ImageProxy proxy) {
         try {
             if (closed || (found && !aiming)) return;
-            double captured = Game.clock();
+            // CameraX timestamps use either elapsed realtime or a monotonic camera clock.
+            double now = Game.clock();
+            double stamp = proxy.getImageInfo().getTimestamp()/1e9;
+            double age = stamp > System.nanoTime()/1e9 ? now-stamp : System.nanoTime()/1e9-stamp;
+            double captured = now - Math.max(0,age);
             Bitmap frame = proxy.toBitmap();
             try {
                 if (!aiming) {

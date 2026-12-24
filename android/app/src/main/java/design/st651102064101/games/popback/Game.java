@@ -8,7 +8,7 @@ import java.util.Locale;
 // iPhone owns the clock, ammo, damage and round transitions. Android is always side b.
 final class Game {
     enum Phase { LOBBY, COUNTDOWN, LIVE, FINISHED }
-    enum Action { VERIFIED, RESCAN, READY, FIRE, RELOAD }
+    enum Action { VERIFIED, RESCAN, READY, HELD, FLAT, FIRE, RELOAD }
     enum Zone {
         MISS("",0), HEAD("หัว",50), TORSO("ตัว",25), ARM("แขน",15), LEG("ขา",12);
         final String title;
@@ -27,13 +27,14 @@ final class Game {
     final double time, beginAt;
     final Phase phase;
     final Player me, friend;
-    final boolean won, draw;
+    final boolean won, draw, active;
     final Effect effect;
 
     Game(JSONObject state) throws JSONException {
         revision = state.getInt("revision");
         time = state.getDouble("time");
         JSONObject duel = state.getJSONObject("duel");
+        active = duel.optBoolean("active",false);
         round = duel.getInt("round");
         beginAt = duel.getDouble("beginAt");
         phase = Phase.valueOf(duel.getString("phase").toUpperCase(Locale.ROOT));

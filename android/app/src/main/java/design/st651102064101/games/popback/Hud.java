@@ -170,7 +170,7 @@ final class Hud extends FrameLayout {
 
     void install(Game next, double receivedAt) {
         offset = Math.max(offset, next.time - receivedAt);
-        if (game == null || game.round != next.round) flash = null;
+        if (game == null || game.round != next.round || !next.active) flash = null;
         boolean transition = game == null || game.phase != next.phase || game.scanning() != next.scanning();
         if (game != null && game.me.hp() > next.me.hp()) hurtAt = receivedAt;
         game = next;
@@ -333,9 +333,9 @@ final class Hud extends FrameLayout {
         text(c,"ให้เพื่อนสร้างห้องบน iPhone แล้วต่อ Wi-Fi เดียวกัน",x,mid-13,14,PALE,regular,false);
         style(primary,"สแกนเข้าห้อง",MINT,INK,true);
         text(c,"เล่นในที่โล่ง ยืนอยู่กับที่ ไม่ต้องวิ่ง",x,mid+161,13,PALE,regular,false);
-        blaster.draw(c, dial-184, mid+173,.78f,6,Game.clock());
+        blaster.draw(c, dial-184, mid+173,.78f,Game.clock());
         rect(c,dial-67,mid-145,134,24,12,0xff0a292c);
-        text(c,"  PB–06    /    PULSE  ",dial,mid-129,11,MINT,heavy,true);
+        text(c,"  PB–06    /    COMPACT  ",dial,mid-129,11,MINT,heavy,true);
     }
 
     private void credits(Canvas c) {
@@ -389,7 +389,7 @@ final class Hud extends FrameLayout {
         if (game.scanning()) {
             if (game.myScan()) {
                 rect(c,x-205,20,410,42,18,GLASS);
-                label(c,"ส่องเพื่อนให้เห็น QR และไหล่ทั้งสองข้าง",x,48,18,WHITE);
+                label(c,"ให้เห็น QR และเพื่อนตั้งแต่หัวถึงสะโพก",x,48,18,WHITE);
                 ink(MINT,2);
                 c.drawRoundRect(x-114,y-88,x+114,y+88,28,28,p);
                 label(c,"ขยับเข้าใกล้จนอ่านรหัสได้",x,h-34,17,WHITE);
@@ -426,16 +426,16 @@ final class Hud extends FrameLayout {
 
     private void combat(Canvas c, double now) {
         float x=w/2, y=h/2;
-        boolean locked = sight.damageZone(now) != Game.Zone.MISS;
+        boolean locked = game.active && sight.damageZone(now) != Game.Zone.MISS;
         boolean busy = game.me.reloading();
         int accent = locked ? MINT : WHITE;
-        blaster.draw(c,x,h,Math.min(h/640f,(w/2-103)/428f),game.me.ammo(),now);
+        blaster.draw(c,x,h,Math.min(h/640f,(w/2-103)/428f),now);
         if (now-hurtAt < .65) {
             c.drawColor(Color.argb((int)(80*(1-(now-hurtAt)/.65)),255,65,30));
             rect(c,x-44,y+43,88,36,18,GLASS);
             label(c,"♥ "+game.me.hp()+"%",x,y+68,18,WHITE);
         }
-        if (sight.fresh(now)) {
+        if (game.active && sight.fresh(now)) {
             float height = Math.max(h,w/sight.aspect());
             float left = x+(sight.label().x-.5f)*height*sight.aspect();
             float top = y+(sight.label().y-.5f)*height;
@@ -456,7 +456,7 @@ final class Hud extends FrameLayout {
                 c.drawLine(x+43,y+38,x,y,p);
                 ink(WHITE,2);
                 c.drawLine(x+43,y+38,x,y,p);
-            } else if (age >= .14 && flash.zone() != Game.Zone.MISS) {
+            } else if (game.active && age >= .14 && flash.zone() != Game.Zone.MISS) {
                 rect(c,x+31,y-age*65-18,90,30,15,GLASS);
                 label(c,flash.zone().title+" −"+flash.zone().damage,x+76,y-age*65+3,17,MINT);
             }
@@ -464,10 +464,13 @@ final class Hud extends FrameLayout {
         p.setShadowLayer(3,0,1,Color.BLACK);
         reticle(c,x,y,locked ? 14 : 18,accent);
         p.clearShadowLayer();
-        rescan.setVisibility(!busy && !sight.fresh(now) ? VISIBLE : GONE);
+        rescan.setVisibility(game.active && !busy && !sight.fresh(now) ? VISIBLE : GONE);
         if (busy) {
             rect(c,x-60,h-62,120,35,18,GLASS);
             label(c,"กำลังเติม",x,h-39,16,MINT);
+        } else if (!game.active) {
+            rect(c,x-116,h-62,232,35,18,GLASS);
+            label(c,"ยกมือถือขึ้นทั้งสองเครื่อง",x,h-39,16,WHITE);
         }
         rect(c,22,h-133,76,32,14,GLASS);
         label(c,game.me.ammo()+" / 6",60,h-111,18,WHITE);

@@ -1,6 +1,10 @@
 package design.st651102064101.games.popback;
 
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
@@ -10,7 +14,10 @@ import java.util.Locale;
 // Camera-relative projection of three independent world-space targets, anchored to the floor.
 final class Practice {
     private static final int[] COLORS = {0xff5bffff,0xffffd336,0xffff568b};
-    private static final int INK = 0xff102033;
+    private final Bitmap aircraft;
+    private final Rect rotorFrame = new Rect();
+    private final RectF silhouette = new RectF(-73,-44,73,44);
+    private final Paint filter = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final java.util.function.Supplier<FloorView.Sample> samples;
     private final Runnable placeAnchor;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -32,6 +39,7 @@ final class Practice {
         this.samples = samples;
         this.placeAnchor = placeAnchor;
         this.blaster = blaster;
+        aircraft = BitmapFactory.decodeResource(owner.getResources(),R.drawable.drone);
         paint.setTextAlign(Paint.Align.CENTER);
         paint.setTypeface(Typeface.DEFAULT_BOLD);
         paint.setStrokeCap(Paint.Cap.ROUND);
@@ -91,37 +99,16 @@ final class Practice {
         c.translate(x,y);
         c.scale(scale,scale);
         int color = COLORS[index];
-        if (round.attacking == index) ring(c,0,0,54,3,Hud.ORANGE);
+        if (round.attacking == index) ring(c,0,0,64,3,Hud.ORANGE);
         fill(0xda03141c);
-        c.drawRoundRect(-34,-39,34,-31,4,4,paint);
+        c.drawRoundRect(-34,-45,34,-37,4,4,paint);
         fill(color);
-        c.drawRoundRect(-32,-37,-32+64*round.health[index]/50f,-33,2,2,paint);
-        for (int side : new int[]{-1,1}) {
-            float sx = 34*side;
-            fill(INK);
-            c.drawRoundRect(sx-10,-8,sx+10,9,5,5,paint);
-            fill(color);
-            c.drawOval(sx-14,-11,sx+14,-5,paint);
-            c.save();
-            c.translate(sx,-9);
-            c.scale(1,.32f);
-            c.rotate((float)round.elapsed*1260*side);
-            fill(Color.WHITE);
-            c.drawRoundRect(-12,-3,12,3,3,3,paint);
-            c.restore();
-        }
-        fill(0xff91adc5);
-        c.drawRoundRect(-26,-18,26,20,12,12,paint);
-        fill(Color.WHITE);
-        c.drawRoundRect(-26,-20,26,15,12,12,paint);
-        fill(INK);
-        c.drawRoundRect(-24,-12,24,11,8,8,paint);
-        for (int side : new int[]{-1,1}) {
-            fill(color);
-            c.drawOval(10*side-4,-7,10*side+4,6,paint);
-            fill(Color.WHITE);
-            c.drawCircle(10*side-1,-4,1.6f,paint);
-        }
+        c.drawRoundRect(-32,-43,-32+64*round.health[index]/50f,-39,2,2,paint);
+        int n = ((int)(round.elapsed*53) + index*5) % 16;
+        int left = n%4*480, top = n/4*288;
+        rotorFrame.set(left,top,left+480,top+288);
+        c.rotate((float)(-4.3*Math.cos(round.elapsed*(.86+.12*index)+index-1)));
+        c.drawBitmap(aircraft,rotorFrame,silhouette,filter);
         c.restore();
     }
 
@@ -215,7 +202,7 @@ final class Practice {
             } else start=end=null;
         }
         last = now;
-        blaster.draw(c,x,h,Math.min(h/640f,(w/2-103)/428f),round.ammo,now);
+        blaster.draw(c,x,h,Math.min(h/640f,(w/2-103)/428f),now);
         if (now-hurt < .28) c.drawColor(0x48ff581a);
         if (now-flash < .12) {
             fill(Hud.MINT);

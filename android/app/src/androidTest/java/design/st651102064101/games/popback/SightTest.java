@@ -27,6 +27,12 @@ public class SightTest {
         assertEquals(Game.Zone.ARM,pose.hit(.36f,.4f));
         assertEquals(Game.Zone.LEG,pose.hit(.42f,.76f));
         assertEquals(Game.Zone.MISS,pose.hit(.8f,.8f));
+        PointF[] partial = points.clone();
+        partial[23] = null;
+        assertEquals(Game.Zone.MISS,new Sight.Pose(partial,1.5f).hit(.5f,.5f));
+        partial = points.clone();
+        partial[0] = null;
+        assertFalse(new Sight.Pose(partial,1.5f).valid());
         Sight.Tracker tracker = new Sight.Tracker();
         Sight.Candidate red = new Sight.Candidate(pose,new float[]{1,0,0});
         Sight.Candidate blue = new Sight.Candidate(pose,new float[]{0,0,1});
@@ -44,8 +50,31 @@ public class SightTest {
         assertNull(Room.parse("popback/1/AAAA"));
     }
 
+    @Test public void flatAndLostTarget() {
+        Sight.Grip grip = new Sight.Grip();
+        assertFalse(grip.held(1));
+        for (double at : new double[]{1,1.05,1.10}) grip.sample(1,0,0,at);
+        assertTrue(grip.held(1.12));
+        assertFalse(grip.held(1.4));
+        grip.sample(0,0,1,1.15);
+        assertFalse(grip.held(1.16));
+        Sight.ShotQueue queue = new Sight.ShotQueue();
+        Sight before = new Sight(Game.Zone.TORSO,new PointF(.5f,.3f),1.5f,true,false,2);
+        queue.tap(Game.Zone.TORSO,2.03);
+        assertNull(queue.poll(before,true,2.05));
+        Sight after = new Sight(Game.Zone.MISS,null,1,true,false,2.06);
+        assertEquals(Game.Zone.MISS, queue.poll(after,true,2.1));
+        queue.tap(Game.Zone.TORSO,2.12);
+        queue.tap(Game.Zone.HEAD,2.13);
+        Sight next = new Sight(Game.Zone.TORSO,before.label(),1.5f,true,false,2.16);
+        assertEquals(Game.Zone.TORSO,queue.poll(next,true,2.17));
+        assertEquals(Game.Zone.MISS,queue.poll(next,true,2.17));
+        queue.tap(Game.Zone.TORSO,2.18);
+        assertEquals(Game.Zone.MISS,queue.poll(next,true,2.55));
+    }
+
     @Test public void badgeScan() {
-        Room room = Room.parse("popback/2/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
+        Room room = Room.parse("popback/3/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
         assertNotNull(room);
         Scanner scanner = new Scanner();
         Bitmap qr = Scanner.badge(room.badge(true));

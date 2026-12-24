@@ -13,13 +13,47 @@ import java.util.ArrayList;
 import java.util.List;
 
 record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boolean crowded, double capturedAt) {
+    // Include CameraX exposure and MediaPipe latency. A newer exposure must still
+    // confirm the exact zone before the tap can become a hit.
+    static final double FRAME_LIMIT = .25;
+    static final double CONFIRM_LIMIT = .34;
     static final Sight EMPTY = new Sight(Game.Zone.MISS,null,1,false,false,Double.NEGATIVE_INFINITY);
 
     boolean fresh(double now) {
-        return label != null && verified && !crowded && now >= capturedAt && now - capturedAt <= .28;
+        return label != null && verified && !crowded && now >= capturedAt && now - capturedAt <= FRAME_LIMIT;
     }
 
     Game.Zone damageZone(double now) { return fresh(now) ? zone : Game.Zone.MISS; }
+
+    static final class Grip {
+        private double last = Double.NEGATIVE_INFINITY;
+        private int count;
+        void sample(double x, double y, double z, double now) {
+            double g = Math.sqrt(x*x + y*y + z*z);
+            if (now-last > .25) count = 0;
+            count = g >= .65 && g <= 1.35 && Math.abs(z) < g*.80 ? Math.min(3,count+1) : 0;
+            last = now;
+        }
+        boolean held(double now) { return count >= 3 && now >= last && now-last <= .25; }
+    }
+
+    // Preserve tap order while the next camera frame confirms or rejects each hit.
+    static final class ShotQueue {
+        private record Tap(double time, Game.Zone zone) {}
+        private final java.util.ArrayDeque<Tap> pending = new java.util.ArrayDeque<>();
+        void tap(Game.Zone zone, double now) {
+            if (pending.size() < 6) pending.add(new Tap(now,zone));
+        }
+        void clear() { pending.clear(); }
+        Game.Zone poll(Sight sight, boolean active, double now) {
+            Tap shot = pending.peek();
+            if (shot == null) return null;
+            boolean eligible = active && shot.zone != Game.Zone.MISS && now-shot.time <= CONFIRM_LIMIT;
+            if (eligible && sight.capturedAt <= shot.time) return null;
+            pending.remove();
+            return eligible && sight.damageZone(now) == shot.zone ? shot.zone : Game.Zone.MISS;
+        }
+    }
 
     // MediaPipe landmarks in upright camera space. Divide vertical distances by the
     // aspect ratio to express every radius in units of image width, as in Target.swift.
@@ -35,7 +69,7 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
             width = Math.abs(p[11].x-p[12].x);
             unit = aspect*width;
             hips = p[23] != null && p[24] != null ? middle(p[23],p[24]) :
-                    new PointF(shoulder.x, shoulder.y+unit*1.18f);
+                    shoulder;
             if (p[0] == null && p[2] != null && p[5] != null) {
                 face = middle(p[2],p[5]);
                 face.y += unit*.075f;
@@ -46,7 +80,13 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
         }
         boolean valid() {
             return width > .043 && Math.abs(points[11].y-points[12].y) < unit*.82 &&
-                    hips.y > shoulder.y+.05;
+                    visible(face) && visible(points[11]) && visible(points[12]) &&
+                    visible(points[23]) && visible(points[24]) &&
+                    face.y < shoulder.y && Math.abs(face.x-shoulder.x) < width*.8 &&
+                    Math.min(points[23].y,points[24].y) > shoulder.y+.05;
+        }
+        private boolean visible(PointF p) {
+            return p != null && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
         }
         PointF label() {
             return face == null ? new PointF(shoulder.x, shoulder.y-unit*.75f) :
@@ -119,6 +159,7 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
             int matches = 0;
             for (Candidate candidate : people) {
                 Pose p = candidate.pose;
+                if (!p.valid()) continue;
                 if (badge != null) {
                     if (!p.accepts(badge)) continue;
                 } else {

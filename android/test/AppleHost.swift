@@ -33,6 +33,11 @@ struct AppleHost {
         host.received = { packet in
             guard case let .input(request) = packet else { fatalError("Expected guest input") }
             now += 0.01
+            if request.move == .held {
+                if let state = referee.apply(.held,from:.host,now:now) { send(state) }
+                if let state = referee.receive(request,now:now) { send(state) }
+                return
+            }
             send(referee.receive(request, now:now))
             switch request.move {
             case .verified:
@@ -45,7 +50,7 @@ struct AppleHost {
                     send(referee.tick(now))
                 }
             case .fire(let zone):
-                if zone == .miss {
+                if zone == .miss || !referee.duel.active {
                     if referee.duel[.guest].ammo == 0 {
                         now += 1
                         send(referee.tick(now))
@@ -59,7 +64,8 @@ struct AppleHost {
                         send(referee.apply(.ready,from:.host,now:now))
                     }
                 }
-            case .rescan, .reload: fatalError("unexpected request")
+            case .flat: precondition(!referee.duel.active)
+            case .held, .rescan, .reload: fatalError("unexpected request")
             }
         }
         host.host(room)

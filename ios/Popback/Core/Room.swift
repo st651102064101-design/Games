@@ -12,13 +12,13 @@ struct Room: Equatable {
     }
 
     init?(code: String) {
-        let prefix = "popback/2/"
+        let prefix = "popback/3/"
         guard code.hasPrefix(prefix), code.utf8.count < 80,
               let bytes = Data(base64Encoded: String(code.dropFirst(prefix.count))), bytes.count == 32 else { return nil }
         key = bytes
     }
 
-    var code: String { "popback/2/" + key.base64EncodedString() }
+    var code: String { "popback/3/" + key.base64EncodedString() }
     var name: String {
         "PB-" + SHA256.hash(data: key).prefix(5).map { String(format: "%02X", $0) }.joined()
     }

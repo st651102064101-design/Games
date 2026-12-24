@@ -220,7 +220,7 @@ private struct Arena: View {
     @ViewBuilder private func pairing(_ scanning: Bool) -> some View {
         if scanning {
             VStack(spacing:10) {
-                Text("ส่องเพื่อนให้เห็น QR และไหล่ทั้งสองข้าง").font(.headline)
+                Text("ให้เห็น QR และเพื่อนตั้งแต่หัวถึงสะโพก").font(.headline)
                 Image(systemName:"person.crop.rectangle").font(.system(size:98,weight:.ultraLight))
                     .foregroundStyle(ice).opacity(0.78)
                 Text("ขยับเข้าใกล้จนอ่านรหัสได้").font(.subheadline)
@@ -260,7 +260,7 @@ private struct Arena: View {
 
     private func combat(_ now: Double) -> some View {
         let sight = match.sight
-        let zone = sight.damageZone(now)
+        let zone: HitZone = game.active ? sight.damageZone(now) : .miss
         let color = zone == .miss ? Color.white : ice
         let busy = me.refillAt != nil
         let age = now-match.effectTime
@@ -275,7 +275,7 @@ private struct Arena: View {
                     Label("\(me.hp)%",systemImage:"heart.fill").font(.title3.bold())
                         .shadow(radius:4).position(x:center.x,y:center.y+70)
                 }
-                if sight.fresh(now), let anchor = sight.screenPoint(size) {
+                if game.active, sight.fresh(now), let anchor = sight.screenPoint(size) {
                     HStack(spacing:7) {
                         Capsule().fill(.white.opacity(0.25)).frame(width:82,height:8)
                             .overlay(alignment:.leading) {
@@ -293,7 +293,7 @@ private struct Arena: View {
                             p.addLine(to:center)
                         }.stroke(ice,lineWidth:3).shadow(color:ice,radius:7)
                     }
-                    if hit != .miss && age >= 0.14 {
+                    if game.active && hit != .miss && age >= 0.14 {
                         Text("\(hit.title) −\(hit.damage)").font(.headline.bold()).foregroundStyle(ice)
                             .shadow(color:.black,radius:2).position(x:center.x+76,y:center.y-age*65)
                     }
@@ -313,6 +313,9 @@ private struct Arena: View {
                     Spacer()
                     if busy {
                         Label("กำลังเติม",systemImage:"arrow.clockwise").padding(12).background(.black.opacity(0.7),in:Capsule())
+                    } else if !game.active {
+                        Label("ยกมือถือขึ้นทั้งสองเครื่อง",systemImage:"iphone.landscape")
+                            .padding(12).background(.black.opacity(0.7),in:Capsule())
                     } else if !sight.fresh(now) {
                         Button { match.submit(.rescan) } label: {
                             Label(sight.crowded ? "มีคนบัง • สแกนใหม่" : "สแกนเพื่อนใหม่",systemImage:"qrcode.viewfinder")

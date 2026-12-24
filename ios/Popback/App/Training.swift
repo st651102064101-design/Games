@@ -177,17 +177,8 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
             bot.addChildNode(node)
             return node
         }
-        _ = part(SCNBox(width:0.245,height:0.19,length:0.17,chamferRadius:0.066), .white,0,0,0)
-        _ = part(SCNBox(width:0.218,height:0.107,length:0.065,chamferRadius:0.032),dark,0,0,0.064)
-        for side: Float in [-1,1] {
-            let eye = part(SCNSphere(radius:0.023),glow,side*0.048,0,0.095,lit:true)
-            eye.scale = SCNVector3(0.65,1,0.36)
-            _ = part(SCNCylinder(radius:0.053,height:0.067),dark,side*0.155,0,0)
-            _ = part(SCNTorus(ringRadius:0.059,pipeRadius:0.009),glow,side*0.155,0.033,0,lit:true)
-            let rotor = part(SCNBox(width:0.089,height:0.007,length:0.014,chamferRadius:0.003),.white,side*0.155,0.041,0)
-            rotor.runAction(.repeatForever(.rotateBy(x:0,y:Double(side)*2*Double.pi,z:0,duration:0.16)))
-        }
-        let alert = part(SCNTorus(ringRadius:0.26,pipeRadius:0.008),.systemOrange,0,0,0,lit:true)
+        bot.addChildNode(DroneModel.build())
+        let alert = part(SCNTorus(ringRadius:0.30,pipeRadius:0.008),.systemOrange,0,0,0,lit:true)
         alert.name = "alert"
         alert.eulerAngles.x = .pi/2
         alert.isHidden = true
@@ -214,6 +205,11 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
                 }
             }
             node.simdPosition = point
+            if let hull = node.childNode(withName:"aircraft",recursively:false) {
+                hull.eulerAngles.y = 0.43 + 0.16*sin(t*speed+offset)
+                hull.eulerAngles.z = 0.07 + 0.075*cos(t*speed+offset)
+                DroneModel.spin(hull,t*29+offset)
+            }
             if let bar = node.childNode(withName:"hp",recursively:false) {
                 let fraction = Float(round.health[i])/50
                 bar.scale.x = fraction

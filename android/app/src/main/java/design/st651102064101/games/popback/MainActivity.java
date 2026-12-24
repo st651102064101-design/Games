@@ -1,6 +1,10 @@
 package design.st651102064101.games.popback;
 
 import android.Manifest;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -23,7 +27,7 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
-public final class MainActivity extends ComponentActivity implements RoomLink.Listener, Lens.Listener {
+public final class MainActivity extends ComponentActivity implements RoomLink.Listener, Lens.Listener, SensorEventListener {
     private PreviewView preview;
     private Hud hud;
     private FrameLayout layout;
@@ -33,7 +37,19 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     private boolean practiceRequested;
     private RoomLink room;
     private Room pairing;
-    private boolean verifying;
+    private boolean verifying, held;
+    private SensorManager sensors;
+    private Sight.Grip grip = new Sight.Grip();
+    private final Sight.ShotQueue shots = new Sight.ShotQueue();
+    private double lastSent;
+    private final Runnable checkGrip = new Runnable() {
+        @Override public void run() {
+            if (room == null || sensors == null) return;
+            updateGrip();
+            resolveShots();
+            hud.postDelayed(this, 40);
+        }
+    };
     private SoundPool audio;
     private int pulse, charge;
     private boolean muted;
@@ -164,7 +180,18 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     }
 
     @Override public void update(Game state, double receivedAt) {
-        if (hud.screen == Hud.Screen.CONNECT) lens.aim();
+        if (hud.screen == Hud.Screen.CONNECT) {
+            lens.aim();
+            sensors = getSystemService(SensorManager.class);
+            if (sensors != null) {
+                sensors.registerListener(this,sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER),50_000);
+                hud.post(checkGrip);
+            }
+        }
+        if (state.scanning() || state.phase != Game.Phase.LIVE) {
+            shots.clear();
+            held = false;
+        }
         Game previous = hud.game;
         if (state.myScan() && (previous == null || !previous.myScan())) {
             hud.sight = Sight.EMPTY;
@@ -203,15 +230,51 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     @Override public void sample(Sight sight) {
         hud.sight = sight;
         hud.cameraReady = true;
+        resolveShots();
         if (sight.verified() && hud.game != null && hud.game.myScan() && !verifying) {
             verifying = true;
             submit(Game.Action.VERIFIED);
         }
     }
 
+    @Override public void onSensorChanged(SensorEvent event) {
+        if (sensors == null) return;
+        float g = SensorManager.GRAVITY_EARTH;
+        grip.sample(event.values[0]/g,event.values[1]/g,event.values[2]/g,event.timestamp/1e9);
+        updateGrip();
+    }
+
+    @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+
+    private void updateGrip() {
+        if (room == null || hud.game == null || !hud.cameraReady ||
+                hud.game.phase != Game.Phase.LIVE || hud.game.scanning()) return;
+        double now = Game.clock();
+        boolean up = grip.held(now);
+        if (up != held || (up && now-lastSent >= .16)) {
+            held = up;
+            lastSent = now;
+            submit(up ? Game.Action.HELD : Game.Action.FLAT);
+        }
+    }
+
     void submit(Game.Action action) {
-        if (room != null && hud.game != null && hud.cameraReady)
-            room.send(hud.game, action, hud.sight.damageZone(Game.clock()));
+        if (room == null || hud.game == null || !hud.cameraReady || action == null) return;
+        if (action != Game.Action.FIRE) {
+            room.send(hud.game, action, Game.Zone.MISS);
+            return;
+        }
+        double now = Game.clock();
+        shots.tap(hud.game.active && grip.held(now) ? hud.sight.damageZone(now) : Game.Zone.MISS, now);
+        resolveShots();
+    }
+
+    private void resolveShots() {
+        if (room == null || hud.game == null) return;
+        double now = Game.clock();
+        Game.Zone zone;
+        while ((zone = shots.poll(hud.sight,hud.game.active && grip.held(now),now)) != null)
+            room.send(hud.game,Game.Action.FIRE,zone);
     }
 
     boolean toggleMute() { return muted = !muted; }
@@ -233,6 +296,12 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     }
 
     private void leave() {
+        hud.removeCallbacks(checkGrip);
+        if (sensors != null) sensors.unregisterListener(this);
+        sensors = null;
+        shots.clear();
+        held = false;
+        grip = new Sight.Grip();
         if (confirm != null) confirm.dismiss();
         if (room != null) room.close();
         if (lens != null) lens.close();

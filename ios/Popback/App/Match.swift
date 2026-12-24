@@ -2,6 +2,7 @@ import SwiftUI
 import AVFoundation
 import CoreImage.CIFilterBuiltins
 import UIKit
+import CoreMotion
 
 final class Match: ObservableObject {
     enum Page { case home, hosting, scanning, connecting, arena, error }
@@ -22,6 +23,11 @@ final class Match: ObservableObject {
     private var revision = 0
     private var offset: Double?
     private var timer: Timer?
+    private let motion = CMMotionManager()
+    private var grip = Grip()
+    private var held = false
+    private var lastSent = -Double.infinity
+    private var shots = ShotQueue()
     private var pulse: AVAudioPlayer?
     private var charge: AVAudioPlayer?
     private(set) var side: Side = .host
@@ -44,6 +50,14 @@ final class Match: ObservableObject {
             }
             self.cameraReady = false
             self.camera.start(.aim)
+            self.motion.accelerometerUpdateInterval = 0.05
+            self.motion.startAccelerometerUpdates(to: .main) { [weak self] data, _ in
+                guard let self, self.page == .arena, let data else { return }
+                let a = data.acceleration
+                let age = max(0,ProcessInfo.processInfo.systemUptime-data.timestamp)
+                self.grip.sample(x:a.x,y:a.y,z:a.z,at:self.clock-age)
+                self.updateGrip()
+            }
             self.timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 40, repeats: true) { [weak self] _ in
                 self?.tick()
             }
@@ -58,6 +72,7 @@ final class Match: ObservableObject {
         camera.onSight = { [weak self] sample in
             guard let self, self.page == .arena else { return }
             self.sight = sample
+            self.resolveShots()
             if sample.verified && self.game.scanning == self.side && !self.verifying {
                 self.verifying = true
                 self.submit(.verified)
@@ -111,6 +126,11 @@ final class Match: ObservableObject {
         confirmLeave = false
         timer?.invalidate()
         timer = nil
+        motion.stopAccelerometerUpdates()
+        grip = Grip()
+        held = false
+        lastSent = -Double.infinity
+        shots = ShotQueue()
         camera.stop()
         link.stop()
         qr = nil
@@ -153,7 +173,20 @@ final class Match: ObservableObject {
         }
     }
 
+    private func updateGrip() {
+        guard link.online, cameraReady, game.phase == .live, game.scanning == nil else { return }
+        let now = clock
+        let up = grip.held(now)
+        if up != held || (up && now-lastSent >= 0.16) {
+            held = up
+            lastSent = now
+            submit(up ? .held : .flat)
+        }
+    }
+
     private func tick() {
+        updateGrip()
+        resolveShots()
         guard side == .host, link.online else { return }
         if let next = judge.tick(clock) { publish(next) }
     }
@@ -182,6 +215,12 @@ final class Match: ObservableObject {
         }
         if state.duel[side].ammo == 0 && game[side].ammo > 0 { feedback(.reload(side)) }
         game = state.duel
+        if game.scanning != nil || game.phase != .live {
+            shots = ShotQueue()
+            held = false
+        } else if !game.active {
+            effect = nil
+        }
         guard let e = state.event else { return }
         if case .fire(let shooter, _) = e, shooter != side {
             feedback(e)
@@ -221,7 +260,16 @@ final class Match: ObservableObject {
     func trigger() {
         guard game.phase == .live, game.bothAlive, game.scanning == nil,
               game[side].refillAt == nil else { return }
-        submit(.fire(zone:sight.damageZone(clock)))
+        let now = clock
+        shots.tap(game.active && grip.held(now) ? sight.damageZone(now) : .miss, at:now)
+        resolveShots()
+    }
+
+    private func resolveShots() {
+        let now = clock
+        for zone in shots.resolve(sight,active:game.active && grip.held(now),now:now) {
+            submit(.fire(zone:zone))
+        }
     }
 
     private func load(_ name: String) -> AVAudioPlayer? {
