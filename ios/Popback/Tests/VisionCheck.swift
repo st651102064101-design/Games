@@ -32,15 +32,8 @@ struct VisionCheck {
         guard poses.results?.count == 1, let pose = poses.results?.first else {
             fatalError("Expect one centered test player")
         }
-        func joint(_ name: VNHumanBodyPoseObservation.JointName) -> CGPoint? {
-            guard let p = try? pose.recognizedPoint(name), p.confidence >= 0.32 else { return nil }
-            return p.location
-        }
-        guard let left = joint(.leftShoulder), let right = joint(.rightShoulder) else {
-            fatalError("Shoulders not found")
-        }
-        let body = Torso(left: left, right: right, hips: joint(.root))
-        precondition(body.centered(aspect: CGFloat(frame.width)/CGFloat(frame.height)))
+        let body = Pose(pose, aspect:CGFloat(frame.width)/CGFloat(frame.height))!
+        precondition(body.hit() == .torso)
         print("PASS: Vision detected the centered player's torso")
     }
 }

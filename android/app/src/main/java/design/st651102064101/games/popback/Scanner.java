@@ -1,6 +1,13 @@
 package design.st651102064101.games.popback;
 
 import android.graphics.Bitmap;
+import android.graphics.PointF;
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.Result;
+import com.google.zxing.ResultPoint;
+import com.google.zxing.WriterException;
+import com.google.zxing.common.BitMatrix;
+import com.google.zxing.qrcode.QRCodeWriter;
 import com.google.zxing.BinaryBitmap;
 import com.google.zxing.RGBLuminanceSource;
 import com.google.zxing.ReaderException;
@@ -12,12 +19,37 @@ final class Scanner {
     private int[] pixels = new int[0];
 
     Room scan(Bitmap frame) {
+        Result result = read(frame);
+        return result == null ? null : Room.parse(result.getText());
+    }
+
+    PointF find(Bitmap frame, String expected) {
+        Result result = read(frame);
+        if (result == null || !expected.equals(result.getText())) return null;
+        ResultPoint[] points = result.getResultPoints();
+        if (points == null || points.length < 3) return null;
+        return new PointF((points[0].getX()+points[2].getX())/(2*frame.getWidth()),
+                (points[0].getY()+points[2].getY())/(2*frame.getHeight()));
+    }
+
+    static Bitmap badge(String code) {
+        try {
+            int n = 512;
+            BitMatrix matrix = new QRCodeWriter().encode(code, BarcodeFormat.QR_CODE, n, n);
+            int[] pixels = new int[n*n];
+            for (int y = 0; y < n; y++) for (int x = 0; x < n; x++)
+                pixels[y*n+x] = matrix.get(x,y) ? 0xff000000 : 0xffffffff;
+            return Bitmap.createBitmap(pixels,n,n,Bitmap.Config.ARGB_8888);
+        } catch (WriterException impossible) { throw new AssertionError(impossible); }
+    }
+
+    private Result read(Bitmap frame) {
         int w = frame.getWidth(), h = frame.getHeight();
         if (pixels.length != w * h) pixels = new int[w * h];
         frame.getPixels(pixels, 0, w, 0, 0, w, h);
         RGBLuminanceSource luminance = new RGBLuminanceSource(w, h, pixels);
         try {
-            return Room.parse(reader.decode(new BinaryBitmap(new HybridBinarizer(luminance))).getText());
+            return reader.decode(new BinaryBitmap(new HybridBinarizer(luminance)));
         } catch (ReaderException notFound) {
             return null;
         } finally {

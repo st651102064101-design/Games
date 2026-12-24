@@ -98,12 +98,12 @@ function backdrop(t,pan) {
   box(0,0,720,95,0,gradient(0,0,0,95,ink,'#06161eee','#06161e00'))
   box(0,268,720,92,0,gradient(0,268,0,326,'#06161e00',ink))
 }
-const cuts=[0,4.5,8.5,12.5,seconds]
+const cuts=[0,2.94,6.8,12.6,seconds]
 function caption(t,title,accent=white) {
   const n = cuts.findIndex(s=>s>t)-1
   text('POPBACK',43,40,14,mint,'Arial',900,'left')
   text('0'+(n+1)+' / 04',677,40,14,dim,'Arial',700,'right')
-  text(title,360,50,30,accent)
+  text(title,360,44,28,accent)
   for(let i=0;i<4;i++){
     const x=240+i*62
     box(x,326,54,5,3,'#24424e')
@@ -284,16 +284,12 @@ function gun(ammo,kick,reload) {
     for(let i=0;i<ammo;i++)box(4+27*i,103,21,11,3,col)
   },.46)
 }
-function hp(x,name,hp,color,hitAge) {
-  group(x,89,()=>{
-    box(-77,-16,154,32,16,'#05141fdd','#547889',1)
-    text(name,-50,6,14,white)
-    for(let i=0;i<5;i++) {
-      box(-24+i*19,-4,15,8,3,i<hp?color:'#254353')
-      if (i===hp && hitAge>=0 && hitAge<.6) alpha(1-hitAge/.6,()=>{
-        group(-17+i*19,-hitAge*60,()=>box(-7,-4,15,8,3,white),1,hitAge*4)
-      })
-    }
+function health(x,hp,lift) {
+  group(x,66+lift,()=>{
+    box(-63,-11,126,22,11,'#03131bea')
+    box(-54,-3.5,69,7,3,'#345064')
+    box(-54,-3.5,69*hp/100,7,3,hp>25?mint:orange)
+    text(hp+'%',37,5,14,white,'Arial')
   })
 }
 function trigger(label,col,age,active) {
@@ -321,7 +317,7 @@ function reloadButton(ammo,age,focus) {
       text('เติม',0,24,16,col)
     }
   })
-  hand(x-12,y,age,-1)
+
 }
 function beam(x,y,ex,ey,t,col) {
   if(t<0||t>.32)return
@@ -330,57 +326,77 @@ function beam(x,y,ex,ey,t,col) {
   c.save(); c.shadowColor=col; c.shadowBlur=12
   line(a,b,d,e,col,8); line(a,b,d,e,white,3); glow(d,e,39,col+'dd'); c.restore()
 }
+function pairing(t) {
+  backdrop(t,0)
+  const shift = ease((t-4.15)/.38)
+  for(const [x,side] of [[185,1],[535,-1]]) {
+    const showing = side===1 ? shift : 1-shift
+    friend(x,t,-1,0,false)
+    group(x,145,()=>{
+      alpha(showing,()=>qr(38))
+      alpha(1-showing,()=>{
+        box(-25,-10,50,20,4,ink,cyan,1.4)
+        disc(side*16,-4,4,cyan)
+      })
+    })
+  }
+  const a=shift<.5 ? 1 : -1
+  const u=clamp((t-(a===1?2.97:4.42))/1.13)
+  line(360-a*120,146,360+a*120,146,'#62ffdf44',2)
+  glow(360+a*(u*248-124),146,30,mint+'99')
+  draw(a===1?'M456 135 L473 146 L456 157':'M264 135 L247 146 L264 157',null,mint,4)
+  if(u>.70)group(360+a*175,191,()=>{disc(0,0,17,mint);check(0,0,ink)},ease((u-.70)/.2))
+  caption(t,'ผลัดกันโชว์ QR ระดับอก')
+}
+
 function demo(t) {
-  const aiming=t<8.5, counter=t>=8.5&&t<12.5
-  const pan=-99*(1-ease((t-4.78)/1.28))
-  const locked=t>=5.78, shot=t-6.75
-  // Keep the 0.55 s warning and 0.8 s counter window aligned with Duel.swift.
-  const incoming=t-9.48, open=incoming>=.55&&incoming<1.35
-  const reflect=t-10.66, reload=t-13.36
-  const hit=counter||t>=12.5 ? reflect : t-8.10
-  const hpLoss=reflect>=0?2:shot>=1.35?1:0
-  const ready=counter&&incoming>=0&&reflect<0
-  const ammo=shot<0||reload>=.9?6:5
-  backdrop(t,pan*.7)
-  friend(360+pan,t,hit,Math.exp(-incoming*incoming/.02),locked && (t<6.89||ready))
-  gun(ammo,reflect>=0?reflect:shot,reload)
+  const times=[8.2,9.1,10.5,12.15,12.38,12.61]
+  const impacts=[25,15,50,0,0,0]
+  const shots=times.filter(stamp=>stamp<=t).length
+  const shot=t-(times[shots-1]??times[0]), hit=shot-.14
+  const reload=t-times[5]
+  const hp=100-impacts.reduce((sum,n,i)=>sum+(t>=times[i]+.14?n:0),0)
+  const ammo=reload>=.9?6:6-shots
+  const pan=-128*(1-ease((t-6.85)/.98))-45*ease((t-8.58)/.4)-110*ease((t-11.03)/.6)
+          +45*ease((t-9.55)/.55)+110*ease((t-13.45)/.72)
+  const lift=76*(ease((t-9.6)/.6)-ease((t-11)/.55))
+  const incoming=t-9.08, locked=Math.abs(pan)<54
+  backdrop(t,pan*.6)
+  group(0,lift,()=>friend(360+pan,t,-1,Math.exp(-incoming*incoming/.02),false))
+  health(360+pan, hp,lift)
+  gun(ammo,shot,reload)
+  if (locked && shots>0 && hit>=0 && hit<.52 && impacts[shots-1]) {
+    burst(360,180,hit,mint)
+    const damage=['ตัว −25','แขน −15','หัว −50'][shots-1]
+    box(404,138-43*hit,104,34,15,ink)
+    text(damage,456,162-43*hit,19,mint)
+  }
+  if(incoming>.13 && incoming<.8) {
+    alpha(1-(incoming-.13)/.67,()=>{
+      box(0,0,720,360,0,'#ff641c35')
+      box(318,240,84,34,17,ink)
+      text('♥ 75%',360,265,20,orange,'Arial')
+    })
+  }
   box(0,312,720,18,0,gradient(0,312,0,326,'#06161e00',ink))
   box(0,325,720,35,0,ink)
-  hp(139,'คุณ',5,mint,-1); hp(581,'เพื่อน',5-hpLoss,orange,hit)
-  const accent=ready?(open?mint:orange):locked?mint:white
-  if(ready) {
-    glow(360,180,143,accent+'4a')
-    disc(360,180,61,null,'#ffffff44',2)
-    arc(360,180,61,-Math.PI/2,-Math.PI/2+tau*(1-incoming/1.35),accent,5)
-  }
+  const accent=locked?mint:white
   scope(accent,locked)
-  beam(413,166,360,180,shot,mint)
-  beam(375,139,360,180,incoming,orange)
-  if(reflect>=0 && reflect<.6){
-    beam(413,166,360,180,reflect,mint)
-    group(360,180,()=>{
-      draw('M0 -37 L32 -25 L30 5 Q26 27 0 39 Q-26 27 -30 5 L-32 -25 Z',deep,mint,3)
-      check(0,-2,mint,1.6)
-    },.9+.09*Math.sin(reflect*5))
-  }
-  const waiting=shot>=0&&shot<1.35
-  const firing=aiming&&locked&&shot<0
-  trigger(ready?open?'สวน':'รอ':waiting?'รอ':'ยิง',waiting?dim:accent,
-          aiming?shot:reflect,ready&&open)
-  if (firing) {
-    const u=((t-5.78)*1.5)%1
-    alpha(1-u,()=>disc(600,225,51+12*u,null,mint,2))
-  }
-  reloadButton(ammo,reload,t>=12.5&&reload<.9)
-  const title=aiming ? t<5.85?'เล็งที่ลำตัว':t<8.1?'เป้าสีฟ้า กดยิง':'โดนแล้ว!'
-    : counter ? t<9.48?'เมื่อเพื่อนยิงมา':ready?open?'กดสวน!':'รอสีฟ้า': 'สวนสำเร็จ!'
-    : reload<.9?'แตะเติมกระสุน':'พร้อมลุย!'
-  caption(t,title,ready?accent:hit>=0&&hit<1.7?mint:white)
+  for(const stamp of times) beam(413,166,360,180,t-stamp,mint)
+  beam(330,139,360,180,incoming,orange)
+  const closest=times.reduce((a,b)=>Math.abs(t-a)<Math.abs(t-b)?a:b)
+  const busy=reload>=0&&reload<.9
+  trigger(busy?'…':'ยิง',busy?dim:accent,t-closest,!busy && t>7.6 && t<12.61)
+  reloadButton(ammo,reload,t>=12.4&&reload<1.2)
+  const title=t<8.5?'แตะหนึ่งครั้ง ยิงหนึ่งนัด':t<9.95?'ยิงพร้อมกันได้':t<11.55?'โดนหัว ลด 50':t<12.61?'แตะถี่ ยิงถี่':reload<1.35?'กระสุนหมด เติมเอง':'พร้อมลุย!'
+  caption(t,title,busy?mint:white)
 }
 function render(t) {
   c.setTransform(2,0,0,2,0,0)
   c.lineJoin='round'; c.lineCap='round'
-  if (t<4.5) link(t)
+  if (t<2.94) link(t)
+  else if(t<5.45) pairing(t)
+  else if(t<6.8) link(t-2.5)
   else demo(t)
 }
 if (process.argv[2]) {

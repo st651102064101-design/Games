@@ -1,6 +1,6 @@
 import Foundation
 
-// A lost pose freezes all deadlines, including an in-progress defense window.
+// A lost pose freezes all deadlines, including drone flight and magazine refill.
 struct PracticeClock {
     private var pausedAt: Double?
     private var pausedFor = 0.0
@@ -15,81 +15,88 @@ struct PracticeClock {
     func reading(_ time: Double) -> Double { (pausedAt ?? time) - pausedFor }
 }
 
-// Local practice with the duel's counter window, magazine and cooldown.
+// A drone can be shot down during approach. Once fired, its projectile is independent.
 struct TrainingRound {
     static let length = 45.0
+    static let flight = 0.65
+    private var player = Player()
     private(set) var score = 0
-    private(set) var hp = 5
-    private(set) var ammo = 6
-    private(set) var until = 0.0
-    private(set) var nextShot = 0.0
-    private(set) var refillAt: Double?
-    private(set) var nextAttack = 0.0
+    var hp: Int { player.hp }
+    var ammo: Int { player.ammo }
+    var refillAt: Double? { player.refillAt }
+    let until: Double
+    private var nextAttack: Double
     private(set) var attacking: Int?
-    private(set) var incoming: Incoming?
+    private(set) var launchAt = 0.0
+    private(set) var impactAt: Double?
     private(set) var respawn = Array(repeating: 0.0, count: 3)
+    private(set) var health = [50,50,50]
     private var wave = 0
 
     init(start: Double) {
         until = start + Self.length
-        nextAttack = start + 4
+        nextAttack = start + 2
     }
 
     func finished(_ t: Double) -> Bool { t >= until || hp == 0 }
 
-    mutating func tick(_ t: Double) -> Effect? {
+    func approach(_ t: Double) -> Float {
+        guard attacking != nil else { return 0 }
+        let f = t < launchAt ? 1 + (t-launchAt)/1.1 : 1 - (t-launchAt)/Self.flight
+        let x = max(0,min(1,f))
+        return Float(x*x*(3-2*x))
+    }
+
+    mutating func tick(_ t: Double, dodged: Bool = false) -> Effect? {
         guard !finished(t) else { return nil }
-        if let due = refillAt, t >= due { refillAt = nil; ammo = 6 }
-        if let shot = incoming, t >= shot.expires {
-            hp -= 1
+        player.advance(t)
+        for i in health.indices where health[i] == 0 && t >= respawn[i] { health[i] = 50 }
+        if let due = impactAt, t >= due {
+            impactAt = nil
             resetAttack(t)
-            return .impact(.host)
+            if !dodged {
+                player.hp = max(0,player.hp-20)
+                return .impact(.host)
+            }
         }
-        // Do not open a new counter window during a reload.
-        if incoming == nil && refillAt == nil && t >= nextAttack {
+        if attacking == nil && t >= nextAttack {
             for i in 0..<respawn.count {
                 let index = (wave + i) % respawn.count
-                if t >= respawn[index] {
+                if health[index] > 0 {
                     attacking = index
-                    incoming = Incoming(target: .host, started: t)
-                    wave += 1
+                    launchAt = t + 1.1
+                    wave = index + 1
                     break
                 }
             }
+        }
+        if attacking != nil && impactAt == nil && t >= launchAt {
+            impactAt = t + Self.flight
         }
         return nil
     }
 
     private mutating func resetAttack(_ t: Double) {
         attacking = nil
-        incoming = nil
-        nextAttack = t + max(2.1, 4.2 - Double(score) * 0.12)
+        nextAttack = t + max(0.65, 1.6 - Double(score) * 0.08)
     }
 
     mutating func reload(_ t: Double) -> Effect? {
-        guard !finished(t), incoming == nil, ammo < 6, refillAt == nil, t >= nextShot else { return nil }
-        refillAt = t + 0.9
+        guard !finished(t), player.reload(t) else { return nil }
         return .reload(.host)
     }
 
     mutating func fire(at target: Int?, now t: Double) -> Effect? {
-        guard !finished(t), refillAt == nil else { return nil }
-        if let shot = incoming, let attacker = attacking {
-            guard shot.canReturn(t) else { return nil }
-            respawn[attacker] = t + 1.6
-            score += 1
-            resetAttack(t)
-            return .reflect(.host)
+        guard !finished(t), player.shoot(t) else { return nil }
+        guard let index = target, health.indices.contains(index), health[index] > 0 else {
+            return .fire(.host, .miss)
         }
-        guard t >= nextShot else { return nil }
-        guard ammo > 0 else { return reload(t) }
-        nextShot = t + 0.36
-        ammo -= 1
-        if let index = target, respawn.indices.contains(index), t >= respawn[index] {
+        health[index] -= HitZone.torso.damage
+        if health[index] <= 0 {
             respawn[index] = t + 1.6
             score += 1
-            return .fire(.host, true)
+            if attacking == index && impactAt == nil { resetAttack(t) }
         }
-        return .fire(.host, false)
+        return .fire(.host, .torso)
     }
 }

@@ -23,6 +23,25 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private var orientation: CGFloat = 0
     private var requested = false
 
+    private var tracker = RivalTracker()
+    private var expectedBadge: String?
+    private var scanID = 0
+    private var frameScanID = 0
+
+    func resumeTracking() {
+        queue.async { self.tracker.resume(at:GameClock.now) }
+    }
+
+    func identify(_ code: String?) {
+        scanID += 1
+        let id = scanID
+        queue.async {
+            self.frameScanID = id
+            self.tracker = RivalTracker()
+            self.expectedBadge = code
+        }
+    }
+
     override init() {
         super.init()
         barcode.symbologies = [.qr]
@@ -65,9 +84,12 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 
     func stop() {
         requested = false
+        scanID += 1
         generation += 1
         queue.async {
             self.mode = .idle
+            self.tracker = RivalTracker()
+            self.expectedBadge = nil
             if self.session.isRunning { self.session.stopRunning() }
         }
     }
@@ -99,6 +121,7 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             }
             session.addInput(input)
             session.addOutput(output)
+            output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
             output.alwaysDiscardsLateVideoFrames = true
             output.setSampleBufferDelegate(self, queue: queue)
             if let c = output.connection(with: .video), c.isVideoRotationAngleSupported(orientation) {
@@ -135,23 +158,39 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                 }
                 return
             }
-            var sight = Sight(capturedAt: now)
-            if (try? handler.perform([body])) != nil {
-                let observations = body.results ?? []
-                sight.crowded = observations.count > 1
-                if observations.count == 1, let person = observations.first {
-                    func point(_ joint: VNHumanBodyPoseObservation.JointName) -> CGPoint? {
-                        guard let p = try? person.recognizedPoint(joint), p.confidence >= 0.32 else { return nil }
-                        return p.location
-                    }
-                    if let a = point(.leftShoulder), let b = point(.rightShoulder) {
-                        let torso = Torso(left: a, right: b, hips: point(.root))
-                        sight.locked = torso.centered(aspect: CGFloat(CVPixelBufferGetWidth(pixels)) / CGFloat(CVPixelBufferGetHeight(pixels)))
-                    }
-                }
+            let requests: [VNRequest] = expectedBadge == nil ? [body] : [body, barcode]
+            guard (try? handler.perform(requests)) != nil else { return }
+            var badge: CGPoint?
+            if let expectedBadge, let box = barcode.results?.first(where: {
+                $0.payloadStringValue == expectedBadge
+            })?.boundingBox {
+                badge = CGPoint(x:box.midX, y:1-box.midY)
             }
-            let current = sight
-            DispatchQueue.main.async { self.onSight(current) }
+            let width = CVPixelBufferGetWidth(pixels), height = CVPixelBufferGetHeight(pixels)
+            let stride = CVPixelBufferGetBytesPerRow(pixels)
+            guard CVPixelBufferLockBaseAddress(pixels, .readOnly) == kCVReturnSuccess else { return }
+            defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+            guard let base = CVPixelBufferGetBaseAddress(pixels)?.assumingMemoryBound(to: UInt8.self) else { return }
+            let people: [Candidate] = (body.results ?? []).compactMap { person in
+                let pose = Pose(person, aspect:CGFloat(width)/CGFloat(height))
+                guard let pose, pose.valid, let color = pose.shirt({ x,y in
+                    guard x >= 0, x < 1, y >= 0, y < 1 else { return nil }
+                    let i = Int(y*CGFloat(height))*stride + Int(x*CGFloat(width))*4
+                    return SIMD3(Float(base[i+2]),Float(base[i+1]),Float(base[i])) / 255
+                }) else { return nil }
+                return Candidate(pose:pose,color:color)
+            }
+            let current: Sight
+            if people.count < (body.results?.count ?? 0) && (body.results?.count ?? 0) > 1 {
+                current = Sight(crowded:true, capturedAt:now)
+            } else {
+                current = tracker.sample(people, badge:badge, at:now)
+            }
+            if current.verified { expectedBadge = nil }
+            let id = frameScanID
+            DispatchQueue.main.async {
+                if id == self.scanID && self.requested { self.onSight(current) }
+            }
         }
     }
 }

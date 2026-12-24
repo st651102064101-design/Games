@@ -28,8 +28,8 @@ public class CrossplayTest implements RoomLink.Listener {
         game = state;
     }
 
-    private void act(Game.Action move, boolean lock) throws Exception {
-        instrumentation.runOnMainSync(() -> link.send(game, move, lock));
+    private void act(Game.Action move, Game.Zone zone) throws Exception {
+        instrumentation.runOnMainSync(() -> link.send(game, move, zone));
         next();
     }
 
@@ -40,45 +40,53 @@ public class CrossplayTest implements RoomLink.Listener {
         assertNotNull(room);
         instrumentation.runOnMainSync(() -> {
             link = new RoomLink(instrumentation.getTargetContext(), room, this);
-            link.join();
+            String port = InstrumentationRegistry.getArguments().getString("emulatorPort");
+            if (port == null) link.join();
+            else new Thread(() -> {
+                try {
+                    link.connect(java.util.List.of(java.net.InetAddress.getByName("10.0.2.2")),Integer.parseInt(port));
+                } catch (Exception error) { failed(error.toString()); }
+            }).start();
         });
         try {
             next();
+            assertTrue(game.myScan());
+            act(Game.Action.VERIFIED, Game.Zone.MISS);
+            next();
             assertTrue(game.friend.ready());
-            act(Game.Action.READY, false);
+            act(Game.Action.READY, Game.Zone.MISS);
             assertEquals(Game.Phase.COUNTDOWN, game.phase);
             next();
             assertEquals(Game.Phase.LIVE, game.phase);
-            act(Game.Action.FIRE, false);
-            assertFalse(game.waiting);
-            assertEquals(5, game.me.ammo());
-            act(Game.Action.RELOAD, false);
+            for (int ammo = 5; ammo >= 0; ammo--) {
+                act(Game.Action.FIRE, Game.Zone.MISS);
+                assertEquals(ammo,game.me.ammo());
+            }
             assertTrue(game.me.reloading());
             next();
-            assertEquals(6, game.me.ammo());
-            next();
-            assertTrue(game.defending);
-            assertNull(game.trigger(game.started + .4));
-            assertEquals(Game.Action.COUNTER, game.trigger(game.started + .65));
-            assertNull(game.trigger(game.started + 1.36));
-            act(Game.Action.COUNTER, false);
-            assertEquals("reflect", game.effect.type());
-            assertEquals(4, game.friend.hp());
-            for (int hp = 3; hp >= 0; hp--) {
-                act(Game.Action.FIRE, true);
-                assertTrue(game.waiting);
-                assertTrue(game.effect.mine() && game.effect.locked());
+            assertEquals(6,game.me.ammo());
+            int hp = 100;
+            for (Game.Zone zone : new Game.Zone[]{Game.Zone.HEAD,Game.Zone.ARM,Game.Zone.LEG,Game.Zone.TORSO}) {
+                act(Game.Action.FIRE,zone);
+                assertEquals(zone,game.effect.zone());
+                if (zone == Game.Zone.HEAD) {
+                    next();
+                    assertEquals(Game.Zone.LEG,game.effect.zone());
+                    assertEquals(Game.Action.FIRE,game.trigger());
+                }
                 next();
-                assertEquals(hp, game.friend.hp());
+                hp = Math.max(0,hp-zone.damage);
+                assertEquals(hp,game.friend.hp());
+                assertEquals(88,game.me.hp());
             }
-            assertEquals(Game.Phase.FINISHED, game.phase);
+            assertEquals(Game.Phase.FINISHED,game.phase);
             assertTrue(game.won);
             next();
-            act(Game.Action.READY, false);
-            assertEquals(2, game.round);
-            assertEquals(Game.Phase.COUNTDOWN, game.phase);
-            assertEquals(5, game.friend.hp());
-            assertEquals(6, game.me.ammo());
+            act(Game.Action.READY,Game.Zone.MISS);
+            assertEquals(2,game.round);
+            assertEquals(Game.Phase.COUNTDOWN,game.phase);
+            assertEquals(100,game.friend.hp());
+            assertEquals(6,game.me.ammo());
         } finally {
             instrumentation.runOnMainSync(link::close);
         }

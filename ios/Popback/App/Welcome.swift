@@ -32,7 +32,7 @@ struct HowToPlay: View {
             Color(red: 0.024, green: 0.086, blue: 0.118).ignoresSafeArea()
             Movie(player: player)
                 .ignoresSafeArea()
-                .accessibilityLabel("ใช้ Wi-Fi เดียวกัน สแกนรหัส กดพร้อม เล็งลำตัว เมื่อเป้าเป็นสีฟ้ากดยิง ถูกยิงให้รอปุ่มสีฟ้าแล้วกดสวน กดเติมเพื่อรีโหลด")
+                .accessibilityLabel("ใช้ Wi-Fi เดียวกัน สแกนเข้าห้อง ผลัดกันโชว์ QR ระดับอก กดพร้อม แตะยิงได้พร้อมกัน กระสุนเติมเอง")
             HStack {
                 Button {
                     paused.toggle()

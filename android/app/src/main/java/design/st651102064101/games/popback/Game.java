@@ -8,20 +8,26 @@ import java.util.Locale;
 // iPhone owns the clock, ammo, damage and round transitions. Android is always side b.
 final class Game {
     enum Phase { LOBBY, COUNTDOWN, LIVE, FINISHED }
-    enum Action { READY, FIRE, COUNTER, RELOAD }
-    record Player(int hp, int ammo, boolean ready, boolean reloading, double canFireAt) {
+    enum Action { VERIFIED, RESCAN, READY, FIRE, RELOAD }
+    enum Zone {
+        MISS("",0), HEAD("หัว",50), TORSO("ตัว",25), ARM("แขน",15), LEG("ขา",12);
+        final String title;
+        final int damage;
+        Zone(String name, int amount) { title = name; damage = amount; }
+    }
+    record Player(int hp, int ammo, boolean ready, boolean reloading, boolean verified) {
         Player(JSONObject p) throws JSONException {
             this(p.getInt("hp"), p.getInt("ammo"), p.getBoolean("ready"),
-                 !p.isNull("refillAt"), p.getDouble("canFireAt"));
-            if (hp < 0 || hp > 5 || ammo < 0 || ammo > 6) throw new JSONException("Player range");
+                 !p.isNull("refillAt"), p.getBoolean("verified"));
+            if (hp < 0 || hp > 100 || ammo < 0 || ammo > 6) throw new JSONException("Player range");
         }
     }
-    record Effect(String type, boolean mine, boolean locked) {}
+    record Effect(String type, boolean mine, Zone zone) {}
     final int revision, round;
-    final double time, beginAt, started;
+    final double time, beginAt;
     final Phase phase;
     final Player me, friend;
-    final boolean defending, waiting, won;
+    final boolean won, draw;
     final Effect effect;
 
     Game(JSONObject state) throws JSONException {
@@ -34,15 +40,12 @@ final class Game {
         me = new Player(duel.getJSONObject("b"));
         friend = new Player(duel.getJSONObject("a"));
         won = "guest".equals(duel.optString("winner"));
-        JSONObject incoming = duel.optJSONObject("incoming");
-        defending = incoming != null && "guest".equals(incoming.getString("target"));
-        waiting = incoming != null && !defending;
-        started = incoming == null ? 0 : incoming.getDouble("started");
+        draw = phase == Phase.FINISHED && me.hp() == 0 && friend.hp() == 0;
         JSONObject event = state.optJSONObject("event");
         if (event != null) {
             String type = event.keys().next();
             JSONObject args = event.getJSONObject(type);
-            effect = new Effect(type, "guest".equals(args.getString("_0")), args.optBoolean("_1"));
+            effect = new Effect(type, "guest".equals(args.getString("_0")), Zone.valueOf(args.optString("_1","miss").toUpperCase(Locale.ROOT)));
         } else {
             effect = null;
         }
@@ -50,27 +53,21 @@ final class Game {
 
     static double clock() { return SystemClock.elapsedRealtimeNanos() / 1e9; }
 
-    boolean canCounter(double now) {
-        return defending && now >= started + .55 && now < started + 1.35 && !me.reloading();
-    }
+    boolean scanning() { return !me.verified() || !friend.verified(); }
+    boolean myScan() { return friend.verified() && !me.verified(); }
 
-    Action trigger(double now) {
-        if (phase != Phase.LIVE || me.reloading() || waiting) return null;
-        if (defending) return canCounter(now) ? Action.COUNTER : null;
-        if (now < me.canFireAt()) return null;
-        return me.ammo() == 0 ? Action.RELOAD : Action.FIRE;
+    Action trigger() {
+        if (phase != Phase.LIVE || scanning() || me.hp() == 0 || friend.hp() == 0 ||
+                me.reloading() || me.ammo() == 0) return null;
+        return Action.FIRE;
     }
-
-    boolean canReload(double now) {
-        return phase == Phase.LIVE && !me.reloading() && !defending && !waiting
-            && me.ammo() < 6 && now >= me.canFireAt();
-    }
+    boolean canReload() { return trigger() != null && me.ammo() < 6; }
 
     // Swift Codable encodes unlabeled associated values as "_0", "_1", ...
-    String input(int serial, Action move, boolean locked) {
+    String input(int serial, Action move, Zone zone) {
         try {
             JSONObject args = new JSONObject();
-            if (move == Action.FIRE) args.put("locked", locked);
+            if (move == Action.FIRE) args.put("zone", zone.name().toLowerCase(Locale.ROOT));
             JSONObject action = new JSONObject().put(move.name().toLowerCase(Locale.ROOT), args);
             JSONObject request = new JSONObject().put("round", round).put("serial", serial).put("move", action);
             return new JSONObject().put("input", new JSONObject().put("_0", request)).toString();

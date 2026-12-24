@@ -8,7 +8,7 @@ import java.util.Base64;
 // Matches Room.swift. Only the derived service name is advertised on the LAN.
 final class Room {
     static final String SERVICE = "_popback._tcp.";
-    private static final String PREFIX = "popback/1/";
+    private static final String PREFIX = "popback/2/";
     private static final String HEX = "0123456789ABCDEF";
     final byte[] secret;
     final String name;
@@ -25,13 +25,23 @@ final class Room {
 
     private Room(byte[] bytes) {
         secret = bytes;
+        name = identifier("PB-", "");
+    }
+
+    String badge(boolean host) {
+        return identifier("PB", host ? "host" : "guest");
+    }
+
+    private String identifier(String prefix, String suffix) {
         try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
-            StringBuilder id = new StringBuilder("PB-");
+            MessageDigest sha = MessageDigest.getInstance("SHA-256");
+            sha.update(secret);
+            byte[] digest = sha.digest(suffix.getBytes(StandardCharsets.UTF_8));
+            StringBuilder id = new StringBuilder(prefix);
             for (int i = 0; i < 5; i++) {
                 id.append(HEX.charAt((digest[i] & 255) >> 4)).append(HEX.charAt(digest[i] & 15));
             }
-            name = id.toString();
+            return id.toString();
         } catch (NoSuchAlgorithmException unavailable) {
             throw new AssertionError(unavailable);
         }

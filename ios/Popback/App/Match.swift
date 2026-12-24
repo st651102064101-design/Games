@@ -26,6 +26,10 @@ final class Match: ObservableObject {
     private var charge: AVAudioPlayer?
     private(set) var side: Side = .host
     private(set) var qr: UIImage?
+    private var room: Room?
+    private(set) var badge: UIImage?
+    private(set) var hurtTime = -10.0
+    private var verifying = false
     var clock: Double { GameClock.now }
     var time: Double { clock + (offset ?? 0) }
 
@@ -34,6 +38,10 @@ final class Match: ObservableObject {
             guard let self else { return }
             self.page = .arena
             self.qr = nil
+            if let room = self.room {
+                self.badge = self.makeQR(room.badge(self.side))
+                if self.side == .host { self.camera.identify(room.badge(.guest)) }
+            }
             self.cameraReady = false
             self.camera.start(.aim)
             self.timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 40, repeats: true) { [weak self] _ in
@@ -50,12 +58,17 @@ final class Match: ObservableObject {
         camera.onSight = { [weak self] sample in
             guard let self, self.page == .arena else { return }
             self.sight = sample
+            if sample.verified && self.game.scanning == self.side && !self.verifying {
+                self.verifying = true
+                self.submit(.verified)
+            }
         }
         camera.onScan = { [weak self] room in
             guard let self, self.page == .scanning else { return }
             self.page = .connecting
             self.camera.stop()
             self.cameraReady = false
+            self.room = room
             self.link.join(room)
         }
         pulse = load("pulse")
@@ -66,17 +79,22 @@ final class Match: ObservableObject {
         leave()
         page = .hosting
         let room = Room()
+        self.room = room
+        guard let image = makeQR(room.code) else { fail("สร้าง QR ไม่สำเร็จ"); return }
+        qr = image
+        side = .host
+        link.host(room)
+    }
+
+    private func makeQR(_ value: String) -> UIImage? {
         let filter = CIFilter.qrCodeGenerator()
-        filter.message = Data(room.code.utf8)
+        filter.message = Data(value.utf8)
         filter.correctionLevel = "M"
         guard let image = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 9, y: 9)),
               let cg = CIContext().createCGImage(image, from: image.extent) else {
-            fail("สร้าง QR ไม่สำเร็จ")
-            return
+            return nil
         }
-        qr = UIImage(cgImage: cg)
-        side = .host
-        link.host(room)
+        return UIImage(cgImage: cg)
     }
 
     func scan() {
@@ -94,6 +112,10 @@ final class Match: ObservableObject {
         link.stop()
         qr = nil
         serial = 0
+        room = nil
+        verifying = false
+        badge = nil
+        hurtTime = -10
         revision = 0
         offset = nil
         judge = Referee()
@@ -141,9 +163,29 @@ final class Match: ObservableObject {
     private func install(_ state: Snapshot) {
         revision = state.revision
         if state.duel.round != game.round { effect = nil }
+        if state.duel.scanning == side && game.scanning != side {
+            verifying = false
+            sight = Sight()
+            camera.identify(room?.badge(side.other))
+        }
+        if state.duel.scanning == nil && game.scanning == side.other ||
+            state.duel.phase == .live && game.phase == .countdown {
+            sight = Sight()
+            camera.resumeTracking()
+        }
+        if state.duel[side].hp < game[side].hp {
+            hurtTime = clock
+            feedback(.impact(side))
+        }
+        if state.duel[side].ammo == 0 && game[side].ammo > 0 { feedback(.reload(side)) }
         game = state.duel
         UIApplication.shared.isIdleTimerDisabled = game.phase == .countdown || game.phase == .live
         guard let e = state.event else { return }
+        if case .fire(let shooter, _) = e, shooter != side {
+            feedback(e)
+            return
+        }
+        if case .reload(let shooter) = e, shooter != side { return }
         effectTime = clock
         effect = e
         feedback(e)
@@ -160,9 +202,6 @@ final class Match: ObservableObject {
             kind = who == side ? .medium : .light
         case .impact(let victim):
             kind = victim == side ? .heavy : .light
-        case .reflect(let who):
-            play(pulse, volume: 0.7)
-            kind = who == side ? .medium : .heavy
         }
         UIImpactFeedbackGenerator(style: kind).impactOccurred()
     }
@@ -178,13 +217,9 @@ final class Match: ObservableObject {
     }
 
     func trigger() {
-        if let shot = game.incoming {
-            if shot.target == side && shot.canReturn(time) { submit(.counter) }
-        } else if game[side].ammo == 0 {
-            submit(.reload)
-        } else {
-            submit(.fire(locked: sight.valid(clock)))
-        }
+        guard game.phase == .live, game.bothAlive, game.scanning == nil,
+              game[side].refillAt == nil else { return }
+        submit(.fire(zone:sight.damageZone(clock)))
     }
 
     private func load(_ name: String) -> AVAudioPlayer? {

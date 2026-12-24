@@ -16,6 +16,10 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     @Published var direction: String?
     @Published var tracked = false
     private var running = false
+    @Published private(set) var meters = 0.0
+    private var shotStart = SIMD3<Float>.zero
+    private var destination = SIMD3<Float>.zero
+    private var orb: SCNNode?
     private var floorPoint: SIMD3<Float>?
     private var arena = SCNNode()
     private var sentries: [SCNNode] = []
@@ -49,6 +53,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         view.pointOfView = cam
         tracked = true
         floorPoint = [0,-1.0,-1.9]
+        meters = 1.9
         canPlace = true
         #else
         guard ARWorldTrackingConfiguration.isSupported else {
@@ -111,7 +116,9 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
             let v = result.worldTransform.columns.3
             let eye = camera.transform.columns.3
             let distance = hypot(v.x-eye.x, v.z-eye.z)
-            if eye.y-v.y > 0.4 && (1.0...4.5).contains(distance) {
+            let surface = (result.anchor as? ARPlaneAnchor)?.classification
+            if surface != .table && surface != .seat && eye.y-v.y > 0.4 && (1.0...4.5).contains(distance) {
+                meters = (Double(distance)*10).rounded()/10
                 floorPoint = [v.x, v.y, v.z]
             }
         }
@@ -123,6 +130,8 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         guard let floorPoint, let camera = view.pointOfView, tracked else { return }
         let eye = camera.simdWorldPosition
         let delta = eye - floorPoint
+        orb?.removeFromParentNode()
+        orb = nil
         arena.removeFromParentNode()
         arena = SCNNode()
         arena.simdPosition = floorPoint
@@ -182,6 +191,9 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         alert.name = "alert"
         alert.eulerAngles.x = .pi/2
         alert.isHidden = true
+        _ = part(SCNBox(width:0.32,height:0.032,length:0.009,chamferRadius:0.005),dark,0,0.19,0,lit:true)
+        let bar = part(SCNBox(width:0.30,height:0.018,length:0.01,chamferRadius:0.004),glow,0,0.19,0.008,lit:true)
+        bar.name = "hp"
         return bot
     }
 
@@ -191,9 +203,22 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
             let offset = Float(i-1)
             let speed = 0.86 + Float(i)*0.12 + min(0.55,t/75)
             node.isHidden = now < round.respawn[i]
-            node.position = SCNVector3(offset*0.68 + sin(t*speed+offset)*0.23,
+            var point = SIMD3<Float>(offset*0.68 + sin(t*speed+offset)*0.23,
                                        0.95 + sin(t*1.31+offset*2)*0.14 + offset*0.16,
                                        cos(t*0.75+offset*2)*0.18)
+            if round.attacking == i, let camera = view.pointOfView {
+                let delta = arena.simdConvertPosition(camera.simdWorldPosition, from:nil) - point
+                let distance = simd_length(delta)
+                if distance > 0.75 {
+                    point += delta * (round.approach(now)*min(0.55,1-0.75/distance))
+                }
+            }
+            node.simdPosition = point
+            if let bar = node.childNode(withName:"hp",recursively:false) {
+                let fraction = Float(round.health[i])/50
+                bar.scale.x = fraction
+                bar.position.x = (fraction-1)*0.15
+            }
             node.childNode(withName:"alert",recursively:false)?.isHidden = round.attacking != i
         }
     }
@@ -247,29 +272,31 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
             return
         }
         let now = time
-        let previous = round.attacking
-        if let e = round.tick(now) { emit(e) }
-        if previous == nil, let attacker = round.attacking {
-            // Visual warning travels from the attacking drone toward the center of the view.
-            let source = sentries[attacker]
-            let orb = SCNNode(geometry: SCNSphere(radius:0.027))
-            orb.geometry?.firstMaterial?.lightingModel = .constant
-            orb.geometry?.firstMaterial?.diffuse.contents = UIColor.systemOrange
-            orb.simdPosition = source.simdWorldPosition
-            scene.rootNode.addChildNode(orb)
-            if let camera = view.pointOfView {
-                let destination = camera.simdWorldPosition + camera.simdWorldFront * 0.38
-                let fly = SCNAction.move(to:SCNVector3(destination), duration:0.55)
-                fly.timingMode = .easeIn
-                orb.runAction(.sequence([fly, .removeFromParentNode()]))
-            } else { orb.removeFromParentNode() }
+        let eye = view.pointOfView?.simdWorldPosition ?? destination
+        let dodged = simd_distance(eye, destination) > 0.35
+        if let e = round.tick(now, dodged:dodged) { emit(e) }
+        move(now)
+        if let due = round.impactAt, let attacker = round.attacking {
+            if orb == nil {
+                let ball = SCNNode(geometry:SCNSphere(radius:0.027))
+                ball.geometry?.firstMaterial?.lightingModel = .constant
+                ball.geometry?.firstMaterial?.diffuse.contents = UIColor.systemOrange
+                shotStart = sentries[attacker].simdWorldPosition
+                destination = eye
+                scene.rootNode.addChildNode(ball)
+                orb = ball
+            }
+            let f = Float(max(0,1-(due-now)/TrainingRound.flight))
+            orb?.simdPosition = shotStart + (destination-shotStart)*f
+        } else {
+            orb?.removeFromParentNode()
+            orb = nil
         }
         if round.finished(now) {
             phase = .results
             UIApplication.shared.isIdleTimerDisabled = false
             return
         }
-        move(now)
         let hit = target()
         if lock != hit { lock = hit }
     }
@@ -277,7 +304,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     func trigger(reload: Bool = false) {
         guard phase == .playing, tracked else { return }
         let now = time
-        let index = round.attacking ?? target()
+        let index = target()
         let action = reload ? round.reload(now) : round.fire(at:index, now:now)
         guard let action else { return }
         if let index, round.respawn[index] > now {
@@ -297,6 +324,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
             }
         }
         emit(action)
+        if round.ammo == 0 { feedback(.reload(.host)) }
     }
 
     private func emit(_ effect: Effect) {
@@ -327,7 +355,7 @@ struct Training: View {
                 Image(systemName:"scope").font(.system(size:54)).foregroundStyle(deck.canPlace ? ice : .white)
                     .shadow(radius: 4).ignoresSafeArea()
                 VStack {
-                    Text(deck.canPlace ? "พบพื้นแล้ว" : "ค่อย ๆ ส่องพื้นห่างออกไป 1–4 เมตร")
+                    Text(deck.canPlace ? String(format:"พบพื้น • %.1f ม.",deck.meters) : "ค่อย ๆ ส่องพื้นห่างออกไป 1–4 เมตร")
                         .padding(12).background(.black.opacity(0.7), in: Capsule())
                     Spacer()
                     Button(action:deck.place) {
@@ -368,10 +396,8 @@ struct Training: View {
 
     private func controls(_ now: Double) -> some View {
         let round = deck.round
-        let open = round.incoming?.canReturn(now) == true
-        let defending = round.incoming != nil
         let busy = round.refillAt != nil
-        let color = defending ? (open ? ice : ember) : (deck.lock == nil ? Color.white : ice)
+        let color = deck.lock == nil ? Color.white : ice
         let age = max(0, now - deck.stamp)
         return ZStack {
             if age < 0.25 {
@@ -389,14 +415,10 @@ struct Training: View {
                     }
                 }
             }
-            if let shot = round.incoming {
-                Circle().trim(from:0,to:max(0,min(1,(shot.expires-now)/1.35)))
-                    .stroke(color,lineWidth:5).frame(width:108).rotationEffect(.degrees(-90))
-            }
             Image(systemName:"scope").font(.system(size:40)).foregroundStyle(color).shadow(radius:3)
             VStack {
                 HStack(spacing:20) {
-                    Label("\(round.hp)", systemImage:"heart.fill").foregroundStyle(ember)
+                    Label("\(round.hp)%", systemImage:"heart.fill").foregroundStyle(ember)
                     Text("\(max(0,Int(ceil(round.until-now)))) s").monospacedDigit()
                     Label("\(round.score)",systemImage:"star.fill").foregroundStyle(ice)
                 }.font(.title3.bold()).padding(.horizontal,20).padding(.vertical,9)
@@ -408,24 +430,23 @@ struct Training: View {
                             Text("\(round.ammo) / 6").font(.headline)
                             Image(systemName:"arrow.clockwise").font(.title2)
                         }.frame(width:80,height:80).background(.black.opacity(0.66),in:Circle())
-                    }.accessibilityLabel("เติมกระสุน").disabled(busy || round.ammo == 6 || defending)
+                    }.accessibilityLabel("เติมกระสุน").disabled(busy || round.ammo == 6)
                     Spacer()
-                    if !deck.tracked || defending || busy || deck.direction != nil {
+                    if !deck.tracked || busy || deck.direction != nil {
                         HStack {
                             if !deck.tracked { Text("หยุดเวลา • ส่องพื้นเดิม") }
-                            else if defending { Text(open ? "กดสวนเลย" : "รอสีฟ้า") }
                             else if busy { Text("กำลังเติม") }
                             else if let arrow = deck.direction { Image(systemName:arrow); Text("เป้า") }
                         }.padding(12).background(.black.opacity(0.7),in:Capsule())
                     }
                     Spacer()
                     Button { deck.trigger() } label: {
-                        Text(defending ? open ? "สวน" : "รอ" : round.ammo == 0 ? "เติม" : "ยิง")
+                        Text("ยิง")
                             .font(.title2.bold()).frame(width:88,height:88)
-                            .foregroundStyle(open ? ink : color)
-                            .background(open ? ice : .black.opacity(0.65),in:Circle())
+                            .foregroundStyle(color)
+                            .background(Color.black.opacity(0.65),in:Circle())
                             .overlay(Circle().stroke(color,lineWidth:3))
-                    }.disabled(!deck.tracked || busy || (defending && !open))
+                    }.disabled(!deck.tracked || busy)
                 }
             }.padding(.horizontal,70).padding(.vertical,14)
         }.ignoresSafeArea()

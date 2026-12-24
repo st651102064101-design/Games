@@ -42,6 +42,22 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
     private Sight.Detector detector;
     private volatile boolean aiming, closed;
     private boolean found;
+    private String expected;
+    private int generation;
+    private int active;
+
+    void resumeTracking() {
+        worker.execute(() -> { if (detector != null) detector.resume(); });
+    }
+
+    void identify(String code) {
+        int id = ++generation;
+        worker.execute(() -> {
+            expected = code;
+            if (detector != null) detector.reset();
+            active = id;
+        });
+    }
 
     Lens(ComponentActivity owner, PreviewView view, Listener listener) {
         this.owner = owner;
@@ -61,7 +77,7 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
                 preview.setSurfaceProvider(view.getSurfaceProvider());
                 analysis = new ImageAnalysis.Builder()
                         .setResolutionSelector(new ResolutionSelector.Builder().setResolutionStrategy(
-                                new ResolutionStrategy(new Size(640, 480),
+                                new ResolutionStrategy(new Size(1280, 720),
                                         ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)).build())
                         .setOutputImageRotationEnabled(true)
                         .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
@@ -99,8 +115,11 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
                     }
                 } else {
                     if (detector == null) detector = new Sight.Detector(owner.getApplicationContext());
-                    Sight sight = detector.detect(frame, captured);
-                    main.post(() -> { if (!closed) listener.sample(sight); });
+                    int id = active;
+                    Sight sight = detector.detect(frame, captured,
+                            expected == null ? null : scanner.find(frame,expected));
+                    if (sight.verified()) expected = null;
+                    main.post(() -> { if (!closed && generation == id) listener.sample(sight); });
                 }
             } finally {
                 frame.recycle();

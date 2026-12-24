@@ -17,9 +17,9 @@ import static org.junit.Assert.*;
 // Test screen on the actual device. No camera, real room secret or user image is involved.
 public class HudTest {
     private Game state(String phase) throws JSONException {
-        JSONObject player = new JSONObject().put("hp", 4).put("ammo", 3).put("ready", false)
-                .put("canFireAt",0);
-        JSONObject me = new JSONObject(player.toString()).put("hp",phase.equals("finished") ? 0 : 5);
+        JSONObject player = new JSONObject().put("hp", 75).put("ammo", 3).put("ready", false)
+                .put("verified",true);
+        JSONObject me = new JSONObject(player.toString()).put("hp",phase.equals("finished") ? 0 : 100);
         JSONObject duel = new JSONObject().put("a",player).put("b",me).put("phase",phase)
                 .put("round",1).put("beginAt",12);
         return new Game(new JSONObject().put("revision",1).put("time",10).put("duel",duel));
@@ -59,7 +59,7 @@ public class HudTest {
         try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
             activity.onActivity(owner -> {
                 Hud hud = new Hud(owner);
-                owner.setContentView(hud);
+                // Draw into an isolated bitmap so the running tutorial cannot invalidate the test view.
                 try {
                     render(hud,"home","สแกนเข้าห้อง",true);
                     hud.show(Hud.Screen.CREDITS);
@@ -73,10 +73,11 @@ public class HudTest {
                     hud.install(state("countdown"),Game.clock());
                     render(hud,"countdown","×",true);
                     hud.install(state("live"),Game.clock());
-                    hud.sight = new Sight(true,false,Game.clock());
+                    hud.sight = new Sight(Game.Zone.TORSO,new android.graphics.PointF(.5f,.23f),2f,true,false,Game.clock());
                     render(hud,"live","ยิง",true);
                     hud.install(state("finished"),Game.clock());
                     render(hud,"finished","เล่นอีก",true);
+                    hud.show(Hud.Screen.HOME);
                 } catch (IOException | JSONException e) {
                     throw new AssertionError(e);
                 }

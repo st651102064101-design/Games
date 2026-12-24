@@ -29,13 +29,14 @@ struct AppleHost {
             print("Connection dropped before round 2")
             exit(1)
         }
-        host.connected = { send(referee.apply(.ready, from: .host, now: now)) }
+        host.connected = { send(referee.apply(.verified, from: .host, now: now)) }
         host.received = { packet in
             guard case let .input(request) = packet else { fatalError("Expected guest input") }
-            now += 0.7
-            let update = referee.receive(request, now: now)
-            send(update)
+            now += 0.01
+            send(referee.receive(request, now:now))
             switch request.move {
+            case .verified:
+                send(referee.apply(.ready,from:.host,now:now))
             case .ready:
                 if referee.duel.round == 2 {
                     complete = referee.duel.phase == .countdown
@@ -43,20 +44,22 @@ struct AppleHost {
                     now += 3.1
                     send(referee.tick(now))
                 }
-            case .reload:
-                now += 1
-                send(referee.tick(now))
-                send(referee.apply(.fire(locked: true), from: .host, now: now))
-            case .counter:
-                precondition(referee.duel[.host].hp == 4)
-            case .fire(let locked):
-                if !locked { return }
-                now += 1.4
-                send(referee.tick(now))
-                if referee.duel.phase == .finished {
-                    precondition(referee.duel.winner == .guest)
-                    send(referee.apply(.ready, from: .host, now: now))
+            case .fire(let zone):
+                if zone == .miss {
+                    if referee.duel[.guest].ammo == 0 {
+                        now += 1
+                        send(referee.tick(now))
+                    }
+                } else {
+                    if zone == .head { send(referee.apply(.fire(zone:.leg),from:.host,now:now)) }
+                    now += 0.15
+                    send(referee.tick(now))
+                    if referee.duel.phase == .finished {
+                        precondition(referee.duel.winner == .guest)
+                        send(referee.apply(.ready,from:.host,now:now))
+                    }
                 }
+            case .rescan, .reload: fatalError("unexpected request")
             }
         }
         host.host(room)

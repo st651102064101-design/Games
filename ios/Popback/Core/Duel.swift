@@ -14,24 +14,61 @@ enum Side: String, Codable {
     var other: Self { self == .host ? .guest : .host }
 }
 
-struct Player: Equatable, Codable {
-    var hp = 5
-    var ammo = 6
-    var ready = false
-    var refillAt: Double?
-    var canFireAt: Double = 0
+enum HitZone: String, Codable {
+    case miss, head, torso, arm, leg
+    var damage: Int {
+        switch self {
+        case .miss: return 0
+        case .head: return 50
+        case .torso: return 25
+        case .arm: return 15
+        case .leg: return 12
+        }
+    }
+    var title: String {
+        switch self {
+        case .miss: return ""
+        case .head: return "หัว"
+        case .torso: return "ตัว"
+        case .arm: return "แขน"
+        case .leg: return "ขา"
+        }
+    }
 }
 
-struct Incoming: Equatable, Codable {
-    let target: Side
-    let started: Double
-    var opens: Double { started + 0.55 }
-    var expires: Double { started + 1.35 }
-    func canReturn(_ time: Double) -> Bool { time >= opens && time < expires }
+struct Player: Equatable, Codable {
+    static let capacity = 6
+    static let reloadTime = 0.9
+    var hp = 100
+    var ammo = capacity
+    var verified = false
+    var ready = false
+    var refillAt: Double?
+
+    mutating func reload(_ now: Double) -> Bool {
+        guard ammo < Self.capacity && refillAt == nil else { return false }
+        refillAt = now + Self.reloadTime
+        return true
+    }
+
+    mutating func advance(_ now: Double) {
+        if let due = refillAt, now >= due {
+            refillAt = nil
+            ammo = Self.capacity
+        }
+    }
+
+    mutating func shoot(_ now: Double) -> Bool {
+        advance(now)
+        guard refillAt == nil && ammo > 0 else { return false }
+        ammo -= 1
+        if ammo == 0 { _ = reload(now) }
+        return true
+    }
 }
 
 enum Move: Equatable, Codable {
-    case ready, fire(locked: Bool), reload, counter
+    case verified, rescan, ready, fire(zone: HitZone), reload
 }
 
 struct Request: Codable, Equatable {
@@ -41,7 +78,7 @@ struct Request: Codable, Equatable {
 }
 
 enum Effect: Equatable, Codable {
-    case fire(Side, Bool), reload(Side), impact(Side), reflect(Side)
+    case fire(Side, HitZone), reload(Side), impact(Side)
 }
 
 struct Duel: Equatable, Codable {
@@ -49,22 +86,38 @@ struct Duel: Equatable, Codable {
     private(set) var round = 1
     private(set) var phase = Phase.lobby
     private(set) var beginAt: Double = 0
-    private(set) var incoming: Incoming?
     private(set) var winner: Side?
     private var a = Player()
     private var b = Player()
+    private struct Bolt: Equatable, Codable {
+        let target: Side
+        let damage: Int
+        let due: Double
+    }
+    private var bolts: [Bolt] = []
 
     subscript(side: Side) -> Player {
         get { side == .host ? a : b }
         set { if side == .host { a = newValue } else { b = newValue } }
     }
 
-    private mutating func damage(_ victim: Side) {
-        self[victim].hp -= 1
-        incoming = nil
-        if self[victim].hp == 0 {
+    var bothAlive: Bool { a.hp > 0 && b.hp > 0 }
+    var scanning: Side? { !a.verified ? .host : !b.verified ? .guest : nil }
+
+    // The referee resolves all previously fired bolts, including shots already
+    // in flight when the shooter is eliminated. A double knockout is a draw.
+    mutating func advance(_ time: Double) {
+        if phase == .countdown && time >= beginAt { phase = .live }
+        guard phase == .live else { return }
+        a.advance(time)
+        b.advance(time)
+        while let hit = bolts.first, time >= hit.due {
+            bolts.removeFirst()
+            self[hit.target].hp = max(0, self[hit.target].hp - hit.damage)
+        }
+        if !bothAlive && bolts.isEmpty {
             phase = .finished
-            winner = victim.other
+            winner = a.hp == b.hp ? nil : a.hp > b.hp ? .host : .guest
             a.ready = false
             b.ready = false
             a.refillAt = nil
@@ -72,61 +125,39 @@ struct Duel: Equatable, Codable {
         }
     }
 
-    // Only the room owner advances timers and resolves simultaneous input.
-    mutating func advance(_ time: Double) -> Effect? {
-        if phase == .countdown && time >= beginAt { phase = .live }
-        guard phase == .live else { return nil }
-        for side in [Side.host, .guest] {
-            if let due = self[side].refillAt, time >= due {
-                self[side].refillAt = nil
-                self[side].ammo = 6
-            }
-        }
-        if let pending = incoming, time >= pending.expires {
-            damage(pending.target)
-            return .impact(pending.target)
-        }
-        return nil
-    }
-
     mutating func apply(_ move: Move, from side: Side, now: Double) -> Effect? {
-        if let event = advance(now) { return event }
-        if move == .ready && (phase == .lobby || phase == .finished) {
+        advance(now)
+        if move == .rescan, phase == .live, scanning == nil, bothAlive, bolts.isEmpty {
+            self[side].verified = false
+            return nil
+        }
+        if move == .verified, phase == .lobby || phase == .live, side == scanning {
+            self[side].verified = true
+            return nil
+        }
+        if move == .ready, scanning == nil, phase == .lobby || phase == .finished {
             self[side].ready = true
             if a.ready && b.ready {
                 if phase == .finished { round += 1 }
-                a = Player()
-                b = Player()
+                a = Player(verified:true)
+                b = Player(verified:true)
                 winner = nil
                 phase = .countdown
                 beginAt = now + 3
             }
             return nil
         }
-        guard phase == .live, self[side].refillAt == nil else { return nil }
-        if move == .counter {
-            guard let shot = incoming, shot.target == side else { return nil }
-            if shot.canReturn(now) {
-                damage(side.other)
-                return .reflect(side)
-            }
-            damage(side)
-            return .impact(side)
-        }
-        guard incoming == nil, now >= self[side].canFireAt else { return nil }
+        guard phase == .live, bothAlive, scanning == nil else { return nil }
         switch move {
         case .reload:
-            guard self[side].ammo < 6 else { return nil }
-            self[side].refillAt = now + 0.9
-            return .reload(side)
-        case .fire(let locked):
-            guard self[side].ammo > 0 else { return nil }
-            self[side].ammo -= 1
-            self[side].canFireAt = now + 0.36
-            if locked { incoming = Incoming(target: side.other, started: now) }
-            return .fire(side, locked)
-        default:
-            return nil
+            return self[side].reload(now) ? .reload(side) : nil
+        case .fire(let zone):
+            guard self[side].shoot(now) else { return nil }
+            if zone != .miss {
+                bolts.append(Bolt(target:side.other, damage:zone.damage, due:now+0.14))
+            }
+            return .fire(side, zone)
+        default: return nil
         }
     }
 }
@@ -150,9 +181,9 @@ struct Referee {
 
     mutating func tick(_ now: Double) -> Snapshot? {
         let before = duel
-        let event = duel.advance(now)
+        duel.advance(now)
         guard before != duel else { return nil }
-        return snapshot(now: now, event: event)
+        return snapshot(now: now)
     }
 
     mutating func apply(_ move: Move, from side: Side, now: Double) -> Snapshot? {

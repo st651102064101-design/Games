@@ -30,6 +30,8 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     private Tutorial tutorial;
     private Lens lens;
     private RoomLink room;
+    private Room pairing;
+    private boolean verifying;
     private SoundPool audio;
     private int pulse, charge;
     private boolean muted;
@@ -63,7 +65,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
                 else back();
             }
         });
-        if (!getPreferences(MODE_PRIVATE).getBoolean("seenDuelGuide",false)) showGuide();
+        if (!getPreferences(MODE_PRIVATE).getBoolean("seenDuelGuideV2",false)) showGuide();
     }
 
     void showGuide() {
@@ -75,7 +77,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
 
     private void dismissGuide() {
         if (tutorial == null) return;
-        getPreferences(MODE_PRIVATE).edit().putBoolean("seenDuelGuide", true).apply();
+        getPreferences(MODE_PRIVATE).edit().putBoolean("seenDuelGuideV2", true).apply();
         Tutorial old = tutorial;
         tutorial = null;
         old.stop();
@@ -122,39 +124,57 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     @Override public void scanned(Room code) {
         if (hud.screen != Hud.Screen.SCAN) return;
         hud.show(Hud.Screen.CONNECT);
+        pairing = code;
+        hud.badge = Scanner.badge(code.badge(false));
         room = new RoomLink(this, code, this);
         room.join();
     }
 
     @Override public void update(Game state, double receivedAt) {
         if (hud.screen == Hud.Screen.CONNECT) lens.aim();
+        Game previous = hud.game;
+        if (state.myScan() && (previous == null || !previous.myScan())) {
+            hud.sight = Sight.EMPTY;
+            verifying = false;
+            lens.identify(pairing.badge(true));
+        }
+        if (previous != null && ((!state.scanning() && previous.scanning() && !previous.myScan()) ||
+                (state.phase == Game.Phase.LIVE && previous.phase == Game.Phase.COUNTDOWN))) {
+            hud.sight = Sight.EMPTY;
+            lens.resumeTracking();
+        }
+        boolean hurt = previous != null && state.me.hp() < previous.me.hp();
+        boolean refill = previous != null && state.me.ammo() == 0 && previous.me.ammo() > 0;
         hud.install(state, receivedAt);
         Game.Effect effect = state.effect;
-        if (effect == null) return;
-        boolean reload = effect.type().equals("reload");
-        if (reload && !effect.mine()) return;
-        boolean hit = effect.type().equals("impact");
-        if (!muted && !hit) {
-            float volume = effect.mine() ? .82f : .4f;
-            audio.play(reload ? charge : pulse, volume, volume, 1, 0, 1);
-        }
-        if (!reload) {
-            Vibrator motor = getSystemService(Vibrator.class);
-            if (motor != null && motor.hasVibrator()) {
-                boolean hurt = hit ? effect.mine() : effect.type().equals("reflect") && !effect.mine();
-                motor.vibrate(VibrationEffect.createOneShot(hurt ? 85 : 24, hurt ? 220 : 105));
+        boolean shot = effect != null && effect.type().equals("fire");
+        if (!muted) {
+            if (refill || (effect != null && effect.mine() && !shot))
+                audio.play(charge, .82f, .82f, 1, 0, 1);
+            if (shot) {
+                float volume = effect.mine() ? .82f : .4f;
+                audio.play(pulse, volume, volume, 1, 0, 1);
             }
+        }
+        if (hurt || shot) {
+            Vibrator motor = getSystemService(Vibrator.class);
+            if (motor != null && motor.hasVibrator())
+                motor.vibrate(VibrationEffect.createOneShot(hurt ? 85 : 24, hurt ? 220 : 105));
         }
     }
 
     @Override public void sample(Sight sight) {
         hud.sight = sight;
         hud.cameraReady = true;
+        if (sight.verified() && hud.game != null && hud.game.myScan() && !verifying) {
+            verifying = true;
+            submit(Game.Action.VERIFIED);
+        }
     }
 
     void submit(Game.Action action) {
         if (room != null && hud.game != null && hud.cameraReady)
-            room.send(hud.game, action, hud.sight.valid(Game.clock()));
+            room.send(hud.game, action, hud.sight.damageZone(Game.clock()));
     }
 
     boolean toggleMute() { return muted = !muted; }
@@ -181,6 +201,8 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         if (lens != null) lens.close();
         lens = null;
         room = null;
+        pairing = null;
+        hud.badge = null;
         preview.setVisibility(View.INVISIBLE);
         hud.show(Hud.Screen.HOME);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_SECURE);

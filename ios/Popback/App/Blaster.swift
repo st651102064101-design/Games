@@ -186,8 +186,8 @@ struct Blaster: UIViewRepresentable {
         rig.lastEvent = stamp
         guard !reducedMotion else { return }
         switch event {
-        case .fire(let who, _), .reflect(let who):
-            if who == side { rig.animate(reload: false) }
+        case .fire(let who, _):
+            if who == side { rig.animate(reload: ammo == 0) }
         case .reload(let who):
             if who == side { rig.animate(reload: true) }
         default: break

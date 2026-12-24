@@ -119,7 +119,7 @@ final class RoomLink implements AutoCloseable {
         if (multicast.isHeld()) multicast.release();
     }
 
-    private void connect(List<InetAddress> addresses, int port) {
+    void connect(List<InetAddress> addresses, int port) {
         // A just-advertised service may be visible before the first connection succeeds.
         // Use the same ephemeral room, with a bounded retry under join()'s deadline.
         for (int i = 0; i < addresses.size() * 2; i++) {
@@ -186,9 +186,9 @@ final class RoomLink implements AutoCloseable {
         }
     }
 
-    void send(Game game, Game.Action move, boolean locked) {
+    void send(Game game, Game.Action move, Game.Zone zone) {
         if (!closed && output != null && game.revision == revision && move != null)
-            write(game.input(++serial, move, locked));
+            write(game.input(++serial, move, zone));
     }
 
     private void ping() {
