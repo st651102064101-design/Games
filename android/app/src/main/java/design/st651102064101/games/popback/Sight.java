@@ -216,9 +216,17 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
         }
 
         Sight detect(Bitmap frame, double capturedAt, PointF badge) {
+            return detect(frame,capturedAt,badge,false);
+        }
+
+        Sight detect(Bitmap frame, double capturedAt, PointF badge, boolean singlePlayer) {
             lastTime = Math.max(lastTime + 1, (long)(capturedAt * 1000));
             try (MPImage image = new BitmapImageBuilder(frame).build()) {
                 List<List<NormalizedLandmark>> people = model.detectForVideo(image, lastTime).landmarks();
+                if (singlePlayer && people.size() > 1) {
+                    tracker.sample(List.of(),null,capturedAt);
+                    return new Sight(Game.Zone.MISS,null,1,false,true,capturedAt);
+                }
                 List<Candidate> candidates = new ArrayList<>();
                 for (List<NormalizedLandmark> landmarks : people) {
                     PointF[] points = new PointF[landmarks.size()];

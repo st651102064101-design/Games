@@ -40,12 +40,16 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     private boolean verifying, held;
     private SensorManager sensors;
     private Sight.Grip grip = new Sight.Grip();
+    private final DodgeDrill drill = new DodgeDrill();
     private final Sight.ShotQueue shots = new Sight.ShotQueue();
     private double lastSent;
     private final Runnable checkGrip = new Runnable() {
         @Override public void run() {
             if (room == null || sensors == null) return;
             updateGrip();
+            if (hud.game != null && hud.game.drill && drill.expired(Game.clock())) {
+                updateDrill(Sight.EMPTY);
+            }
             resolveShots();
             hud.postDelayed(this, 40);
         }
@@ -112,6 +116,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
 
     @Override protected void onPause() {
         if (tutorial != null) tutorial.suspendMovie();
+        if (hud.game != null && hud.game.drill) leave();
         super.onPause();
     }
 
@@ -180,6 +185,11 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     }
 
     @Override public void update(Game state, double receivedAt) {
+        if (room == null || pairing == null) return;
+        if (state.drill != pairing.drill) {
+            failed("โหมดไม่ตรงกัน กรุณาสแกนห้องใหม่");
+            return;
+        }
         if (hud.screen == Hud.Screen.CONNECT) {
             lens.aim();
             sensors = getSystemService(SensorManager.class);
@@ -188,7 +198,11 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
                 hud.post(checkGrip);
             }
         }
-        if (state.scanning() || state.phase != Game.Phase.LIVE) {
+        if (state.drill && !state.active) {
+            drill.reset();
+            shots.clear();
+        }
+        if (state.scanning() || state.phase != Game.Phase.LIVE || state.paused) {
             shots.clear();
             held = false;
         }
@@ -196,10 +210,11 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         if (state.myScan() && (previous == null || !previous.myScan())) {
             hud.sight = Sight.EMPTY;
             verifying = false;
-            lens.identify(pairing.badge(true));
+            lens.identify(pairing.badge(true),state.drill);
         }
         if (previous != null && ((!state.scanning() && previous.scanning() && !previous.myScan()) ||
-                (state.phase == Game.Phase.LIVE && previous.phase == Game.Phase.COUNTDOWN))) {
+                (state.phase == Game.Phase.LIVE && previous.phase == Game.Phase.COUNTDOWN) ||
+                (state.drill && previous.paused && !state.paused))) {
             hud.sight = Sight.EMPTY;
             lens.resumeTracking();
         }
@@ -230,11 +245,22 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     @Override public void sample(Sight sight) {
         hud.sight = sight;
         hud.cameraReady = true;
+        updateDrill(sight);
         resolveShots();
         if (sight.verified() && hud.game != null && hud.game.myScan() && !verifying) {
             verifying = true;
             submit(Game.Action.VERIFIED);
         }
+    }
+
+    private void updateDrill(Sight sight) {
+        if (room == null || hud.game == null || !hud.game.drill || !hud.game.active) return;
+        double now = Game.clock();
+        Game.Action before = drill.status();
+        boolean fire = drill.sample(hud.game,sight,grip.held(now),now);
+        if (drill.status() != before) submit(drill.status());
+        if (drill.status() != Game.Action.LOCKED) shots.clear();
+        if (fire) submit(Game.Action.FIRE);
     }
 
     @Override public void onSensorChanged(SensorEvent event) {
@@ -248,7 +274,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
 
     private void updateGrip() {
         if (room == null || hud.game == null || !hud.cameraReady ||
-                hud.game.phase != Game.Phase.LIVE || hud.game.scanning()) return;
+                hud.game.phase != Game.Phase.LIVE || hud.game.scanning() || hud.game.paused) return;
         double now = Game.clock();
         boolean up = grip.held(now);
         if (up != held || (up && now-lastSent >= .16)) {
@@ -274,13 +300,14 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         double now = Game.clock();
         Game.Zone zone;
         while ((zone = shots.poll(hud.sight,hud.game.active && grip.held(now),now)) != null)
-            room.send(hud.game,Game.Action.FIRE,zone);
+            if (!hud.game.drill || zone != Game.Zone.MISS)
+                room.send(hud.game,Game.Action.FIRE,zone);
     }
 
     boolean toggleMute() { return muted = !muted; }
 
     void back() {
-        if (hud.game == null || hud.game.phase != Game.Phase.LIVE) {
+        if (hud.game == null || hud.game.drill || hud.game.phase != Game.Phase.LIVE) {
             leave();
             return;
         }
@@ -297,6 +324,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
 
     private void leave() {
         hud.removeCallbacks(checkGrip);
+        drill.reset();
         if (sensors != null) sensors.unregisterListener(this);
         sensors = null;
         shots.clear();

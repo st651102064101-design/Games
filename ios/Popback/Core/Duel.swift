@@ -69,6 +69,7 @@ struct Player: Equatable, Codable {
 
 enum Move: Equatable, Codable {
     case verified, rescan, ready, held, flat, fire(zone: HitZone), reload
+    case pause, resume, searching, visible, locked
 }
 
 struct Request: Codable, Equatable {
@@ -96,10 +97,24 @@ struct Duel: Equatable, Codable {
     }
     private var bolts: [Bolt] = []
     private(set) var active = false
+    let drill: Bool
+    private(set) var paused = false
+    enum Tracking: String, Codable { case searching, visible, locked }
+    private(set) var tracking = Tracking.searching
+    private var nextDrillShot = 0.0
+
+    init(drill: Bool = false) {
+        self.drill = drill
+        // No human stands behind the Android camera. Only its player scan is required.
+        a.verified = drill
+    }
 
     mutating func setActive(_ enabled: Bool) {
-        active = enabled && phase == .live && scanning == nil
-        if !active { bolts.removeAll() }
+        active = enabled && phase == .live && scanning == nil && !paused
+        if !active {
+            tracking = .searching
+            bolts.removeAll()
+        }
     }
 
     subscript(side: Side) -> Player {
@@ -134,6 +149,31 @@ struct Duel: Equatable, Codable {
 
     mutating func apply(_ move: Move, from side: Side, now: Double) -> Effect? {
         advance(now)
+        if drill {
+            if side == .host, phase == .live, scanning == nil, bothAlive {
+                if move == .pause || move == .rescan {
+                    paused = true
+                    setActive(false)
+                    if move == .rescan { b.verified = false }
+                    return nil
+                }
+                if move == .resume && paused {
+                    paused = false
+                    nextDrillShot = now + 0.6
+                    return nil
+                }
+            }
+            if side == .guest, active {
+                switch move {
+                case .locked: tracking = .locked
+                case .visible: tracking = .visible
+                case .searching: tracking = .searching
+                default: break
+                }
+                if tracking != .locked { bolts.removeAll() }
+            }
+            if move == .rescan || (side == .guest && move == .ready) { return nil }
+        }
         if move == .rescan, phase == .live, scanning == nil, bothAlive, bolts.isEmpty {
             self[side].verified = false
             setActive(false)
@@ -145,6 +185,7 @@ struct Duel: Equatable, Codable {
         }
         if move == .ready, scanning == nil, phase == .lobby || phase == .finished {
             self[side].ready = true
+            if drill { b.ready = true }
             if a.ready && b.ready {
                 if phase == .finished { round += 1 }
                 a = Player(verified:true)
@@ -152,15 +193,21 @@ struct Duel: Equatable, Codable {
                 winner = nil
                 phase = .countdown
                 beginAt = now + 3
+                if drill { nextDrillShot = beginAt + 0.6 }
             }
             return nil
         }
-        guard phase == .live, bothAlive, scanning == nil else { return nil }
+        guard phase == .live, bothAlive, scanning == nil, !paused else { return nil }
+        if drill && side == .host { return nil }
         switch move {
         case .reload:
             return self[side].reload(now) ? .reload(side) : nil
         case .fire(let requested):
+            if drill && (!active || tracking != .locked || requested == .miss || now < nextDrillShot) {
+                return nil
+            }
             guard self[side].shoot(now) else { return nil }
+            if drill { nextDrillShot = now + 1.0 }
             let zone: HitZone = active ? requested : .miss
             if zone != .miss {
                 bolts.append(Bolt(target:side.other, damage:zone.damage, due:now+0.14))
@@ -179,14 +226,15 @@ struct Snapshot: Codable, Equatable {
 }
 
 struct Referee {
-    private(set) var duel = Duel()
+    private(set) var duel: Duel
+    init(drill: Bool = false) { duel = Duel(drill:drill) }
     private var lastGuestSerial = 0
     private var revision = 0
     // Only the host clock is authoritative. Neither phone has to aim back.
     private var heldUntil: [Side: Double] = [:]
 
     private mutating func checkPresence(_ now: Double) {
-        if duel.phase != .live || duel.scanning != nil { heldUntil.removeAll() }
+        if duel.phase != .live || duel.scanning != nil || duel.paused { heldUntil.removeAll() }
         duel.setActive(heldUntil[.host, default: 0] > now && heldUntil[.guest, default: 0] > now)
     }
 
@@ -211,7 +259,7 @@ struct Referee {
             checkPresence(now)
         }
         let event = duel.apply(move, from: side, now: now)
-        if duel.scanning != nil || duel.phase != .live { heldUntil.removeAll() }
+        if duel.scanning != nil || duel.phase != .live || duel.paused { heldUntil.removeAll() }
         guard before != duel else { return nil }
         return snapshot(now: now, event: event)
     }

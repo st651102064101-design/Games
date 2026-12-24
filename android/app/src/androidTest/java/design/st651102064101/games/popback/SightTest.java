@@ -98,6 +98,21 @@ public class SightTest {
                 assertFalse(detector.detect(pose.copy(Bitmap.Config.ARGB_8888,false),Game.clock(),null).verified());
                 Sight torso = detector.detect(pose,Game.clock(),new PointF(.5f,.46f));
                 assertEquals("Expected an enrolled torso",Game.Zone.TORSO,torso.zone());
+                detector.reset();
+                Bitmap scene = BitmapFactory.decodeFile(sample.getPath()).copy(Bitmap.Config.ARGB_8888,true);
+                Bitmap tag = Scanner.badge("PB0123456789");
+                int x = scene.getWidth()/2, y = (int)(scene.getHeight()*.46);
+                android.graphics.Rect rect = new android.graphics.Rect(x-27,y-27,x+27,y+27);
+                new android.graphics.Canvas(scene).drawBitmap(tag,null,rect,new android.graphics.Paint(
+                        android.graphics.Paint.FILTER_BITMAP_FLAG));
+                Scanner scanner = new Scanner();
+                assertNull(scanner.find(scene,"PB9876543210"));
+                PointF badge = scanner.find(scene,"PB0123456789");
+                assertNotNull("Small chest badge",badge);
+                Sight enrolled = detector.detect(scene,Game.clock(),badge,true);
+                assertTrue(enrolled.verified());
+                assertEquals(Game.Zone.TORSO,enrolled.zone());
+                tag.recycle();
             }
         }
     }

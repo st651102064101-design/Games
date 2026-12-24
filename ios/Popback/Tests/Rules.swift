@@ -2,7 +2,67 @@ import Foundation
 
 @main
 struct Rules {
+    static func dodgeDrill() {
+        let room = Room(drill:true)
+        precondition(room.code.hasPrefix("popback/drill/1/") && Room(code:room.code) == nil)
+        var game = Referee(drill:true)
+        @discardableResult func act(_ move: Move, _ side: Side, _ now: Double) -> Snapshot? {
+            game.apply(move,from:side,now:now)
+        }
+        func raised(_ now: Double) {
+            act(.held,.guest,now)
+            act(.held,.host,now)
+            precondition(game.duel.active)
+        }
+        let fire = Move.fire(zone:.torso)
+        precondition(game.duel.scanning == .guest && act(.ready,.host,0) == nil)
+        act(.verified,.guest,0.1)
+        precondition(act(.ready,.guest,0.2) == nil)
+        precondition(act(.ready,.host,1)?.duel.phase == .countdown)
+        precondition(act(fire,.guest,3.9) == nil)
+        _ = game.tick(4)
+        precondition(act(fire,.guest,4.1) == nil)
+        raised(4.2)
+        act(.locked,.guest,4.21)
+        precondition(act(fire,.guest,4.22) == nil)
+        raised(4.61)
+        precondition(act(fire,.host,4.62) == nil && act(.fire(zone:.miss),.guest,4.63) == nil)
+        precondition(act(fire,.guest,4.64)?.event == .fire(.guest,.torso))
+        precondition(game.tick(4.8)?.duel[.host].hp == 75 && act(fire,.guest,4.9) == nil)
+        raised(6)
+        precondition(act(fire,.guest,6) == nil)
+        act(.locked,.guest,6.01)
+        act(fire,.guest,6.02)
+        act(.visible,.guest,6.03)
+        _ = game.tick(6.2)
+        precondition(game.duel[.host].hp == 75 && game.duel[.guest].ammo == 4)
+        raised(7.2)
+        act(.locked,.guest,7.2)
+        act(fire,.guest,7.21)
+        act(.pause,.host,7.22)
+        precondition(game.duel.paused && !game.duel.active && act(.resume,.guest,7.3) == nil)
+        precondition(act(fire,.guest,7.5) == nil && game.duel[.host].hp == 75)
+        act(.resume,.host,8)
+        precondition(!game.duel.paused && !game.duel.active)
+        raised(8.1)
+        act(.rescan,.host,8.2)
+        precondition(game.duel.scanning == .guest && game.duel.paused)
+        precondition(act(.resume,.host,8.3) == nil)
+        act(.verified,.guest,8.4)
+        act(.resume,.host,8.5)
+        for time in [9.3,10.6] {
+            raised(time)
+            act(.locked,.guest,time)
+            act(.fire(zone:.head),.guest,time)
+            _ = game.tick(time+0.16)
+        }
+        precondition(game.duel.phase == .finished && game.duel[.host].hp == 0)
+        precondition(act(.ready,.host,11)?.duel.round == 2 && game.duel[.host].hp == 100)
+        print("PASS: opt-in drill, single enrollment, rate, dodge, pause, rescan and rematch")
+    }
+
     static func main() throws {
+        dodgeDrill()
         var clock = PracticeClock()
         clock.track(false, at: 4.2)
         clock.track(false, at: 7.0)

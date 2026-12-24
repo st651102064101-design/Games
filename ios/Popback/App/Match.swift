@@ -35,6 +35,7 @@ final class Match: ObservableObject {
     private var room: Room?
     private(set) var badge: UIImage?
     private(set) var hurtTime = -10.0
+    private(set) var lastHit: HitZone?
     private var verifying = false
     var clock: Double { GameClock.now }
     var time: Double { clock + (offset ?? 0) }
@@ -46,10 +47,10 @@ final class Match: ObservableObject {
             self.qr = nil
             if let room = self.room {
                 self.badge = self.makeQR(room.badge(self.side))
-                if self.side == .host { self.camera.identify(room.badge(.guest)) }
+                if self.side == .host && !room.drill { self.camera.identify(room.badge(.guest)) }
             }
-            self.cameraReady = false
-            self.camera.start(.aim)
+            self.cameraReady = self.room?.drill == true
+            if !self.cameraReady { self.camera.start(.aim) }
             self.motion.accelerometerUpdateInterval = 0.05
             self.motion.startAccelerometerUpdates(to: .main) { [weak self] data, _ in
                 guard let self, self.page == .arena, let data else { return }
@@ -90,12 +91,17 @@ final class Match: ObservableObject {
         charge = load("charge")
     }
 
-    func host() {
+    func host() { startRoom(drill:false) }
+    func hostDrill() { startRoom(drill:true) }
+
+    private func startRoom(drill: Bool) {
         leave()
+        judge = Referee(drill:drill)
+        game = judge.duel
         // Pairing requires both players to aim their phones without touching the screens.
         UIApplication.shared.isIdleTimerDisabled = true
         page = .hosting
-        let room = Room()
+        let room = Room(drill:drill)
         self.room = room
         guard let image = makeQR(room.code) else { fail("สร้าง QR ไม่สำเร็จ"); return }
         qr = image
@@ -139,6 +145,7 @@ final class Match: ObservableObject {
         verifying = false
         badge = nil
         hurtTime = -10
+        lastHit = nil
         revision = 0
         offset = nil
         judge = Referee()
@@ -174,7 +181,7 @@ final class Match: ObservableObject {
     }
 
     private func updateGrip() {
-        guard link.online, cameraReady, game.phase == .live, game.scanning == nil else { return }
+        guard link.online, cameraReady, game.phase == .live, !game.paused, game.scanning == nil else { return }
         let now = clock
         let up = grip.held(now)
         if up != held || (up && now-lastSent >= 0.16) {
@@ -198,24 +205,33 @@ final class Match: ObservableObject {
 
     private func install(_ state: Snapshot) {
         revision = state.revision
-        if state.duel.round != game.round { effect = nil }
+        if state.duel.round != game.round {
+            effect = nil
+            hurtTime = -10
+            lastHit = nil
+        }
         if state.duel.scanning == side && game.scanning != side {
             verifying = false
             sight = Sight()
             camera.identify(room?.badge(side.other))
         }
-        if state.duel.scanning == nil && game.scanning == side.other ||
-            state.duel.phase == .live && game.phase == .countdown {
+        if !state.duel.drill && ((state.duel.scanning == nil && game.scanning == side.other) ||
+            (state.duel.phase == .live && game.phase == .countdown)) {
             sight = Sight()
             camera.resumeTracking()
         }
+        if state.duel.drill && game.scanning != nil && state.duel.scanning == nil {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        }
         if state.duel[side].hp < game[side].hp {
+            let damage = game[side].hp - state.duel[side].hp
+            lastHit = [HitZone.head,.torso,.arm,.leg].first { $0.damage == damage }
             hurtTime = clock
             feedback(.impact(side))
         }
         if state.duel[side].ammo == 0 && game[side].ammo > 0 { feedback(.reload(side)) }
         game = state.duel
-        if game.scanning != nil || game.phase != .live {
+        if game.scanning != nil || game.phase != .live || game.paused {
             shots = ShotQueue()
             held = false
         } else if !game.active {
@@ -258,7 +274,7 @@ final class Match: ObservableObject {
     }
 
     func trigger() {
-        guard game.phase == .live, game.bothAlive, game.scanning == nil,
+        guard !game.drill, game.phase == .live, game.bothAlive, game.scanning == nil,
               game[side].refillAt == nil else { return }
         let now = clock
         shots.tap(game.active && grip.held(now) ? sight.damageZone(now) : .miss, at:now)

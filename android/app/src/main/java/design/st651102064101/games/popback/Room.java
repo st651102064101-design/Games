@@ -9,21 +9,27 @@ import java.util.Base64;
 final class Room {
     static final String SERVICE = "_popback._tcp.";
     private static final String PREFIX = "popback/3/";
+    private static final String DRILL = "popback/drill/1/";
+    final boolean drill;
     private static final String HEX = "0123456789ABCDEF";
     final byte[] secret;
     final String name;
 
     static Room parse(String code) {
-        if (code == null || !code.startsWith(PREFIX) || code.length() != PREFIX.length() + 44) return null;
+        if (code == null) return null;
+        boolean drill = code.startsWith(DRILL);
+        String prefix = drill ? DRILL : PREFIX;
+        if (!code.startsWith(prefix) || code.length() != prefix.length() + 44) return null;
         try {
-            byte[] bytes = Base64.getDecoder().decode(code.substring(PREFIX.length()));
-            return bytes.length == 32 ? new Room(bytes) : null;
+            byte[] bytes = Base64.getDecoder().decode(code.substring(prefix.length()));
+            return bytes.length == 32 ? new Room(bytes, drill) : null;
         } catch (IllegalArgumentException invalid) {
             return null;
         }
     }
 
-    private Room(byte[] bytes) {
+    private Room(byte[] bytes, boolean drill) {
+        this.drill = drill;
         secret = bytes;
         name = identifier("PB-", "");
     }

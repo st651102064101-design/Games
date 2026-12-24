@@ -65,7 +65,7 @@ struct AppleHost {
                     }
                 }
             case .flat: precondition(!referee.duel.active)
-            case .held, .rescan, .reload: fatalError("unexpected request")
+            case .held, .rescan, .reload, .pause, .resume, .searching, .visible, .locked: fatalError("unexpected request")
             }
         }
         host.host(room)

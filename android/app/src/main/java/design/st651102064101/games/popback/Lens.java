@@ -41,7 +41,7 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
     private Camera camera;
     private Sight.Detector detector;
     private volatile boolean aiming, closed;
-    private boolean found;
+    private boolean found, drill;
     private String expected;
     private int generation;
     private int active;
@@ -50,10 +50,11 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
         worker.execute(() -> { if (detector != null) detector.resume(); });
     }
 
-    void identify(String code) {
+    void identify(String code, boolean drill) {
         int id = ++generation;
         worker.execute(() -> {
             expected = code;
+            this.drill = drill;
             if (detector != null) detector.reset();
             active = id;
         });
@@ -122,7 +123,7 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
                     if (detector == null) detector = new Sight.Detector(owner.getApplicationContext());
                     int id = active;
                     Sight sight = detector.detect(frame, captured,
-                            expected == null ? null : scanner.find(frame,expected));
+                            expected == null ? null : scanner.find(frame,expected),drill);
                     if (sight.verified()) expected = null;
                     main.post(() -> { if (!closed && generation == id) listener.sample(sight); });
                 }

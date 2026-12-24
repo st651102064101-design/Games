@@ -225,8 +225,8 @@ final class Hud extends FrameLayout {
         credits.setPadding(Math.round(34*unit),0,0,0);
         close.setContentDescription(about ? "ปิดเครดิต" : "ออกจากห้อง");
         boolean arena = screen == Screen.ARENA;
-        boolean live = arena && !game.scanning() && game.phase == Game.Phase.LIVE;
-        boolean card = arena && !game.scanning() && (game.phase == Game.Phase.LOBBY || game.phase == Game.Phase.FINISHED);
+        boolean live = arena && !game.drill && !game.scanning() && game.phase == Game.Phase.LIVE;
+        boolean card = arena && !game.drill && !game.scanning() && (game.phase == Game.Phase.LOBBY || game.phase == Game.Phase.FINISHED);
         primary.setVisibility(screen == Screen.HOME || screen == Screen.ERROR || card ? VISIBLE : GONE);
         close.setVisibility(screen == Screen.HOME ? GONE : VISIBLE);
         mute.setVisibility(arena || practice != null ? VISIBLE : GONE);
@@ -389,7 +389,7 @@ final class Hud extends FrameLayout {
         if (game.scanning()) {
             if (game.myScan()) {
                 rect(c,x-205,20,410,42,18,GLASS);
-                label(c,"ให้เห็น QR และเพื่อนตั้งแต่หัวถึงสะโพก",x,48,18,WHITE);
+                label(c,game.drill ? "ถือ QR ระดับอก ให้เห็นหัวถึงสะโพก" : "ให้เห็น QR และเพื่อนตั้งแต่หัวถึงสะโพก",x,48,18,WHITE);
                 ink(MINT,2);
                 c.drawRoundRect(x-114,y-88,x+114,y+88,28,28,p);
                 label(c,"ขยับเข้าใกล้จนอ่านรหัสได้",x,h-34,17,WHITE);
@@ -407,6 +407,10 @@ final class Hud extends FrameLayout {
             ink(GLASS,0);
             c.drawCircle(x,y,74,p);
             label(c,""+Math.max(1,(int)Math.ceil(game.beginAt-time)),x,y+30,86,MINT);
+        } else if (game.drill) {
+            rect(c,x-184,y-62,368,124,26,GLASS);
+            label(c,"ฝึกหลบ • ยิงอัตโนมัติ",x,y-10,23,MINT);
+            label(c,game.phase == Game.Phase.FINISHED ? "จบรอบ • เริ่มใหม่จาก iPhone" : "จับคู่แล้ว • เริ่มจาก iPhone",x,y+24,17,WHITE);
         } else {
             boolean ended = game.phase == Game.Phase.FINISHED;
             rect(c,x-191,y-137,382,274,26,0xee04131a);
@@ -464,6 +468,16 @@ final class Hud extends FrameLayout {
         p.setShadowLayer(3,0,1,Color.BLACK);
         reticle(c,x,y,locked ? 14 : 18,accent);
         p.clearShadowLayer();
+        if (game.drill) {
+            String status = game.paused ? "พักการฝึก" : !game.active ? "ตั้งเครื่องขึ้นทั้งคู่" :
+                    sight.crowded() ? "มีหลายคนในภาพ" : locked ? "อยู่ในเป้า" :
+                    sight.fresh(now) ? "หลบพ้นแล้ว" : "กำลังหาผู้เล่น";
+            rect(c,x-121,h-62,242,38,19,GLASS);
+            label(c,"อัตโนมัติ  •  "+status,x,h-38,16,locked ? ORANGE : WHITE);
+            rect(c,24,h-62,76,38,19,GLASS);
+            label(c,game.me.ammo()+" / 6",62,h-38,17,WHITE);
+            return;
+        }
         rescan.setVisibility(game.active && !busy && !sight.fresh(now) ? VISIBLE : GONE);
         if (busy) {
             rect(c,x-60,h-62,120,35,18,GLASS);

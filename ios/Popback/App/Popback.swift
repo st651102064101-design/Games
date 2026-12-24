@@ -17,6 +17,7 @@ struct Popback: App {
                 .statusBarHidden()
                 .onChange(of: phase) { _, value in
                     if value == .background { match.leave() }
+                    if value == .inactive && match.game.drill { match.submit(.pause) }
                 }
         }
     }
@@ -33,7 +34,7 @@ private struct Root: View {
         ZStack {
             LinearGradient(colors: [Color(red:0.05,green:0.16,blue:0.18),ink,.black],
                            startPoint:.topLeading,endPoint:.bottomTrailing).ignoresSafeArea()
-            if match.page == .scanning || match.page == .arena {
+            if match.page == .scanning || (match.page == .arena && !match.game.drill) {
                 CameraFeed(lens: match.camera, ready: match.cameraReady).ignoresSafeArea()
                 LinearGradient(stops: [.init(color:.black.opacity(0.66),location:0),
                                        .init(color:.clear,location:0.27),
@@ -60,7 +61,7 @@ private struct Root: View {
                 VStack {
                     HStack {
                         Button {
-                            if match.page == .arena && match.game.phase == .live {
+                            if match.page == .arena && match.game.phase == .live && !match.game.drill {
                                 match.confirmLeave = true
                             } else { match.leave() }
                         } label: { Symbol(name:"xmark") }
@@ -121,6 +122,9 @@ private struct Root: View {
                 Button { panel = .training } label: {
                     Action(title:"ฝึกเดี่ยว AR",symbol:"scope",color:Color(red:0.71,green:0.86,blue:1))
                 }
+                Button(action:match.hostDrill) {
+                    Action(title:"ฝึกหลบกับ TC27",symbol:"figure.run",color:ember)
+                }
                 Text("ภาพจากกล้องอยู่ในเครื่องคุณ").font(.caption).foregroundStyle(.white.opacity(0.72))
             }.frame(maxWidth:270)
         }.padding(.horizontal,36)
@@ -134,8 +138,13 @@ private struct Root: View {
                     .frame(maxWidth:232,maxHeight:232)
             }
             VStack(alignment:.leading,spacing:12) {
-                Text("รอเพื่อนเข้าห้อง").font(.title.bold())
-                Text("ให้อีกเครื่องเลือก “สแกนเข้าห้อง”\nแล้วส่องรหัสนี้").font(.headline)
+                Text(match.game.drill ? "ฝึกหลบกับ TC27" : "รอเพื่อนเข้าห้อง").font(.title.bold())
+                if match.game.drill {
+                    Text("ตั้ง TC27 แนวนอน หันกล้องหลังมาหาคุณ").font(.headline)
+                    Text("แตะ “สแกนเข้าห้อง” บน TC27 ให้กล้องอ่านรหัสนี้ แล้วถอยมาถือจอระดับอกจนเครื่องสั่น").foregroundStyle(ice)
+                } else {
+                    Text("ให้อีกเครื่องเลือก “สแกนเข้าห้อง”\nแล้วส่องรหัสนี้").font(.headline)
+                }
                 Text("ใช้ Wi-Fi เดียวกัน และอนุญาตให้แอปค้นหาอุปกรณ์ในเครือข่ายภายใน").font(.subheadline).foregroundStyle(.white.opacity(0.75))
             }.frame(maxWidth:320,alignment:.leading)
         }.padding(.vertical,20).padding(.horizontal,54)
@@ -200,7 +209,9 @@ private struct Arena: View {
 
     var body: some View {
         ZStack {
-            if let scanner = game.scanning {
+            if game.drill {
+                drill
+            } else if let scanner = game.scanning {
                 pairing(scanner == match.side)
             } else if game.phase == .live || game.phase == .countdown {
                 Blaster(ammo:me.ammo,event:match.effect,stamp:match.effectTime,side:match.side,reducedMotion:reduced)
@@ -214,6 +225,91 @@ private struct Arena: View {
                     }
                 }
             } else { lobby }
+        }
+    }
+
+    @ViewBuilder private var drill: some View {
+        if game.scanning != nil, let badge = match.badge {
+            HStack(spacing:24) {
+                Image(uiImage:badge).interpolation(.none).resizable().scaledToFit()
+                    .padding(6).background(.white,in:RoundedRectangle(cornerRadius:14))
+                VStack(alignment:.leading,spacing:12) {
+                    Text("ยืนยันผู้เล่น").font(.title.bold()).foregroundStyle(ice)
+                    Text("หันรหัสนี้เข้าหากล้อง TC27\nถือระดับอก ให้เห็นหัวถึงสะโพก").font(.headline)
+                    Text("เมื่อเครื่องสั่น ให้หันจอกลับ").foregroundStyle(.secondary)
+                }.fixedSize()
+            }.padding(.horizontal,58).padding(.vertical,8)
+        } else if game.phase == .lobby || game.phase == .finished {
+            let ended = game.phase == .finished
+            VStack(spacing:16) {
+                Image(systemName:ended ? "flag.checkered" : "checkmark.circle.fill")
+                    .font(.system(size:48)).foregroundStyle(ice)
+                Text(ended ? "จบรอบฝึก" : "TC27 เห็นคุณแล้ว").font(.largeTitle.bold())
+                Text("หลบออกจากกลางภาพ • TC27 ยิงเมื่อคุณอยู่ในเป้า")
+                Button { match.submit(.ready) } label: {
+                    Action(title:ended ? "ฝึกอีกครั้ง" : "เริ่มฝึก",symbol:"play.fill",color:ice)
+                }.frame(width:240)
+            }
+        } else if game.phase == .countdown {
+            TimelineView(.animation(minimumInterval:0.1)) { _ in
+                Text("\(max(1,Int(ceil(game.beginAt-match.time))))")
+                    .font(.system(size:96,weight:.black)).foregroundStyle(ice)
+            }
+        } else {
+            TimelineView(.animation(minimumInterval:1.0/20)) { _ in
+                let hit = match.clock-match.hurtTime < 0.8
+                let locked = game.active && game.tracking == .locked
+                let accent = locked || hit ? ember : ice
+                ZStack {
+                    if hit {
+                        RadialGradient(colors:[.clear,ember.opacity(0.4)],center:.center,startRadius:60,endRadius:400)
+                            .ignoresSafeArea()
+                    }
+                    VStack(spacing:14) {
+                        Label("TC27    •    รอบ \(game.round)",systemImage:"wifi")
+                            .font(.headline).foregroundStyle(ice)
+                        HStack(spacing:34) {
+                            ZStack {
+                                Circle().stroke(.white.opacity(0.13),lineWidth:12)
+                                Circle().trim(from:0,to:CGFloat(me.hp)/100)
+                                    .stroke(accent,style:StrokeStyle(lineWidth:12,lineCap:.round))
+                                    .rotationEffect(.degrees(-90))
+                                VStack(spacing:3) {
+                                    Image(systemName:"heart.fill").foregroundStyle(accent)
+                                    Text("\(me.hp)%").font(.system(size:36,weight:.black)).monospacedDigit()
+                                }
+                            }.frame(width:132,height:132)
+                            VStack(alignment:.leading,spacing:8) {
+                                Label(drillStatus,systemImage:game.paused ? "pause.circle.fill" : locked ? "scope" : "person.fill")
+                                    .font(.title.bold()).foregroundStyle(accent)
+                                if hit, let zone = match.lastHit {
+                                    Text("\(zone.title)  −\(zone.damage)").foregroundStyle(ember).font(.title2.bold())
+                                } else {
+                                    Text("กระสุน TC27   \(foe.ammo) / 6").font(.headline).foregroundStyle(.white.opacity(0.75))
+                                }
+                            }.frame(width:310,alignment:.leading)
+                        }
+                        HStack(spacing:14) {
+                            Button { match.submit(game.paused ? .resume : .pause) } label: {
+                                Action(title:game.paused ? "ฝึกต่อ" : "พัก",symbol:game.paused ? "play.fill" : "pause.fill",color:ice)
+                            }
+                            Button { match.submit(.rescan) } label: {
+                                Action(title:"สแกนใหม่",symbol:"qrcode.viewfinder",color:.white)
+                            }
+                        }.frame(maxWidth:430)
+                    }
+                }
+            }
+        }
+    }
+
+    private var drillStatus: String {
+        if game.paused { return "พักการฝึก" }
+        if !game.active { return "ยกเครื่องขึ้นทั้งคู่" }
+        switch game.tracking {
+        case .locked: return "หลบเลย!"
+        case .visible: return "หลบพ้นแล้ว"
+        case .searching: return "กำลังหาคุณ"
         }
     }
 
