@@ -14,6 +14,7 @@ final class Match: ObservableObject {
     @Published private(set) var effectTime: Double = 0
     @Published private(set) var error = ""
     @Published var sound = true
+    @Published var confirmLeave = false
     let camera = Lens()
     let link = RoomLink()
     private var judge = Referee()
@@ -25,7 +26,7 @@ final class Match: ObservableObject {
     private var charge: AVAudioPlayer?
     private(set) var side: Side = .host
     private(set) var qr: UIImage?
-    var clock: Double { ProcessInfo.processInfo.systemUptime }
+    var clock: Double { GameClock.now }
     var time: Double { clock + (offset ?? 0) }
 
     init() {
@@ -63,6 +64,7 @@ final class Match: ObservableObject {
 
     func host() {
         leave()
+        page = .hosting
         let room = Room()
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(room.code.utf8)
@@ -74,7 +76,6 @@ final class Match: ObservableObject {
         }
         qr = UIImage(cgImage: cg)
         side = .host
-        page = .hosting
         link.host(room)
     }
 
@@ -86,6 +87,7 @@ final class Match: ObservableObject {
     }
 
     func leave() {
+        confirmLeave = false
         timer?.invalidate()
         timer = nil
         camera.stop()
@@ -97,6 +99,7 @@ final class Match: ObservableObject {
         judge = Referee()
         effect = nil
         game = Duel()
+        effectTime = 0
         cameraReady = false
         sight = Sight()
         page = .home
@@ -172,7 +175,7 @@ final class Match: ObservableObject {
 
     func trigger() {
         if let shot = game.incoming {
-            if shot.target == side { submit(.counter) }
+            if shot.target == side && shot.canReturn(time) { submit(.counter) }
         } else if game[side].ammo == 0 {
             submit(.reload)
         } else {

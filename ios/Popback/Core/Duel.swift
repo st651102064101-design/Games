@@ -1,5 +1,14 @@
 import Foundation
 
+// All wire deadlines are seconds elapsed since the app created its clock.
+enum GameClock {
+    private static let origin = ContinuousClock.now
+    static var now: Double {
+        let d = origin.duration(to: .now).components
+        return Double(d.seconds) + Double(d.attoseconds) / 1e18
+    }
+}
+
 enum Side: String, Codable {
     case host, guest
     var other: Self { self == .host ? .guest : .host }

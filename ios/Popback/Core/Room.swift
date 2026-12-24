@@ -37,7 +37,7 @@ struct Room: Equatable {
         sec_protocol_options_set_min_tls_protocol_version(options, .TLSv12)
         sec_protocol_options_set_max_tls_protocol_version(options, .TLSv12)
         sec_protocol_options_append_tls_ciphersuite(options,
-            tls_ciphersuite_t(rawValue: TLS_PSK_WITH_AES_128_GCM_SHA256)!)
+            tls_ciphersuite_t(rawValue: UInt16(TLS_PSK_WITH_AES_128_GCM_SHA256))!)
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true
         let settings = NWParameters(tls: tls, tcp: tcp)
@@ -60,7 +60,7 @@ final class RoomLink {
     private var nextPing: TimeInterval = 0
     private var deadline: TimeInterval?
     private(set) var online = false
-    private var clock: TimeInterval { ProcessInfo.processInfo.systemUptime }
+    private var clock: TimeInterval { GameClock.now }
 
     func host(_ room: Room) {
         stop()
@@ -70,7 +70,11 @@ final class RoomLink {
             server.service = .init(name: room.name, type: Room.service)
             server.stateUpdateHandler = { [weak self, weak server] state in
                 guard let self, let server, self.listener === server else { return }
-                if case .failed = state { self.fail("เปิดห้องไม่ได้ โปรดตรวจสอบสิทธิ์เครือข่ายภายใน") }
+                switch state {
+                case .failed, .waiting(.dns(Int32(kDNSServiceErr_PolicyDenied))):
+                    self.fail("เปิดห้องไม่ได้ โปรดตรวจสอบสิทธิ์เครือข่ายภายใน")
+                default: break
+                }
             }
             server.newConnectionHandler = { [weak self, weak server] connection in
                 guard let self, let server, self.listener === server, self.peer == nil else {
@@ -93,7 +97,11 @@ final class RoomLink {
         browser = search
         search.stateUpdateHandler = { [weak self, weak search] state in
             guard let self, let search, self.browser === search else { return }
-            if case .failed = state { self.fail("ค้นหาห้องไม่ได้ ตรวจสอบสิทธิ์เครือข่ายภายใน") }
+            switch state {
+            case .failed, .waiting(.dns(Int32(kDNSServiceErr_PolicyDenied))):
+                self.fail("ค้นหาห้องไม่ได้ ตรวจสอบสิทธิ์เครือข่ายภายใน")
+            default: break
+            }
         }
         search.browseResultsChangedHandler = { [weak self, weak search] results, _ in
             guard let self, let search, self.browser === search, self.peer == nil else { return }

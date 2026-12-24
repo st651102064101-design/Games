@@ -24,7 +24,6 @@ struct Popback: App {
 
 private struct Root: View {
     @ObservedObject var match: Match
-    @State private var confirmLeave = false
 
     var body: some View {
         ZStack {
@@ -51,7 +50,7 @@ private struct Root: View {
                     HStack {
                         Button {
                             if match.page == .arena && match.game.phase == .live {
-                                confirmLeave = true
+                                match.confirmLeave = true
                             } else { match.leave() }
                         } label: { Symbol(name:"xmark") }
                         .accessibilityLabel("ออกจากห้อง")
@@ -69,7 +68,7 @@ private struct Root: View {
         .fontDesign(.rounded)
         .foregroundStyle(.white)
         .buttonStyle(.plain)
-        .confirmationDialog("ออกจากห้องทั้งสองเครื่อง?", isPresented:$confirmLeave, titleVisibility:.visible) {
+        .confirmationDialog("ออกจากห้องทั้งสองเครื่อง?", isPresented:$match.confirmLeave, titleVisibility:.visible) {
             Button("ออกจากห้อง", role:.destructive) { match.leave() }
             Button("เล่นต่อ", role:.cancel) {}
         }
@@ -243,6 +242,8 @@ private struct Arena: View {
                 Image(systemName:"scope").font(.system(size:40,weight:.medium)).foregroundStyle(color)
                     .shadow(color:.black.opacity(0.75),radius:2)
             }
+            .frame(maxWidth:.infinity, maxHeight:.infinity)
+            .ignoresSafeArea()
             .allowsHitTesting(false)
             VStack {
                 HStack(spacing:12) {
@@ -277,7 +278,7 @@ private struct Arena: View {
                         .foregroundStyle(open ? ink : color)
                         .background(open ? ice : .black.opacity(0.6),in:Circle())
                         .overlay(Circle().stroke(color,lineWidth:3))
-                    }.disabled(waiting || busy || !match.cameraReady)
+                    }.disabled(waiting || (defending && !open) || busy || !match.cameraReady)
                 }.padding(.horizontal,20).padding(.bottom,16)
             }
         }

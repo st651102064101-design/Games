@@ -20,7 +20,7 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private var lastFrame = 0.0
     private var waitingForFrame = false
     private var generation = 0
-    private var orientation: AVCaptureVideoOrientation = .landscapeRight
+    private var orientation: CGFloat = 0
     private var requested = false
 
     override init() {
@@ -73,12 +73,12 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     }
 
     // Rotate the pixel buffer and the preview identically. Vision always receives upright pixels.
-    func orient(_ direction: AVCaptureVideoOrientation) {
+    func orient(_ direction: CGFloat) {
         queue.async {
             guard self.orientation != direction else { return }
             self.orientation = direction
-            if let c = self.output.connection(with: .video), c.isVideoOrientationSupported {
-                c.videoOrientation = direction
+            if let c = self.output.connection(with: .video), c.isVideoRotationAngleSupported(direction) {
+                c.videoRotationAngle = direction
             }
         }
     }
@@ -101,8 +101,8 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             session.addOutput(output)
             output.alwaysDiscardsLateVideoFrames = true
             output.setSampleBufferDelegate(self, queue: queue)
-            if let c = output.connection(with: .video), c.isVideoOrientationSupported {
-                c.videoOrientation = orientation
+            if let c = output.connection(with: .video), c.isVideoRotationAngleSupported(orientation) {
+                c.videoRotationAngle = orientation
             }
             session.commitConfiguration()
             configured = true
@@ -114,7 +114,7 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = GameClock.now
         guard mode != .idle, now - lastFrame >= 0.075,
               let pixels = CMSampleBufferGetImageBuffer(sample) else { return }
         if waitingForFrame {
@@ -160,6 +160,8 @@ final class Feed: UIView {
     override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
     var preview: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
     weak var lens: Lens?
+    private var rotation: AVCaptureDevice.RotationCoordinator?
+    private var observations: [NSKeyValueObservation] = []
     override func didMoveToWindow() {
         super.didMoveToWindow()
         rotate()
@@ -170,12 +172,25 @@ final class Feed: UIView {
     }
 
     func rotate() {
-        guard let scene = window?.windowScene, let connection = preview.connection else { return }
-        let direction: AVCaptureVideoOrientation = scene.interfaceOrientation == .landscapeLeft ? .landscapeLeft : .landscapeRight
-        if connection.isVideoOrientationSupported && connection.videoOrientation != direction {
-            connection.videoOrientation = direction
+        guard window != nil, let connection = preview.connection else { return }
+        if rotation == nil, let device = (preview.session?.inputs.first as? AVCaptureDeviceInput)?.device {
+            let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: preview)
+            rotation = coordinator
+            observations = [
+                coordinator.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.new]) { [weak self] _, _ in
+                    DispatchQueue.main.async { self?.rotate() }
+                },
+                coordinator.observe(\.videoRotationAngleForHorizonLevelCapture, options: [.new]) { [weak self] _, _ in
+                    DispatchQueue.main.async { self?.rotate() }
+                }
+            ]
         }
-        lens?.orient(direction)
+        guard let rotation else { return }
+        let angle = rotation.videoRotationAngleForHorizonLevelPreview
+        if connection.isVideoRotationAngleSupported(angle) && connection.videoRotationAngle != angle {
+            connection.videoRotationAngle = angle
+        }
+        lens?.orient(rotation.videoRotationAngleForHorizonLevelCapture)
     }
 }
 
