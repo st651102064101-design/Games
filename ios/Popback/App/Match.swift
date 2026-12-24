@@ -1,0 +1,196 @@
+import SwiftUI
+import AVFoundation
+import CoreImage.CIFilterBuiltins
+import UIKit
+
+final class Match: ObservableObject {
+    enum Page { case home, hosting, scanning, connecting, arena, error }
+
+    @Published private(set) var page = Page.home
+    @Published private(set) var game = Duel()
+    @Published private(set) var cameraReady = false
+    @Published private(set) var sight = Sight()
+    @Published private(set) var effect: Effect?
+    @Published private(set) var effectTime: Double = 0
+    @Published private(set) var error = ""
+    @Published var sound = true
+    let camera = Lens()
+    let link = RoomLink()
+    private var judge = Referee()
+    private var serial = 0
+    private var revision = 0
+    private var offset: Double?
+    private var timer: Timer?
+    private var pulse: AVAudioPlayer?
+    private var charge: AVAudioPlayer?
+    private(set) var side: Side = .host
+    private(set) var qr: UIImage?
+    var clock: Double { ProcessInfo.processInfo.systemUptime }
+    var time: Double { clock + (offset ?? 0) }
+
+    init() {
+        link.connected = { [weak self] in
+            guard let self else { return }
+            self.page = .arena
+            self.qr = nil
+            self.cameraReady = false
+            self.camera.start(.aim)
+            self.timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 40, repeats: true) { [weak self] _ in
+                self?.tick()
+            }
+            if self.side == .host {
+                self.publish(self.judge.snapshot(now: self.clock))
+            }
+        }
+        link.failed = { [weak self] message in self?.fail(message) }
+        link.received = { [weak self] packet in self?.receive(packet) }
+        camera.onError = { [weak self] message in self?.fail(message) }
+        camera.onReady = { [weak self] in self?.cameraReady = true }
+        camera.onSight = { [weak self] sample in
+            guard let self, self.page == .arena else { return }
+            self.sight = sample
+        }
+        camera.onScan = { [weak self] room in
+            guard let self, self.page == .scanning else { return }
+            self.page = .connecting
+            self.camera.stop()
+            self.cameraReady = false
+            self.link.join(room)
+        }
+        pulse = load("pulse")
+        charge = load("charge")
+    }
+
+    func host() {
+        leave()
+        let room = Room()
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(room.code.utf8)
+        filter.correctionLevel = "M"
+        guard let image = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 9, y: 9)),
+              let cg = CIContext().createCGImage(image, from: image.extent) else {
+            fail("สร้าง QR ไม่สำเร็จ")
+            return
+        }
+        qr = UIImage(cgImage: cg)
+        side = .host
+        page = .hosting
+        link.host(room)
+    }
+
+    func scan() {
+        leave()
+        side = .guest
+        page = .scanning
+        camera.start(.scan)
+    }
+
+    func leave() {
+        timer?.invalidate()
+        timer = nil
+        camera.stop()
+        link.stop()
+        qr = nil
+        serial = 0
+        revision = 0
+        offset = nil
+        judge = Referee()
+        effect = nil
+        game = Duel()
+        cameraReady = false
+        sight = Sight()
+        page = .home
+        UIApplication.shared.isIdleTimerDisabled = false
+    }
+
+    func fail(_ message: String) {
+        guard page != .home else { return }
+        leave()
+        error = message
+        page = .error
+    }
+
+    private func receive(_ packet: Packet) {
+        guard page == .arena else { return }
+        switch (side, packet) {
+        case (.host, .input(let request)):
+            if let next = judge.receive(request, now: clock) { publish(next) }
+        case (.guest, .state(let state)):
+            guard state.revision > revision else { return }
+            // Use monotonic clocks. Favor the sample with the shortest delivery delay.
+            let delta = state.time - clock
+            offset = max(offset ?? delta, delta)
+            install(state)
+        default: break
+        }
+    }
+
+    private func tick() {
+        guard side == .host, link.online else { return }
+        if let next = judge.tick(clock) { publish(next) }
+    }
+
+    private func publish(_ state: Snapshot) {
+        link.send(.state(state))
+        install(state)
+    }
+
+    private func install(_ state: Snapshot) {
+        revision = state.revision
+        if state.duel.round != game.round { effect = nil }
+        game = state.duel
+        UIApplication.shared.isIdleTimerDisabled = game.phase == .countdown || game.phase == .live
+        guard let e = state.event else { return }
+        effectTime = clock
+        effect = e
+        let kind: UIImpactFeedbackGenerator.FeedbackStyle
+        switch e {
+        case .reload(let who):
+            if who == side { play(charge, volume: 0.86) }
+            return
+        case .fire(let who, _):
+            play(pulse, volume: who == side ? 0.8 : 0.38)
+            kind = who == side ? .medium : .light
+        case .impact(let victim):
+            kind = victim == side ? .heavy : .light
+        case .reflect(let who):
+            play(pulse, volume: 0.7)
+            kind = who == side ? .medium : .heavy
+        }
+        UIImpactFeedbackGenerator(style: kind).impactOccurred()
+    }
+
+    func submit(_ action: Move) {
+        guard page == .arena, link.online, cameraReady else { return }
+        if side == .host {
+            if let next = judge.apply(action, from: .host, now: clock) { publish(next) }
+        } else {
+            serial += 1
+            link.send(.input(Request(round: game.round, serial: serial, move: action)))
+        }
+    }
+
+    func trigger() {
+        if let shot = game.incoming {
+            if shot.target == side { submit(.counter) }
+        } else if game[side].ammo == 0 {
+            submit(.reload)
+        } else {
+            submit(.fire(locked: sight.valid(clock)))
+        }
+    }
+
+    private func load(_ name: String) -> AVAudioPlayer? {
+        guard let path = Bundle.main.url(forResource: name, withExtension: "wav"),
+              let player = try? AVAudioPlayer(contentsOf: path) else { return nil }
+        player.prepareToPlay()
+        return player
+    }
+
+    private func play(_ player: AVAudioPlayer?, volume: Float) {
+        guard sound, let player else { return }
+        player.volume = volume
+        player.currentTime = 0
+        player.play()
+    }
+}

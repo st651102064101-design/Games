@@ -1,0 +1,27 @@
+name: Popback iOS
+on:
+  push:
+    paths:
+      - 'ios/Popback/**'
+      - '.github/workflows/popback-ios.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  iphone:
+    runs-on: macos-15
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ios/Popback
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check rules and packet framing
+        run: |
+          swiftc -swift-version 5 Core/*.swift Tests/Rules.swift -o "$RUNNER_TEMP/rules"
+          "$RUNNER_TEMP/rules"
+      - name: Build for iPhone
+        run: |
+          xcodebuild -version
+          set -o pipefail
+          xcodebuild -project Popback.xcodeproj -scheme Popback -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build | tee "$RUNNER_TEMP/build.log" | grep -E 'error:|warning:|BUILD|Target '
