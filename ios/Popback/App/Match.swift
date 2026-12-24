@@ -77,6 +77,8 @@ final class Match: ObservableObject {
 
     func host() {
         leave()
+        // Pairing requires both players to aim their phones without touching the screens.
+        UIApplication.shared.isIdleTimerDisabled = true
         page = .hosting
         let room = Room()
         self.room = room
@@ -100,6 +102,7 @@ final class Match: ObservableObject {
     func scan() {
         leave()
         side = .guest
+        UIApplication.shared.isIdleTimerDisabled = true
         page = .scanning
         camera.start(.scan)
     }
@@ -179,7 +182,6 @@ final class Match: ObservableObject {
         }
         if state.duel[side].ammo == 0 && game[side].ammo > 0 { feedback(.reload(side)) }
         game = state.duel
-        UIApplication.shared.isIdleTimerDisabled = game.phase == .countdown || game.phase == .live
         guard let e = state.event else { return }
         if case .fire(let shooter, _) = e, shooter != side {
             feedback(e)
