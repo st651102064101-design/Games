@@ -146,6 +146,10 @@ final class Match: ObservableObject {
         guard let e = state.event else { return }
         effectTime = clock
         effect = e
+        feedback(e)
+    }
+
+    func feedback(_ e: Effect) {
         let kind: UIImpactFeedbackGenerator.FeedbackStyle
         switch e {
         case .reload(let who):

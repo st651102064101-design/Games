@@ -1,6 +1,10 @@
 package design.st651102064101.games.popback;
 
 import android.graphics.Canvas;
+import android.graphics.Outline;
+import android.view.View;
+import android.view.ViewOutlineProvider;
+import android.widget.ImageView;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
@@ -17,7 +21,7 @@ import android.widget.FrameLayout;
 import java.util.Objects;
 
 final class Hud extends FrameLayout {
-    enum Screen { HOME, SCAN, CONNECT, ARENA, ERROR }
+    enum Screen { HOME, CREDITS, SCAN, CONNECT, ARENA, ERROR }
     static final int MINT = 0xff64ffe3, ORANGE = 0xffff824d;
     private static final int INK = 0xff06151c, WHITE = Color.WHITE, PALE = 0xffb7d0d2, GLASS = 0xc008151e;
     private final Typeface heavy = Typeface.create("sans-serif-black", Typeface.NORMAL);
@@ -26,7 +30,8 @@ final class Hud extends FrameLayout {
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final MainActivity owner;
     private final Blaster blaster;
-    private final Button primary, close, mute, fire, refill;
+    private final Button primary, close, mute, fire, refill, guide, credits;
+    private final ImageView portrait;
     private float w, h, unit;
     private Shader glow, shade;
     private String message;
@@ -59,6 +64,20 @@ final class Hud extends FrameLayout {
         refill = button("เติมกระสุน", () -> {
             if (game != null && game.canReload(Game.clock() + offset)) owner.submit(Game.Action.RELOAD);
         });
+        guide = button("วิธีเล่น", owner::showGuide);
+        credits = button("ผู้สร้าง", () -> show(Screen.CREDITS));
+        portrait = new ImageView(owner);
+        portrait.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        int image = getResources().getIdentifier("creator", "drawable", owner.getPackageName());
+        portrait.setImageResource(image == 0 ? R.drawable.popback : image);
+        portrait.setClipToOutline(true);
+        portrait.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), view.getWidth() * .14f);
+            }
+        });
+        portrait.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        addView(portrait);
         show(Screen.HOME);
     }
 
@@ -162,6 +181,23 @@ final class Hud extends FrameLayout {
 
     private void position() {
         if (unit == 0) return;
+        boolean home = screen == Screen.HOME;
+        boolean about = screen == Screen.CREDITS;
+        guide.setVisibility(home ? VISIBLE : GONE);
+        credits.setVisibility(home ? VISIBLE : GONE);
+        portrait.setVisibility(home || about ? VISIBLE : GONE);
+        int size = Math.round(unit * (about ? 171 : 31));
+        LayoutParams photo = new LayoutParams(size, about ? Math.round(size * 1.07f) : size);
+        photo.leftMargin = Math.round((about ? w/2-266 : w*.07f+132)*unit);
+        photo.topMargin = Math.round(h*unit/2-photo.height/2f + (about ? 0 : 99*unit));
+        portrait.setLayoutParams(photo);
+        portrait.invalidateOutline();
+        place(guide,w*.07f+54,h/2+99,108,45,16);
+        place(credits,w*.07f+182,h/2+99,120,45,16);
+        style(guide,"▶  วิธีเล่น",0xff0a383c,MINT,true);
+        style(credits,"ผู้สร้าง",GLASS,WHITE,true);
+        credits.setPadding(Math.round(34*unit),0,0,0);
+        close.setContentDescription(about ? "ปิดเครดิต" : "ออกจากห้อง");
         boolean arena = screen == Screen.ARENA;
         boolean live = arena && game.phase == Game.Phase.LIVE;
         boolean card = arena && (game.phase == Game.Phase.LOBBY || game.phase == Game.Phase.FINISHED);
@@ -170,7 +206,7 @@ final class Hud extends FrameLayout {
         mute.setVisibility(arena ? VISIBLE : GONE);
         fire.setVisibility(live ? VISIBLE : GONE);
         refill.setVisibility(live ? VISIBLE : GONE);
-        place(primary, screen == Screen.HOME ? w*.07f+121 : w/2, h/2+83, 242, 55, 19);
+        place(primary, screen == Screen.HOME ? w*.07f+121 : w/2, h/2+(home ? 42 : 83), 242, 55, 19);
         place(close, 36, 34, 48, 48, 27);
         place(mute, w-36, 34, 48, 48, 14);
         place(fire, w-75, h-72, 100, 100, 24);
@@ -191,12 +227,13 @@ final class Hud extends FrameLayout {
         p.setShader(null);
         switch (screen) {
             case HOME -> home(c);
+            case CREDITS -> credits(c);
             case SCAN -> scan(c, now);
             case ERROR, CONNECT -> status(c, now);
             case ARENA -> arena(c, now);
         }
         c.restore();
-        if (screen != Screen.HOME && screen != Screen.ERROR) postInvalidateOnAnimation();
+        if (screen != Screen.HOME && screen != Screen.CREDITS && screen != Screen.ERROR) postInvalidateOnAnimation();
     }
 
     private void ink(int color, float stroke) {
@@ -244,18 +281,28 @@ final class Hud extends FrameLayout {
             c.drawLine(dial,mid-127,dial,mid-(i%6 == 0 ? 118 : 123),p);
             c.rotate(5,dial,mid);
         }
-        reticle(c, x+11, mid-113, 8, MINT);
-        text(c, "LASER TAG    /    1 V 1", x+34, mid-108, 14, WHITE, heavy,false);
-        text(c,"POP",x-3,mid-40,63,MINT,title,false);
+        reticle(c, x+11, mid-144, 8, MINT);
+        text(c, "LASER TAG    /    1 V 1", x+34, mid-139, 14, WHITE, heavy,false);
+        text(c,"POP",x-3,mid-71,63,MINT,title,false);
         float pop = p.measureText("POP");
-        text(c,"BACK",x-3+pop,mid-40,63,WHITE,title,false);
-        text(c,"เล็งที่ลำตัว  •  รับแล้วสวนกลับ",x,mid-5,19,WHITE,Typeface.DEFAULT_BOLD,false);
-        text(c,"ให้เพื่อนสร้างห้องบน iPhone แล้วต่อ Wi-Fi เดียวกัน",x,mid+22,14,PALE,regular,false);
+        text(c,"BACK",x-3+pop,mid-71,63,WHITE,title,false);
+        text(c,"เล็งที่ลำตัว  •  รับแล้วสวนกลับ",x,mid-36,19,WHITE,Typeface.DEFAULT_BOLD,false);
+        text(c,"ให้เพื่อนสร้างห้องบน iPhone แล้วต่อ Wi-Fi เดียวกัน",x,mid-9,14,PALE,regular,false);
         style(primary,"สแกนเข้าห้อง",MINT,INK,true);
-        text(c,"เล่นในที่โล่ง ยืนอยู่กับที่ ไม่ต้องวิ่ง",x,mid+140,13,PALE,regular,false);
+        text(c,"เล่นในที่โล่ง ยืนอยู่กับที่ ไม่ต้องวิ่ง",x,mid+150,13,PALE,regular,false);
         blaster.draw(c, dial-184, mid+173,.78f,6,Game.clock());
         rect(c,dial-67,mid-145,134,24,12,0xff0a292c);
         text(c,"  PB–06    /    PULSE  ",dial,mid-129,11,MINT,heavy,true);
+    }
+
+    private void credits(Canvas c) {
+        float x=w/2-65, y=h/2;
+        text(c,"POPBACK",x,y-75,14,MINT,heavy,false);
+        text(c,"ผู้สร้างและพัฒนาเกม",x,y-39,16,WHITE,regular,false);
+        text(c,"Kriangkrai Khongmueang",x,y,26,WHITE,Typeface.DEFAULT_BOLD,false);
+        text(c,"Game Creator & Developer",x,y+30,17,MINT,Typeface.DEFAULT_BOLD,false);
+        rect(c,x,y+50,330,1,0,0x4085dbdd);
+        text(c,"© 2026 Kriangkrai Khongmueang. All rights reserved.",x,y+79,12,PALE,regular,false);
     }
 
     private void scan(Canvas c, double now) {

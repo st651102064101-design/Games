@@ -26,6 +26,8 @@ import androidx.core.view.WindowInsetsControllerCompat;
 public final class MainActivity extends ComponentActivity implements RoomLink.Listener, Lens.Listener {
     private PreviewView preview;
     private Hud hud;
+    private FrameLayout layout;
+    private Tutorial tutorial;
     private Lens lens;
     private RoomLink room;
     private SoundPool audio;
@@ -40,7 +42,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        FrameLayout layout = new FrameLayout(this);
+        layout = new FrameLayout(this);
         preview = new PreviewView(this);
         preview.setImplementationMode(PreviewView.ImplementationMode.COMPATIBLE);
         preview.setScaleType(PreviewView.ScaleType.FILL_CENTER);
@@ -56,10 +58,39 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         charge = audio.load(this, R.raw.charge, 1);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
-                if (hud.screen == Hud.Screen.HOME) finish();
+                if (tutorial != null) dismissGuide();
+                else if (hud.screen == Hud.Screen.HOME) finish();
                 else back();
             }
         });
+        if (!getPreferences(MODE_PRIVATE).getBoolean("seenDuelGuide",false)) showGuide();
+    }
+
+    void showGuide() {
+        if (tutorial != null || hud.screen != Hud.Screen.HOME) return;
+        hud.setVisibility(View.INVISIBLE);
+        tutorial = new Tutorial(this, this::dismissGuide);
+        layout.addView(tutorial);
+    }
+
+    private void dismissGuide() {
+        if (tutorial == null) return;
+        getPreferences(MODE_PRIVATE).edit().putBoolean("seenDuelGuide", true).apply();
+        Tutorial old = tutorial;
+        tutorial = null;
+        old.stop();
+        layout.removeView(old);
+        hud.setVisibility(View.VISIBLE);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (tutorial != null) tutorial.resumeMovie();
+    }
+
+    @Override protected void onPause() {
+        if (tutorial != null) tutorial.suspendMovie();
+        super.onPause();
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {
@@ -162,6 +193,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
 
     @Override protected void onDestroy() {
         if (lens != null) leave();
+        if (tutorial != null) tutorial.stop();
         audio.release();
         super.onDestroy();
     }

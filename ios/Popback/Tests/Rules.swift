@@ -3,6 +3,30 @@ import Foundation
 @main
 struct Rules {
     static func main() throws {
+        var clock = PracticeClock()
+        clock.track(false, at: 4.2)
+        clock.track(false, at: 7.0)
+        precondition(clock.reading(9.4) == 4.2)
+        clock.track(true, at: 10.2)
+        precondition(abs(clock.reading(10.6) - 4.6) < 0.001)
+        var practice = TrainingRound(start: 0)
+        precondition(practice.fire(at: 1, now: 0) == .fire(.host,true))
+        precondition(practice.fire(at: 0, now: 0.2) == nil)
+        precondition(practice.fire(at: 1, now: 0.41) == .fire(.host,false))
+        precondition(practice.ammo == 4 && practice.score == 1)
+        precondition(practice.reload(0.9) == .reload(.host))
+        precondition(practice.fire(at: 2, now: 1.6) == nil)
+        precondition(practice.tick(1.85) == nil && practice.ammo == 6)
+        precondition(practice.tick(4) == nil && practice.attacking != nil)
+        precondition(practice.fire(at:nil, now:4.54) == nil)
+        precondition(practice.fire(at:nil, now:4.56) == .reflect(.host))
+        precondition(practice.ammo == 6 && practice.hp == 5 && practice.score == 2)
+        let attack = practice.nextAttack
+        precondition(practice.tick(attack) == nil)
+        precondition(practice.tick(attack+1.36) == .impact(.host))
+        precondition(practice.hp == 4 && practice.score == 2)
+        precondition(practice.finished(45) && practice.fire(at:1, now:45) == nil)
+        print("PASS: practice scoring, cooldown, respawn, ammo, timed counter, damage and timeout")
         var game = Referee()
         func act(_ move: Move, _ side: Side, _ time: Double) -> Snapshot? {
             game.apply(move, from: side, now: time)

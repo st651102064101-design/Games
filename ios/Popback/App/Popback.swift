@@ -1,9 +1,9 @@
 import SwiftUI
 import UIKit
 
-private let ice = Color(red: 0.35, green: 1, blue: 0.93)
-private let ember = Color(red: 1, green: 0.56, blue: 0.33)
-private let ink = Color(red: 0.015, green: 0.055, blue: 0.08)
+let ice = Color(red: 0.35, green: 1, blue: 0.93)
+let ember = Color(red: 1, green: 0.56, blue: 0.33)
+let ink = Color(red: 0.015, green: 0.055, blue: 0.08)
 
 @main
 struct Popback: App {
@@ -23,6 +23,10 @@ struct Popback: App {
 }
 
 private struct Root: View {
+    private enum Panel { case menu, tutorial, credits, training }
+    @AppStorage("seenDuelGuide") private var seenGuide = false
+    @State private var panel: Panel = .menu
+
     @ObservedObject var match: Match
 
     var body: some View {
@@ -38,7 +42,14 @@ private struct Root: View {
                                startPoint:.top,endPoint:.bottom).ignoresSafeArea()
             }
             switch match.page {
-            case .home: home
+            case .home:
+                if !seenGuide || panel == .tutorial {
+                    HowToPlay { seenGuide = true; panel = .menu }
+                } else if panel == .credits {
+                    Credits { panel = .menu }
+                } else if panel == .training {
+                    Training(match: match) { panel = .menu }
+                } else { home }
             case .hosting: host
             case .scanning: scanner
             case .connecting: waiting
@@ -89,10 +100,27 @@ private struct Root: View {
                 .lineLimit(1).minimumScaleFactor(0.54)
                 Text("เล็งตรงลำตัว  •  รับแล้วสวนกลับ").font(.headline).lineLimit(1).minimumScaleFactor(0.7)
                 Text("iPhone และ Android ใช้ Wi-Fi เดียวกัน\nเล่นในที่โล่ง ยืนอยู่กับที่ ไม่ต้องวิ่ง").font(.subheadline).foregroundStyle(.white.opacity(0.75))
+                HStack(spacing: 9) {
+                    Button { panel = .tutorial } label: {
+                        Label("วิธีเล่น", systemImage: "play.circle.fill")
+                            .padding(.horizontal, 13).frame(height: 46)
+                            .background(ice.opacity(0.15),in: Capsule())
+                    }.foregroundStyle(ice)
+                    Button { panel = .credits } label: {
+                        HStack(spacing: 7) {
+                            Portrait().frame(width: 30,height: 30).clipShape(Circle())
+                            Text("ผู้สร้าง")
+                        }.padding(.horizontal, 11).frame(height: 46)
+                            .background(.white.opacity(0.1),in: Capsule())
+                    }.accessibilityLabel("ผู้สร้าง Kriangkrai Khongmueang")
+                }.font(.subheadline.bold())
             }.frame(maxWidth:.infinity,alignment:.leading)
-            VStack(spacing:14) {
+            VStack(spacing:10) {
                 Button(action:match.host) { Action(title:"สร้างห้อง",symbol:"qrcode",color:ice) }
                 Button(action:match.scan) { Action(title:"สแกนเข้าห้อง",symbol:"qrcode.viewfinder",color:.white) }
+                Button { panel = .training } label: {
+                    Action(title:"ฝึกเดี่ยว AR",symbol:"scope",color:Color(red:0.71,green:0.86,blue:1))
+                }
                 Text("ภาพจากกล้องอยู่ในเครื่องคุณ").font(.caption).foregroundStyle(.white.opacity(0.72))
             }.frame(maxWidth:270)
         }.padding(.horizontal,36)

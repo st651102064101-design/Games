@@ -44,7 +44,7 @@ public class HudTest {
         }
         boolean found = false;
         for (int i = 0; i < hud.getChildCount(); i++) {
-            Button b = (Button)hud.getChildAt(i);
+            if (!(hud.getChildAt(i) instanceof Button b)) continue;
             if (b.getVisibility() != View.VISIBLE) continue;
             assertTrue(b.getLeft() >= 0 && b.getTop() >= 0 && b.getRight() <= w && b.getBottom() <= h);
             if (b.getText().toString().equals(button)) {
@@ -62,6 +62,8 @@ public class HudTest {
                 owner.setContentView(hud);
                 try {
                     render(hud,"home","สแกนเข้าห้อง",true);
+                    hud.show(Hud.Screen.CREDITS);
+                    render(hud,"credits","×",true);
                     hud.show(Hud.Screen.SCAN);
                     render(hud,"scan","×",true);
                     hud.install(state("lobby"),Game.clock());

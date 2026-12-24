@@ -4,3 +4,6 @@ DerivedData/
 .build/
 .DS_Store
 build/
+
+# Optional local creator portrait
+Resources/Assets.xcassets/Creator.imageset/

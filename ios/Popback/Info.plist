@@ -13,9 +13,9 @@
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
     <key>LSRequiresIPhoneOS</key><true/>
     <key>NSCameraUsageDescription</key>
-    <string>ใช้กล้องหลังสแกน QR และตรวจตำแหน่งลำตัวในเกม ภาพจะอยู่ใน iPhone ของคุณ</string>
+    <string>ใช้กล้องหลังสแกน QR ตรวจลำตัว และวางเป้า AR ในห้อง ภาพจะอยู่ใน iPhone ของคุณ</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>เชื่อมต่อกับ iPhone ของเพื่อนเพื่อส่งการยิงและคะแนนในการดวล</string>
+    <string>เชื่อมต่อกับโทรศัพท์ของเพื่อนเพื่อส่งการยิงและคะแนนในการดวล</string>
     <key>NSBonjourServices</key><array><string>_popback._tcp</string></array>
     <key>UILaunchScreen</key><dict/>
     <key>UIApplicationSceneManifest</key>

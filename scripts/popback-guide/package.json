@@ -1,0 +1,7 @@
+{
+  "name": "popback-tutorial",
+  "private": true,
+  "type": "module",
+  "scripts": { "render": "node render.mjs" },
+  "dependencies": { "@napi-rs/canvas": "1.2.1" }
+}

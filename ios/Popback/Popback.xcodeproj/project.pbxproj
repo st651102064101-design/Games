@@ -8,12 +8,16 @@
 
 /* Begin PBXBuildFile section */
 		0FFDB630BC627324AB0A44A3 /* Target.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4C4140CDAFAF2BA8FD39CBE /* Target.swift */; };
+		AD91AF04B810B9C4C0000003 /* TrainingRound.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91B2F0BCAC0640E50000003 /* TrainingRound.swift */; };
 		3D690EE2F03C60A7CEC7F92F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7051691CA34AF195848FF49C /* Assets.xcassets */; };
 		60D28716FB53E398E23E0729 /* Popback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 357C2DC25C9A8E0A30AC43AD /* Popback.swift */; };
+		AD91AF04B810B9C4C0000002 /* Training.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91B2F0BCAC0640E50000002 /* Training.swift */; };
+		AD91AF04B810B9C4C0000001 /* Welcome.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91B2F0BCAC0640E50000001 /* Welcome.swift */; };
 		64040D1CB56D3748C172C6B4 /* Room.swift in Sources */ = {isa = PBXBuildFile; fileRef = 889AAF7287C89CC8EDE9ADFE /* Room.swift */; };
 		8FC02EAE8F4EF7BDE0D5848F /* Blaster.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35040A9D0DE55B12D644480E /* Blaster.swift */; };
 		A762563E124AD18969A0D974 /* Match.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61AEF7A9B439C597697FE18D /* Match.swift */; };
 		B94EBFFA6CCDAEE90B41B00F /* pulse.wav in Resources */ = {isa = PBXBuildFile; fileRef = 6210861F41441333A64857D4 /* pulse.wav */; };
+		AD91AF04B810B9C4C0000004 /* tutorial.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = A91B2F0BCAC0640E50000004 /* tutorial.mp4 */; };
 		E1A2ADD90AE8352726F15152 /* Duel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ACB85BBB11A6CD0151F0F56 /* Duel.swift */; };
 		E9D66AFFBD0B7F6BD3C0CC70 /* charge.wav in Resources */ = {isa = PBXBuildFile; fileRef = D50682E75BCAC933156E1A44 /* charge.wav */; };
 		FD8D80047A828788BD69EB0B /* Camera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 723A17A36E89A6ED21B9E258 /* Camera.swift */; };
@@ -23,13 +27,17 @@
 		0ACB85BBB11A6CD0151F0F56 /* Duel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Duel.swift; sourceTree = "<group>"; };
 		35040A9D0DE55B12D644480E /* Blaster.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Blaster.swift; sourceTree = "<group>"; };
 		357C2DC25C9A8E0A30AC43AD /* Popback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Popback.swift; sourceTree = "<group>"; };
+		A91B2F0BCAC0640E50000002 /* Training.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Training.swift; sourceTree = "<group>"; };
+		A91B2F0BCAC0640E50000001 /* Welcome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Welcome.swift; sourceTree = "<group>"; };
 		61AEF7A9B439C597697FE18D /* Match.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Match.swift; sourceTree = "<group>"; };
 		6210861F41441333A64857D4 /* pulse.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = pulse.wav; sourceTree = "<group>"; };
+		A91B2F0BCAC0640E50000004 /* tutorial.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = tutorial.mp4; sourceTree = "<group>"; };
 		7051691CA34AF195848FF49C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		723A17A36E89A6ED21B9E258 /* Camera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Camera.swift; sourceTree = "<group>"; };
 		889AAF7287C89CC8EDE9ADFE /* Room.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Room.swift; sourceTree = "<group>"; };
 		A8DA6C209F93772A7C65499B /* Popback.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Popback.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B4C4140CDAFAF2BA8FD39CBE /* Target.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Target.swift; sourceTree = "<group>"; };
+		A91B2F0BCAC0640E50000003 /* TrainingRound.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrainingRound.swift; sourceTree = "<group>"; };
 		D50682E75BCAC933156E1A44 /* charge.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = charge.wav; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -59,6 +67,8 @@
 				723A17A36E89A6ED21B9E258 /* Camera.swift */,
 				61AEF7A9B439C597697FE18D /* Match.swift */,
 				357C2DC25C9A8E0A30AC43AD /* Popback.swift */,
+				A91B2F0BCAC0640E50000002 /* Training.swift */,
+				A91B2F0BCAC0640E50000001 /* Welcome.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -69,6 +79,7 @@
 				0ACB85BBB11A6CD0151F0F56 /* Duel.swift */,
 				889AAF7287C89CC8EDE9ADFE /* Room.swift */,
 				B4C4140CDAFAF2BA8FD39CBE /* Target.swift */,
+				A91B2F0BCAC0640E50000003 /* TrainingRound.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -79,6 +90,7 @@
 				7051691CA34AF195848FF49C /* Assets.xcassets */,
 				D50682E75BCAC933156E1A44 /* charge.wav */,
 				6210861F41441333A64857D4 /* pulse.wav */,
+				A91B2F0BCAC0640E50000004 /* tutorial.mp4 */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -145,6 +157,7 @@
 				3D690EE2F03C60A7CEC7F92F /* Assets.xcassets in Resources */,
 				E9D66AFFBD0B7F6BD3C0CC70 /* charge.wav in Resources */,
 				B94EBFFA6CCDAEE90B41B00F /* pulse.wav in Resources */,
+				AD91AF04B810B9C4C0000004 /* tutorial.mp4 in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -160,8 +173,11 @@
 				E1A2ADD90AE8352726F15152 /* Duel.swift in Sources */,
 				A762563E124AD18969A0D974 /* Match.swift in Sources */,
 				60D28716FB53E398E23E0729 /* Popback.swift in Sources */,
+				AD91AF04B810B9C4C0000002 /* Training.swift in Sources */,
+				AD91AF04B810B9C4C0000001 /* Welcome.swift in Sources */,
 				64040D1CB56D3748C172C6B4 /* Room.swift in Sources */,
 				0FFDB630BC627324AB0A44A3 /* Target.swift in Sources */,
+				AD91AF04B810B9C4C0000003 /* TrainingRound.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -222,7 +238,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_LANGUAGE = th;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -242,7 +258,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -292,7 +308,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_LANGUAGE = th;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -306,7 +322,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.2.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
