@@ -1,0 +1,66 @@
+plugins {
+    id 'com.android.application' version '8.13.1'
+}
+
+android {
+    namespace 'design.st651102064101.games.popback'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'design.st651102064101.games.popback'
+        minSdk 28
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets.main {
+        assets.srcDir layout.buildDirectory.dir('popback/assets')
+        res.srcDir layout.buildDirectory.dir('popback/res')
+    }
+    androidResources { noCompress += 'task' }
+    packaging {
+        resources.excludes += ['META-INF/versions/**/OSGI-INF/MANIFEST.MF']
+        resources.merges += ['META-INF/LICENSE.md']
+    }
+}
+
+// Ship the same two effects as the iOS client.
+tasks.register('copyEffects', Copy) {
+    from '../../ios/Popback/Resources'
+    include 'pulse.wav', 'charge.wav'
+    into layout.buildDirectory.dir('popback/res/raw')
+}
+
+// Pin the offline detector by both model version and SHA-256.
+def model = layout.buildDirectory.file('popback/assets/pose.task')
+tasks.register('fetchPose') {
+    outputs.file(model)
+    doLast {
+        def file = model.get().asFile
+        def source = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'
+        byte[] bytes = new URI(source).toURL().bytes
+        def digest = java.security.MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString()
+        if (digest != '59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a') {
+            throw new GradleException('Unexpected pose model checksum')
+        }
+        file.bytes = bytes
+    }
+}
+preBuild.dependsOn 'fetchPose', 'copyEffects'
+
+dependencies {
+    implementation 'androidx.activity:activity:1.10.1'
+    def camera = '1.5.3'
+    implementation "androidx.camera:camera-camera2:$camera"
+    implementation "androidx.camera:camera-lifecycle:$camera"
+    implementation "androidx.camera:camera-view:$camera"
+    implementation 'com.google.zxing:core:3.5.4'
+    implementation 'com.google.mediapipe:tasks-vision:0.10.35'
+    implementation 'org.bouncycastle:bctls-jdk18on:1.87'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+}

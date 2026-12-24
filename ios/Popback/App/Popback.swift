@@ -88,7 +88,7 @@ private struct Root: View {
                 .font(.system(size:64,weight:.black,design:.rounded).italic())
                 .lineLimit(1).minimumScaleFactor(0.54)
                 Text("เล็งตรงลำตัว  •  รับแล้วสวนกลับ").font(.headline).lineLimit(1).minimumScaleFactor(0.7)
-                Text("ใช้ iPhone คนละเครื่อง ต่อ Wi-Fi เดียวกัน\nเล่นในที่โล่ง ยืนอยู่กับที่ ไม่ต้องวิ่ง").font(.subheadline).foregroundStyle(.white.opacity(0.75))
+                Text("iPhone และ Android ใช้ Wi-Fi เดียวกัน\nเล่นในที่โล่ง ยืนอยู่กับที่ ไม่ต้องวิ่ง").font(.subheadline).foregroundStyle(.white.opacity(0.75))
             }.frame(maxWidth:.infinity,alignment:.leading)
             VStack(spacing:14) {
                 Button(action:match.host) { Action(title:"สร้างห้อง",symbol:"qrcode",color:ice) }

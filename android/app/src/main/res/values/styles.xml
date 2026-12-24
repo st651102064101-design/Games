@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.Popback" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#061318</item>
+        <item name="android:colorAccent">#69FFDC</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>
