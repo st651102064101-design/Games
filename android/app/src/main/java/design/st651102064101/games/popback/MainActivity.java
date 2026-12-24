@@ -29,6 +29,8 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     private FrameLayout layout;
     private Tutorial tutorial;
     private Lens lens;
+    private FloorView floor;
+    private boolean practiceRequested;
     private RoomLink room;
     private Room pairing;
     private boolean verifying;
@@ -38,7 +40,9 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     private AlertDialog confirm;
     private final ActivityResultLauncher<String> permission = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(), granted -> {
-                if (granted) scan();
+                if (granted) {
+                    if (practiceRequested) train(); else scan();
+                }
                 else hud.error("อนุญาตให้ Popback ใช้กล้องเพื่อสแกนและเล็ง", !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA));
             });
 
@@ -104,7 +108,36 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         }
     }
 
+    void train() {
+        practiceRequested = true;
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            permission.launch(Manifest.permission.CAMERA);
+            return;
+        }
+        leave();
+        com.google.ar.core.Session session = null;
+        try {
+            session = new com.google.ar.core.Session(this);
+            floor = new FloorView(this,session);
+            session.resume();
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_SECURE);
+            layout.addView(floor,0);
+            floor.onResume();
+            hud.practice(floor);
+        } catch (Exception | LinkageError unavailable) {
+            if (floor == null && session != null) session.close();
+            trainingFailed(floor);
+        }
+    }
+
+    void trainingFailed(FloorView source) {
+        if (source != floor) return;
+        leave();
+        hud.trainingError("เปิด AR ไม่ได้ ตรวจ Google Play Services for AR และสิทธิ์กล้อง");
+    }
+
     void scan() {
+        practiceRequested = false;
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             permission.launch(Manifest.permission.CAMERA);
             return;
@@ -148,11 +181,15 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         hud.install(state, receivedAt);
         Game.Effect effect = state.effect;
         boolean shot = effect != null && effect.type().equals("fire");
+        feedback(hurt,shot,refill || (effect != null && effect.mine() && !shot),effect != null && effect.mine());
+    }
+
+    void feedback(boolean hurt, boolean shot, boolean chargeNeeded, boolean mine) {
         if (!muted) {
-            if (refill || (effect != null && effect.mine() && !shot))
+            if (chargeNeeded)
                 audio.play(charge, .82f, .82f, 1, 0, 1);
             if (shot) {
-                float volume = effect.mine() ? .82f : .4f;
+                float volume = mine ? .82f : .4f;
                 audio.play(pulse, volume, volume, 1, 0, 1);
             }
         }
@@ -199,6 +236,11 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         if (confirm != null) confirm.dismiss();
         if (room != null) room.close();
         if (lens != null) lens.close();
+        if (floor != null) {
+            floor.close();
+            layout.removeView(floor);
+            floor = null;
+        }
         lens = null;
         room = null;
         pairing = null;
@@ -209,12 +251,12 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     }
 
     @Override protected void onStop() {
-        if (lens != null) leave();
+        if (lens != null || floor != null) leave();
         super.onStop();
     }
 
     @Override protected void onDestroy() {
-        if (lens != null) leave();
+        if (lens != null || floor != null) leave();
         if (tutorial != null) tutorial.stop();
         audio.release();
         super.onDestroy();

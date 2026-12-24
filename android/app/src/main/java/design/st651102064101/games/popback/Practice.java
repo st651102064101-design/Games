@@ -1,0 +1,240 @@
+package design.st651102064101.games.popback;
+
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.opengl.Matrix;
+import java.util.Locale;
+
+// Camera-relative projection of three independent world-space targets, anchored to the floor.
+final class Practice {
+    private static final int[] COLORS = {0xff5bffff,0xffffd336,0xffff568b};
+    private static final int INK = 0xff102033;
+    private final java.util.function.Supplier<FloorView.Sample> samples;
+    private final Runnable placeAnchor;
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final float[] projected = new float[4];
+    private final float[][] bots = new float[3][4];
+    private final float[] projectile = new float[4];
+    private final MainActivity owner;
+    private final Blaster blaster;
+    private float[] start, end;
+    private float yaw;
+    private int target = -1;
+    private double last, hurt = -10, flash = -10;
+    private boolean tracked, canPlace;
+    TrainingRound round;
+
+    Practice(MainActivity owner, java.util.function.Supplier<FloorView.Sample> samples,
+             Runnable placeAnchor, Blaster blaster) {
+        this.owner = owner;
+        this.samples = samples;
+        this.placeAnchor = placeAnchor;
+        this.blaster = blaster;
+        paint.setTextAlign(Paint.Align.CENTER);
+        paint.setTypeface(Typeface.DEFAULT_BOLD);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+    }
+
+    boolean playing() { return round != null && !round.finished(); }
+    boolean ready() { return round == null ? canPlace : tracked; }
+    boolean canFire() { return playing() && tracked && round.refill == 0; }
+
+    void place() {
+        if (!ready()) return;
+        if (round == null) placeAnchor.run();
+        else if (round.finished()) reset(samples.get());
+    }
+
+    private void reset(FloorView.Sample s) {
+        if (s == null || !s.anchored()) return;
+        round = new TrainingRound();
+        yaw = (float)Math.atan2(s.eye()[0]-s.base()[0],s.eye()[2]-s.base()[2]);
+        start = end = null;
+        last = s.at();
+        target = -1;
+    }
+
+    void trigger(boolean reload) {
+        if (!canFire() || Game.clock()-last > .25) return;
+        if (reload ? !round.reload() : !round.fire(target)) return;
+        boolean charge = reload || round.ammo == 0;
+        if (!reload) flash = Game.clock();
+        blaster.animate(charge,Game.clock());
+        owner.feedback(false,!reload,charge,true);
+    }
+
+    private void fill(int color) {
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(color);
+    }
+
+    private void label(Canvas c,String text,float x,float y,float size,int color) {
+        fill(0xd005141f);
+        paint.setTextSize(size);
+        float half = paint.measureText(text)*.5f+18;
+        c.drawRoundRect(x-half,y-19,x+half,y+19,19,19,paint);
+        fill(color);
+        c.drawText(text,x,y+size*.34f,paint);
+    }
+
+    private void ring(Canvas c,float x,float y,float r,float width,int color) {
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(width);
+        paint.setColor(color);
+        c.drawCircle(x,y,r,paint);
+    }
+
+    private void drone(Canvas c,float x,float y,float scale,int index) {
+        c.save();
+        c.translate(x,y);
+        c.scale(scale,scale);
+        int color = COLORS[index];
+        if (round.attacking == index) ring(c,0,0,54,3,Hud.ORANGE);
+        fill(0xda03141c);
+        c.drawRoundRect(-34,-39,34,-31,4,4,paint);
+        fill(color);
+        c.drawRoundRect(-32,-37,-32+64*round.health[index]/50f,-33,2,2,paint);
+        for (int side : new int[]{-1,1}) {
+            float sx = 34*side;
+            fill(INK);
+            c.drawRoundRect(sx-10,-8,sx+10,9,5,5,paint);
+            fill(color);
+            c.drawOval(sx-14,-11,sx+14,-5,paint);
+            c.save();
+            c.translate(sx,-9);
+            c.scale(1,.32f);
+            c.rotate((float)round.elapsed*1260*side);
+            fill(Color.WHITE);
+            c.drawRoundRect(-12,-3,12,3,3,3,paint);
+            c.restore();
+        }
+        fill(0xff91adc5);
+        c.drawRoundRect(-26,-18,26,20,12,12,paint);
+        fill(Color.WHITE);
+        c.drawRoundRect(-26,-20,26,15,12,12,paint);
+        fill(INK);
+        c.drawRoundRect(-24,-12,24,11,8,8,paint);
+        for (int side : new int[]{-1,1}) {
+            fill(color);
+            c.drawOval(10*side-4,-7,10*side+4,6,paint);
+            fill(Color.WHITE);
+            c.drawCircle(10*side-1,-4,1.6f,paint);
+        }
+        c.restore();
+    }
+
+    static float distance(float[] a, float[] b) {
+        float x=a[0]-b[0], y=a[1]-b[1], z=a[2]-b[2];
+        return (float)Math.sqrt(x*x+y*y+z*z);
+    }
+
+    private void position(FloorView.Sample s, int index) {
+        float offset = index-1, t = (float)round.elapsed;
+        float speed = .86f + index*.12f + Math.min(.55f,t/75);
+        double dx = offset*.68 + Math.sin(t*speed+offset)*.23;
+        double dz = Math.cos(t*.75+offset*2)*.18;
+        float[] p = bots[index];
+        p[0] = s.base()[0] + (float)(dx*Math.cos(yaw)+dz*Math.sin(yaw));
+        p[1] = s.base()[1] + .95f + (float)Math.sin(t*1.31+offset*2)*.14f + offset*.16f;
+        p[2] = s.base()[2] + (float)(dz*Math.cos(yaw)-dx*Math.sin(yaw));
+        p[3] = 1;
+        if (round.attacking == index) {
+            float d = distance(s.eye(),p);
+            if (d > .75) {
+                float step = round.approach()*Math.min(.55f,1-.75f/d);
+                for (int i=0;i<3;i++) p[i] += (s.eye()[i]-p[i])*step;
+            }
+        }
+    }
+
+    void draw(Canvas c,float w,float h,double now) {
+        float x=w/2, y=h/2;
+        FloorView.Sample s = samples.get();
+        tracked = s!=null && now-s.at() < .28 && s.tracked();
+        if (round == null && tracked && s.anchored()) reset(s);
+        if (round == null) {
+            canPlace = tracked && s.range() > 0;
+            label(c,canPlace ? String.format(Locale.ROOT,"พบพื้น • %.1f ม.",s.range()) :
+                    "ค่อย ๆ ส่องพื้นห่างออกไป 1–4 เมตร",x,35,17,Color.WHITE);
+            ring(c,x,y,22,3,canPlace ? Hud.MINT : Color.WHITE);
+            fill(Color.WHITE);
+            c.drawCircle(x,y,3,paint);
+            return;
+        }
+        if (round.finished()) {
+            label(c,round.score+" คะแนน",x,y-12,24,Hud.MINT);
+            return;
+        }
+        target = -1;
+        if (tracked) {
+            int before = round.hp;
+            round.advance(Math.min(.1,Math.max(0,now-last)),end != null && distance(end,s.eye()) > .35f);
+            if (round.hp < before) {
+                hurt = now;
+                owner.feedback(true,false,false,true);
+            }
+            // Focal length in logical screen units from the vertical projection row.
+            float focal = (float)Math.sqrt(s.matrix()[1]*s.matrix()[1]+s.matrix()[5]*s.matrix()[5]+
+                    s.matrix()[9]*s.matrix()[9])*y;
+            float nearest = Float.POSITIVE_INFINITY;
+            boolean visible = false;
+            for (int i=0;i<3;i++) {
+                if (round.health[i] == 0) continue;
+                position(s,i);
+                Matrix.multiplyMV(projected,0,s.matrix(),0,bots[i],0);
+                float depth = projected[3];
+                if (depth <= .1f) continue;
+                float dx = x*projected[0]/depth, dy = -y*projected[1]/depth;
+                float scale = focal/depth;
+                if (Math.abs(dx) < x && Math.abs(dy) < y) visible = true;
+                if (depth < nearest && depth < s.obstacle()+.12f && Math.hypot(dx,dy) <= .155f*scale) {
+                    target = i;
+                    nearest = depth;
+                }
+                drone(c,x+dx,y+dy,scale*.0047f,i);
+            }
+            if (!visible) label(c,"หันกลับไปทางจุดวางโดรน",x,h-50,16,Color.WHITE);
+            if (round.impact > 0) {
+                if (start == null) {
+                    start = bots[round.attacking].clone();
+                    end = s.eye().clone();
+                }
+                float f = (float)(1-(round.impact-round.elapsed)/TrainingRound.FLIGHT);
+                for (int j=0;j<3;j++) projectile[j] = start[j]+(end[j]-start[j])*f;
+                projectile[3]=1;
+                Matrix.multiplyMV(projected,0,s.matrix(),0,projectile,0);
+                if (projected[3] > .075f) {
+                    float px=x+x*projected[0]/projected[3], py=y-y*projected[1]/projected[3];
+                    float r=Math.min(64,.027f*focal/projected[3]);
+                    fill(0x77ff5800); c.drawCircle(px,py,1.6f*r,paint);
+                    fill(Hud.ORANGE); c.drawCircle(px,py,r,paint);
+                    fill(Color.WHITE); c.drawCircle(px,py,.58f*r,paint);
+                }
+            } else start=end=null;
+        }
+        last = now;
+        blaster.draw(c,x,h,Math.min(h/640f,(w/2-103)/428f),round.ammo,now);
+        if (now-hurt < .28) c.drawColor(0x48ff581a);
+        if (now-flash < .12) {
+            fill(Hud.MINT);
+            paint.setStrokeWidth(3);
+            c.drawLine(x+43,y+38,x,y,paint);
+        }
+        label(c,"♥ "+round.hp+"%     "+(int)Math.ceil(TrainingRound.LENGTH-round.elapsed)+" s     ★ "+round.score,
+                x,35,18,Color.WHITE);
+        if (!tracked) label(c,"หยุดเวลา • ส่องพื้นเดิม",x,h-50,16,Hud.MINT);
+        else if (round.refill > 0) label(c,"กำลังเติม",x,y+66,16,Hud.MINT);
+        label(c,round.ammo+" / 6",60,h-117,17,Color.WHITE);
+        int accent = target >= 0 ? Hud.MINT : Color.WHITE;
+        ring(c,x,y,18,2,accent);
+        fill(accent);
+        paint.setStrokeWidth(2);
+        for (int i=0;i<4;i++) {
+            c.drawLine(x+12,y,x+24,y,paint);
+            c.rotate(90,x,y);
+        }
+        c.drawCircle(x,y,2,paint);
+    }
+}
