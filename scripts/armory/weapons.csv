@@ -11,7 +11,7 @@ id,swift,java,name,group,rounds,damage,reload,ms,report,handling,action,finish,m
 9,snub,SNUB,R38,0,5,46,1.58,310,special,wheel,wheel,carbon,0.363,1.08
 10,eagle,EAGLE,DE-50,0,7,75,1.60,450,eagle,mag,pistol,titanium,0.639,1.68
 11,m9,M9,M9,0,15,29,1.00,205,nine,m9,pistol,carbon,0.472,0.94
-12,mac10,MAC10,MAC-10,1,30,18,1.22,66,mac10,compact,mac,steel,0.915,0.60
+12,mac10,MAC10,MAC-10,1,30,18,1.22,66,mac10,ingram,mac,steel,0.915,0.60
 13,uzi,UZI,Uzi,1,25,23,1.20,98,uzi,mag,uzi,olive,1.001,0.56
 14,thompson,THOMPSON,M1928,1,50,31,2.05,113,thompson,rifle,drum,walnut,1.385,0.73
 15,mp7,MP7,MP7,1,30,17,1.03,69,mp7,compact,mp7,sand,0.934,0.43

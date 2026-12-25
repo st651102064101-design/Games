@@ -19,7 +19,7 @@ R357         magnum    wheel
 R38          special   wheel
 DE-50        eagle     mag
 M9           nine      m9
-MAC-10       mac10     compact
+MAC-10       mac10     ingram
 Uzi          uzi       mag
 M1928        thompson  rifle
 MP7          mp7       compact
@@ -49,22 +49,22 @@ CTS 7290     flash     pin
 Signal       signal    pin
 
 Source notes for the menu names
-P17 / P12 use Glock 17 / 19. R357, R38 and DE-50 use revolver audio.
-M9 uses an edited 9mm recording and Beretta M9 reload. The other
-.45 SMGs use edited Colt 1911 reports. MP5 and MP7 use MP5 blanks.
-AKS-74U / RPD use a short AK. SVD uses another AK range recording.
-FAMAS shares M16, AUG shares M4A1 and SCAR-H shares G3 recordings.
-M870 uses a shotgun recording with Remington 870 handling. AA-12 uses
-SPAS-12. Coach uses range shotgun recordings. M82 mixes .50 MG and
-M2010 recordings with M82 handling. M249 uses a M240 burst excerpt.
-MGL uses Mk 19 and RPG-7 uses M-327 with RPG-7 handling. Throws use
+P17 / P12 use Glock 17 / 19, R357 and R38 use .357 / .38.
+MP5 uses blanks. MP7 was recorded suppressed. M9 uses a 9mm range
+recording with M9 handling. MAC-10 uses its reload with .45 pistol
+reports, shared in other edits by M1928 and Vector. AKS-74U uses
+an AK-74U sample. SVD uses a sniper recording of unspecified model.
+FAMAS shares M16 and AUG shares M4A1 recordings. AA-12 uses SPAS-12.
+Coach uses shotgun range recordings. M82 mixes .50 MG and M2010
+recordings with M82 handling. MGL uses Mk 19. RPG-7 uses generic
+RPG launcher reports with RPG-7 handling. The throwables use
 edited impacts and explosion or flash effects with real metal foley.
 
 For details on the public-domain footage excerpts by qubodup see
 Senior Airman Tristan Viglianco, https://www.dvidshub.net/video/799421/
 Spc. Stephen Wright, National Guard Marksmanship Training Center (2019),
 https://www.dvidshub.net/video/669100/
-Sgt. Max Elliott, U.S. Army V Corps (2026), https://www.dvidshub.net/video/1005552/
+Sniper Fire was excerpted by qubodup from video s0PcYW96kTw.
 
 glock17_02.wav  /  gezortenplotz
 https://freesound.org/people/gezortenplotz/sounds/34982/
@@ -76,11 +76,6 @@ https://freesound.org/people/kante/sounds/35800/
 https://creativecommons.org/licenses/by/3.0/
 g190, g191
 
-hv_uzi.wav  /  wildweasel
-https://freesound.org/people/wildweasel/sounds/39040/
-https://creativecommons.org/licenses/by/4.0/
-uzi0, uzi1
-
 308_rifle_02.wav  /  gezortenplotz
 https://freesound.org/people/gezortenplotz/sounds/43756/
 https://creativecommons.org/licenses/by/3.0/
@@ -89,7 +84,7 @@ r7000, r7001
 357Mag.wav  /  Jon285
 https://freesound.org/people/Jon285/sounds/49512/
 https://creativecommons.org/publicdomain/zero/1.0/
-eagle0, eagle1, magnum0, magnum1
+magnum0, magnum1
 
 glock.wav  /  hiramjustus
 https://freesound.org/people/hiramjustus/sounds/55340/
@@ -109,7 +104,17 @@ load_m9
 Rifle Gun Shot AK47. close recording in a shooting range.  /  felix.blume
 https://freesound.org/people/felix.blume/sounds/136399/
 https://creativecommons.org/publicdomain/zero/1.0/
-ak0, ak1, svd0, svd1
+ak0, ak1
+
+RPD gun shots.mp3  /  MultiMax2121
+https://freesound.org/people/MultiMax2121/sounds/156897/
+https://creativecommons.org/publicdomain/zero/1.0/
+rpd0, rpd1
+
+AK-74U  /  duesto
+https://freesound.org/people/duesto/sounds/157900/
+https://creativecommons.org/licenses/by/3.0/
+aks0, aks1
 
 M203 Grenade Launcher 1  /  qubodup
 https://freesound.org/people/qubodup/sounds/162402/
@@ -121,10 +126,20 @@ https://freesound.org/people/ermfilm/sounds/162432/
 https://creativecommons.org/licenses/by/4.0/
 load_wheel
 
+Uzi-serial-fire_96kHz-24bit.wav  /  ermfilm
+https://freesound.org/people/ermfilm/sounds/162436/
+https://creativecommons.org/licenses/by/4.0/
+uzi0, uzi1
+
 Berretta 9mm Quick Reload & Single Cock.wav  /  Paul368
 https://freesound.org/people/Paul368/sounds/169194/
 https://creativecommons.org/licenses/by/4.0/
 load_compact
+
+Sniper Fire  /  qubodup
+https://freesound.org/people/qubodup/sounds/182790/
+https://creativecommons.org/publicdomain/zero/1.0/
+svd0, svd1
 
 Mk 19 Auto Grenade Launcher.flac  /  qubodup
 https://freesound.org/people/qubodup/sounds/182792/
@@ -144,17 +159,27 @@ twin0, twin1
 M-327 Mortar Shots.flac  /  qubodup
 https://freesound.org/people/qubodup/sounds/187542/
 https://creativecommons.org/publicdomain/zero/1.0/
-mk20, mk21, rocket0, rocket1
-
-9mm Shot in the Forest-Augmented Attack  /  hendmik
-https://freesound.org/people/hendmik/sounds/197320/
-https://creativecommons.org/licenses/by/4.0/
-nine0, nine1
+mk20, mk21
 
 MP5 Submachine gun in doorway.aif  /  Franki-01234
 https://freesound.org/people/Franki-01234/sounds/201667/
 https://creativecommons.org/publicdomain/zero/1.0/
-mp50, mp51, mp70, mp71
+mp50, mp51
+
+Desert Eagle .50  /  AugustSandberg
+https://freesound.org/people/AugustSandberg/sounds/231243/
+https://creativecommons.org/publicdomain/zero/1.0/
+eagle0, eagle1
+
+FN SCAR-H 7.62x51mm NATO Rifle  /  AugustSandberg
+https://freesound.org/people/AugustSandberg/sounds/231245/
+https://creativecommons.org/publicdomain/zero/1.0/
+scar1
+
+rpg launcher  three shots.wav  /  klangfabrik
+https://freesound.org/people/klangfabrik/sounds/249298/
+https://creativecommons.org/publicdomain/zero/1.0/
+rocket0, rocket1
 
 M1911_Outdoor_Echo.mp3  /  MaxWiley
 https://freesound.org/people/MaxWiley/sounds/249883/
@@ -164,7 +189,7 @@ colt0, mac100, mac101, thompson0, thompson1, vector1
 Real shotgun (shot & reload)  /  Carmelomike
 https://freesound.org/people/Carmelomike/sounds/255215/
 https://creativecommons.org/licenses/by/4.0/
-load_pump, load_shotgun, pump0, pump1
+load_pump, load_shotgun
 
 Real M16 (shot)  /  Carmelomike
 https://freesound.org/people/Carmelomike/sounds/255217/
@@ -186,6 +211,11 @@ https://freesound.org/people/Zott820/sounds/370345/
 https://creativecommons.org/publicdomain/zero/1.0/
 load_box
 
+gun_9mm_15m_in_front_m10.wav  /  johanwestling
+https://freesound.org/people/johanwestling/sounds/377789/
+https://creativecommons.org/publicdomain/zero/1.0/
+nine0, nine1
+
 Shotgun rack and shell drop  /  rammbostein
 https://freesound.org/people/rammbostein/sounds/436074/
 https://creativecommons.org/publicdomain/zero/1.0/
@@ -196,10 +226,15 @@ https://freesound.org/people/AugustSandberg/sounds/508747/
 https://creativecommons.org/publicdomain/zero/1.0/
 load_bolt, load_break, load_m82
 
-Short Barrel AK 47 Firing  /  dwightsabeast
-https://freesound.org/people/dwightsabeast/sounds/553848/
-https://creativecommons.org/licenses/by/3.0/
-aks0, aks1, rpd0, rpd1
+Authentic M60 Firing.mp3  /  FranklinRook1984
+https://freesound.org/people/FranklinRook1984/sounds/538302/
+https://creativecommons.org/publicdomain/zero/1.0/
+belt0, belt1
+
+249 bursts.wav  /  Baelphazoar
+https://freesound.org/people/Baelphazoar/sounds/568010/
+https://creativecommons.org/licenses/by/4.0/
+saw0, saw1
 
 Taurus G2c Misc. Foley  /  NoonerBear
 https://freesound.org/people/NoonerBear/sounds/589844/
@@ -211,6 +246,16 @@ https://freesound.org/people/areniporgen/sounds/693421/
 https://creativecommons.org/publicdomain/zero/1.0/
 flash0, flash1, signal0, signal1
 
+FN SCAR-H  /  areniporgen
+https://freesound.org/people/areniporgen/sounds/702225/
+https://creativecommons.org/publicdomain/zero/1.0/
+scar0
+
+Remington 870  /  areniporgen
+https://freesound.org/people/areniporgen/sounds/702672/
+https://creativecommons.org/publicdomain/zero/1.0/
+pump0, pump1
+
 Shotgun_shots_at_different_cartridge_loads_1  /  TheGreenEyedGhost
 https://freesound.org/people/TheGreenEyedGhost/sounds/707794/
 https://creativecommons.org/publicdomain/zero/1.0/
@@ -219,17 +264,32 @@ auto120, auto121, spas0, spas1
 Heckler & Koch G3  /  areniporgen
 https://freesound.org/people/areniporgen/sounds/712577/
 https://creativecommons.org/publicdomain/zero/1.0/
-g30, g31, scar0, scar1
+g30, g31
 
 Inserting a rocket into an RPG-7 rocket launcher; full sequence  /  serøutōnin//deprivəd
 https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/725401/
 https://creativecommons.org/publicdomain/zero/1.0/
 load_tube
 
+Heckler & Koch MP7 Suppressed (Semi & Full Auto)  /  areniporgen
+https://freesound.org/people/areniporgen/sounds/732250/
+https://creativecommons.org/publicdomain/zero/1.0/
+mp70, mp71
+
 Colt 1911  /  areniporgen
 https://freesound.org/people/areniporgen/sounds/740897/
 https://creativecommons.org/publicdomain/zero/1.0/
 colt1, vector0
+
+Remington 870 12 gauge shotgun pump racking cha chock  /  TotallyPhilip
+https://freesound.org/people/TotallyPhilip/sounds/755495/
+https://creativecommons.org/publicdomain/zero/1.0/
+load_shotgun
+
+Ingram MAC-10 Reload  /  KeshaFilm
+https://freesound.org/people/KeshaFilm/sounds/768822/
+https://creativecommons.org/publicdomain/zero/1.0/
+load_ingram
 
 Real explosion recording (new year's eve, no effects)  /  modusmogulus
 https://freesound.org/people/modusmogulus/sounds/784163/
@@ -261,11 +321,6 @@ https://freesound.org/people/qubodup/sounds/854179/
 https://creativecommons.org/publicdomain/zero/1.0/
 aug1
 
-Machine Gun Burst Loop Middle (10 Shots)  /  qubodup
-https://freesound.org/people/qubodup/sounds/854643/
-https://creativecommons.org/publicdomain/zero/1.0/
-saw0, saw1
-
 Pushing 50 Cal BMG Round into Magazine  /  qubodup
 https://freesound.org/people/qubodup/sounds/855580/
 https://creativecommons.org/publicdomain/zero/1.0/
@@ -290,8 +345,3 @@ An M60 machine gun being fully reloaded with the chain being replaced and top cl
 https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/881369/
 https://creativecommons.org/publicdomain/zero/1.0/
 load_box
-
-An M60 machine gun being shot once with clangy bolt and bullet chain sounds  /  serøutōnin//deprivəd
-https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/882745/
-https://creativecommons.org/publicdomain/zero/1.0/
-belt0, belt1
