@@ -73,6 +73,35 @@ class Arms(Model):
                 self.box('void',(side*r*.909,axis,tip+length*(.235+i*.478/max(1,ports-1))),
                          (r*.052,r*.58,.016),.002,j,rx=-.15)
 
+    def sporter(self,mat,rear):
+        # Traditional curved wrist. The trigger, support hand and sightline
+        # stay at the same anchors as the synthetic competition stocks.
+        wood=mat in WOOD
+        outline=[(.062,-.124,.058,.024),(.091,-.126,.075,.046),
+            (.16,-.111,.082,.095),(.228,-.118,.087,.122),
+            (.295,-.132,.089,.157),(.352,-.123,.088,.178),
+            (.395,-.139,.079,.175),(.43,-.142,.074,.153),
+            (.466,-.117,.069,.101),(.493,-.101,.067,.077),
+            (.529,-.093,.069,.068),(.562,-.087,.071,.071),
+            (.605,-.074,.075,.088),(.66,-.062,.079,.117),
+            (.702,-.054,.082,.136),(rear-.199,-.091,.088,.157),
+            (rear-.038,-.109,.085,.183),(rear-.005,-.11,.081,.181)]
+        self.loft(mat,outline[:8] if self.mobile else outline,.76)
+        if self.mobile:return
+        # Curved butt pad, line spacer, inset checkering and sling eye.
+        self.loft('steel',[(rear-.008,-.11,.083,.182),(rear+.002,-.11,.083,.182)])
+        self.loft('rubber',[(rear,-.11,.084,.183),(rear+.018,-.11,.086,.186),
+            (rear+.045,-.11,.084,.185),(rear+.057,-.11,.077,.175)])
+        for s in [-1,1]:
+            self.profile('darkwood' if wood else 'army',
+                [(.249,-.109),(.361,-.045),(.441,-.104),(.376,-.209),(.312,-.193)],
+                .007,x=s*.081,b=.002)
+            self.knob('black',(s*.085,-.121,.333),.014,(s,0,0))
+            if wood:
+                for i in range(9):
+                    self.box('walnut',(s*.086,-.139,.307+i*.009),(.002,.061,.003),.0004,rx=.55)
+        self.ring('steel',(0,-.261,rear-.138),.024,.004,X)
+
     def stock(self,style='full',mat='carbon',rear=1.15,base=.303):
         if self.mobile:return
         if style=='wire':
@@ -260,7 +289,19 @@ class Arms(Model):
         self.grip(mat if act in ('scar','ak') else 'carbon')
         self.long_body(body)
         if act=='ak':
-            self.stock('full' if key=='rifle' else 'skeleton',mat if key=='rifle' else 'steel')
+            if key!='rifle': self.stock('skeleton','steel')
+            elif not self.mobile:
+                self.loft(mat,[(.319,-.011,.079,.092),(.395,-.013,.082,.099),
+                    (.519,-.024,.073,.082),(.56,-.031,.072,.076),
+                    (.615,-.034,.071,.086),(.692,-.032,.078,.112),
+                    (.79,-.043,.084,.141),(1.115,-.091,.089,.171),
+                    (1.157,-.093,.084,.171)],.65)
+                self.loft('black',[(1.152,-.093,.085,.172),(1.173,-.093,.085,.17),
+                   (1.181,-.093,.08,.16)],.65)
+                for s in (-1,1):
+                    self.knob('black',(s*.08,-.026,.403),.013,(s,0,0))
+                    self.ring('steel',(s*.086,-.047,1.042),.028,.004,X)
+                    self.knob('blue',(s*.085,-.05,1.05),.021,(s,0,0))
             self.magazine(z=-.219,depth=.18,length=.438,bend=.145,mat='blue',ribs=4)
             self.cylinder('black',(0,.046,.003),.072,.73,n=32)
             for side in (-1,1):
@@ -271,15 +312,22 @@ class Arms(Model):
             z=-.956 if key=='rifle' else -.791
             self.barrel(z+.079,radius=.031,brake=.14)
             self.box('black',(0,-.016,-.341),(.192,.188,.084),.009)
-            self.profile(mat,[(z,-.109),(z+.041,-.125),(-.409,-.122),(-.356,-.096),(-.356,-.008),
-                 (-.403,.013),(z+.028,.008),(z,-.012)],.185,b=.011)
-            self.cylinder(mat,(0,.055,(z-.373)/2),.069,-.373-z,n=24)
+            self.loft(mat,[(z,-.048,.078,.054),(z+.057,-.055,.094,.068),
+                (z+.127,-.062,.103,.069),(-.55,-.059,.098,.063),
+                (-.436,-.057,.094,.061),(-.367,-.044,.079,.049)],.55)
+            self.loft(mat,[(z,.067,.045,.038),(z+.075,.068,.066,.054),
+                (-.46,.067,.067,.056),(-.391,.061,.059,.049)],.7)
+            self.cylinder('blue',(0,.008,(z-.373)/2),.032,-.373-z,n=24)
             for t in [z+.023,-.406]:
-                self.box('black',(0,-.001,t),(.194,.208,.034),.009)
+                self.loft('black',[(t-.017,.002,.091,.106),(t-.012,.002,.096,.112),
+                    (t+.01,.002,.096,.112),(t+.018,.002,.092,.106)],.61)
             for s in (-1,1):
+                self.knob('steel',(s*.096,.005,-.401),.012,(s,0,0))
                 for i in range(3):
-                    self.box('void',(s*.093,-.023,z+.082+i*.091),(.004,.023,.061),.005)
-                self.box('darkwood',(s*.093,-.079,(z-.377)/2),(.002,.008,-z-.49),.002)
+                    self.box('void',(s*.079,.005,z+.109+i*.09),(.024,.022,.056),.005)
+                self.box('darkwood',(s*.097,-.071,(z-.377)/2),(.002,.013,-z-.548),.005)
+            # An angled shroud joining the top rib to the muzzle band.
+            self.cylinder('black',(0,.08,z-.087),.029,.144)
             self.cylinder('blue',(0,.086,z-.067),.033,.153)
             self.beam('blue',(0,.092,z-.137),(0,.023,z-.183),.054,.062)
             self.front_sight(tube+.201,.14)
@@ -288,7 +336,27 @@ class Arms(Model):
             self.stock('full' if key=='m16' else 'buffer','carbon',1.225 if key=='m16' else 1.059)
             self.rail(-.353,.338,.113)
             z=-1.155 if key=='m16' else -.926
-            self.handguard(z,-.317,'carbon' if key=='m16' else 'blue',.215,'flute' if key=='m16' else 'rail')
+            if key=='m16':
+                # Circular cap, tapered guard with raised ribs and twin vents.
+                self.turn('carbon',(0,.013,0),[(z,.073),(z+.034,.079),
+                    (-.391,.104),(-.346,.107),(-.318,.097)],n=38,smooth=True)
+                for t in np.linspace(z+.056,-.39,16):
+                    r=.081+.026*(t-z)/.797
+                    self.cylinder('polymer',(0,.013,t),r+.004,.022,n=32,b=.004)
+                    self.box('void',(0,.013+r+.003,t),(.036,.006,.016),.002)
+                self.cylinder('black',(0,.013,z+.009),.083,.03,n=36)
+                self.turn('black',(0,.013,0),[(-.372,.113),(-.35,.113),(-.311,.105),
+                        (-.299,.098)],n=36)
+                for s in [-1,1]:
+                    self.box('black',(s*.085,.016,-.727),(.009,.012,.756),.003,ry=s*.033)
+                # Bridge is split around the glass so ADS stays unobstructed.
+                self.beam('blue',(0,.091,-.29),(0,.157,-.195),.072,.038)
+                self.beam('blue',(0,.101,.288),(0,.155,.246),.091,.042)
+                self.box('blue',(0,.151,.024),(.075,.023,.458),.005)
+                for t in [-.234,.202]:
+                    self.knob('black',(-.084,.075,t),.023,(-1,0,0))
+            else:
+                self.handguard(z,-.317,'blue',.215,'rail')
             self.barrel(z+.05,.028)
             self.front_sight(z-.039,.143)
             self.cylinder('black',(0,.03,tube+.223),.038,.048)
@@ -406,7 +474,31 @@ class Arms(Model):
         self.trigger()
         self.profile('blue' if mat in WOOD else 'black',[(z+.141,-.041),(z+.163,-.107),(-.089,-.128),
             (.041,-.097),(.191,-.181),(.311,-.166),(.348,-.08),(.317,-.009)],.157,b=.01)
-        self.box(slide,(0,.021,(z+.341)/2),(.17,.156,.341-z-.025),.021,SLIDE)
+        if self.key=='m9':
+            # Recessed centre, exposed barrel, separate cheeks on each side.
+            self.cylinder('blue',(0,.042,(z+.099)/2),.056,.099-z,n=32,hole=.03)
+            for s in [-1,1]:
+                self.profile('blue',[(z+.017,-.052),(z+.017,.049),(z+.05,.066),
+                    (.041,.066),(.095,.094),(.296,.094),(.333,.062),(.332,-.046)],
+                    .047,x=s*.063,b=.007,j=SLIDE)
+                self.knob('steel',(s*.087,-.058,-.034),.023,(s,0,0))
+            self.loft('blue',[(.053,.024,.062,.044),(.112,.026,.079,.077),
+                       (.288,.026,.079,.077),(.316,.023,.068,.069)],.61,j=SLIDE)
+            self.box('blue',(0,.044,z+.042),(.159,.08,.062),.01,SLIDE)
+        elif self.key=='eagle':
+            self.loft('titanium',[(z+.01,.019,.081,.069),(z+.058,.02,.094,.086),
+                      (-.127,.018,.095,.089),(-.09,.019,.089,.085)],.39)
+            self.profile('steel',[(-.113,-.054),(-.123,.029),(-.037,.101),
+                (.187,.101),(.241,.088),(.32,.082),(.348,.012),(.32,-.053)],.182,b=.012,j=SLIDE)
+            self.box('blue',(0,-.062,-.324),(.146,.077,.506),.008)
+            self.rail(z+.052,-.112,.118,.078,step=.049)
+        else:
+            self.loft(slide,[(z+.014,.019,.079,.068),(z+.042,.021,.086,.078),
+                (.296,.021,.086,.078),(.326,.014,.079,.07)],.46,j=SLIDE)
+            self.cylinder('rim',(0,.043,z+.013),.055,.019,n=32,hole=.031)
+            self.box('blue',(0,-.037,z+.049),(.124,.049,.063),.009,SLIDE)
+        self.profile('blue',[(.25,.028),(.299,.103),(.368,.139),
+            (.387,.119),(.343,.046),(.33,-.034)],.043,b=.005,j=SLIDE)
         self.cylinder('steel',(0,.042,z+.096),.046,.192,n=36,hole=.028)
         self.cylinder('void',(0,.042,z+.037),.028,.006,n=32)
         self.cylinder('black',(0,-.018,z+.066),.028,.107,n=24,j=SLIDE)
@@ -422,20 +514,41 @@ class Arms(Model):
             self.box('steel',(s*.088,-.074,.04),(.027,.023,.163),.005)
             self.box('black',(s*.101,-.077,.096),(.013,.032,.067),.006)
             if self.key=='eagle':
-                self.profile('titanium',[(z+.011,.09),(z+.067,.115),(-.152,.115),(-.074,.086)],
-                    .156,b=.006,j=SLIDE)
-                for j in range(4): self.box('void',(s*.085,.035,z+.083+j*.059),(.005,.068,.03),.003,SLIDE,rx=-.29)
+                for j in range(4):
+                    self.box('void',(s*.094,.035,z+.083+j*.059),(.005,.068,.03),.003,rx=-.29)
             elif self.key=='m9':
                 self.box('blue',(s*.082,.016,-.117),(.011,.029,.541),.004,SLIDE)
-        self.box('black',(0,.092,-.127),(.121,.019,.228),.006,SLIDE)
-        self.box('rim',(0,.097,-.132),(.111,.019,.192),.006)
+        if self.key=='colt':
+            self.box('black',(0,.092,-.127),(.121,.019,.228),.006,SLIDE)
+            self.box('rim',(0,.097,-.132),(.111,.019,.192),.006)
+        elif self.key=='eagle':
+            self.box('rim',(0,.094,.063),(.092,.018,.176),.006)
         self.optic(pistol=True)
 
     def revolver(self):
         mat=self.finish
         main='steel' if mat in WOOD else 'blue'
         z=self.end
-        self.grip(mat,slant=.126,short=self.key=='snub')
+        short=self.key=='snub'
+        heel=-.459 if short else -.559
+        outline=[(.075,-.119),(.103,-.175),(.113,-.225),(.138,-.29),
+            (.188,heel+.094),(.201,heel+.044),(.222,heel+.015),
+            (.267,heel),(.401,heel+.014),(.435,heel+.034),(.442,heel+.07),
+            (.43,heel+.124),(.374,-.328),(.318,-.259),(.3,-.207),(.314,-.156),
+            (.332,-.112),(.315,-.076),(.147,-.07)]
+        self.profile('blue',outline,.132,b=.023)
+        sides=[(.112,-.158),(.137,-.228),(.215,heel+.095),(.222,heel+.054),
+               (.247,heel+.03),(.314,heel+.024),(.398,heel+.036),(.422,heel+.057),
+               (.418,heel+.098),(.349,-.323),(.298,-.252),(.282,-.193),
+               (.284,-.164),(.246,-.131),(.165,-.129)]
+        for s in (-1,1):
+            self.profile(mat,sides,.047,x=s*.077,b=.015)
+            self.knob('brass' if not short else 'black',(s*.101,-.24,.224),.02,(s,0,0))
+            for i in range(9):
+                self.box('rubber' if short else 'darkwood',
+                    (s*.101,heel+.079+i*.012,.313-i*.0065),(.003,.006,.126-i*.002),.001,rx=-.13)
+        self.cylinder('black',(0,.022,z+.022),.067,.042,n=36,hole=.033)
+        self.cylinder('rim',(0,.022,z+.003),.06,.006,n=36,hole=.034)
         self.trigger()
         self.profile(main,[(-.245,-.076),(-.201,-.123),(.116,-.121),(.16,-.189),(.315,-.154),
                            (.327,.019),(.258,.089),(-.248,.089)],.146,b=.014)
@@ -448,13 +561,20 @@ class Arms(Model):
                 self.box('black',(s*.043,.081,z+.065+.084*i),(.006,.017,.055),.002)
         self.box('black',(0,.113,z+.06),(.023,.034,.063),.002)
         self.box('orange',(0,.131,z+.073),(.011,.004,.027),.001)
-        self.cylinder('black',(0,-.002,-.075),.129,.281,n=48,j=WHEEL,b=.007)
+        self.cylinder('blue',(0,-.002,-.075),.128,.274,n=48,j=WHEEL,b=.009)
+        for t in (-.161,-.014,.018):
+            self.cylinder('black',(0,-.002,t),.129,.005,n=48,j=WHEEL)
+        self.beam('steel',(0,.117,-.246),(0,.122,.191),.08,.022)
+        self.cylinder('steel',(0,-.058,(z-.233)/2),.019,-z-.243,n=24)
+        self.cylinder('steel',(0,-.044,-.245),.037,.014,n=24)
         self.cylinder('steel',(0,-.002,-.207),.129,.021,n=44,j=WHEEL)
         self.cylinder('blue',(0,-.002,.058),.132,.022,n=44,j=WHEEL)
         for i in range(int(self.item['rounds'])):
             a=2*pi*i/int(self.item['rounds'])
             x,y=sin(a),cos(a)
-            self.box('blue',(x*.124,y*.124-.002,-.101),(.059,.014,.164),.006,WHEEL,rz=-a)
+            self.box('black',(x*.127,y*.127-.002,-.104),(.051,.008,.137),.006,WHEEL,rz=-a)
+            self.box('steel',(x*.129,y*.129-.002,-.139),(.046,.006,.059),.004,WHEEL,rz=-a)
+            self.box('black',(x*.128,y*.128-.002,.023),(.02,.007,.023),.002,WHEEL,rz=-a)
             self.cylinder('brass',(x*.078,y*.078-.002,.075),.026,.028,n=20,j=WHEEL)
             self.cylinder('copper',(x*.078,y*.078-.002,.091),.011,.004,n=14,j=WHEEL)
         self.profile('black',[(.213,.041),(.285,.11),(.369,.136),(.38,.115),(.332,.08),(.324,-.031)],
@@ -503,9 +623,26 @@ class Arms(Model):
     def shotgun(self):
         key,mat,z=self.key,self.finish,self.end
         body='steel' if key=='coach' else 'blue'
-        self.long_body(body,-.417,.091)
-        self.grip(mat if mat in WOOD else 'black',slant=.173 if mat in WOOD else .081,short=key!='auto12')
-        self.stock('wire' if key=='spas' else 'full',mat if key!='auto12' else 'carbon',1.13)
+        if key in ('shotgun','coach'):
+            self.sporter(mat,1.276 if key=='shotgun' else 1.21)
+            self.loft(body,[(-.407,-.011,.084,.101),(-.391,-.012,.093,.112),
+                (.206,-.011,.093,.111),(.288,-.022,.089,.094),
+                (.319,-.027,.078,.078)],.38)
+            self.trigger('blue')
+            for s in (-1,1):
+                for t in [.038,.173]:
+                    self.knob('black',(s*.093,-.065,t),.012,(s,0,0))
+                self.box('black',(s*.093,.026,-.194),(.007,.078,.341),.015)
+                self.box('steel' if key=='shotgun' else 'rim',
+                    (s*.097,.026,-.164),(.006,.062,.262),.013,SLIDE)
+                self.box('blue',(s*.097,.06,-.182),(.008,.008,.285),.002)
+                if key=='shotgun':
+                    self.box('steel',(s*.069,-.079,-.44),(.014,.038,.571),.004,PUMP)
+            self.box('black',(0,-.129,-.028),(.12,.023,.224),.007)
+        else:
+            self.long_body(body,-.417,.091)
+            self.grip('black',slant=.081,short=key!='auto12')
+            self.stock('wire' if key=='spas' else 'full','carbon',1.13)
         self.rail(-.267,.188)
         self.optic()
         if key=='coach':
@@ -541,11 +678,14 @@ class Arms(Model):
                 self.box('rubber',(0,-.122,-.56-i*.045),(.201,.105,.024),.006,PUMP)
             self.front_sight(-1.244)
         else:
-            self.box(mat,(0,-.087,-.751),(.171,.148,.576),.028,PUMP)
-            for s in [-1,1]:
-                self.box('darkwood',(s*.084,-.067,-.749),(.008,.038,.443),.008,PUMP)
-            for i in range(12):
-                self.box(mat,(0,-.108,-.576-i*.031),(.175,.102,.02),.005,PUMP)
+            self.loft(mat,[(-1.084,-.073,.051,.047),(-1.058,-.076,.076,.069),
+                (-1.011,-.077,.085,.075),(-.947,-.077,.091,.079),
+                (-.54,-.078,.091,.08),(-.486,-.076,.087,.076),
+                (-.461,-.074,.061,.062)],.73,j=PUMP)
+            for t in np.linspace(-.977,-.536,17):
+                self.loft('darkwood',[(t-.004,-.077,.092,.081),
+                    (t+.004,-.077,.092,.081)],.73,n=24,j=PUMP)
+            self.beam('steel',(0,.073,z+.049),(0,.073,-.397),.014,.007)
             self.box('brass',(0,.082,z+.075),(.015,.024,.036),.003)
         # A separate shell, visible on the support hand while loading.
         self.cylinder('red',(0,-.114,-.234),.033,.178,j=MAG)
@@ -553,9 +693,22 @@ class Arms(Model):
 
     def precision(self):
         key,mat,z=self.key,self.finish,self.end
-        self.long_body('black' if key!='m82' else 'blue')
-        self.grip('carbon' if key!='svd' else 'walnut',slant=.118)
-        self.stock('skeleton' if key in ('svd','m2010') else 'full',mat,1.29)
+        if key=='r700':
+            self.sporter(mat,1.27)
+            self.loft(mat,[(-.361,-.068,.084,.056),(-.277,-.063,.094,.067),
+                (.11,-.066,.096,.07),(.235,-.061,.089,.062)],.66)
+            self.cylinder('blue',(0,.031,-.025),.072,.705,n=36)
+            self.cylinder('black',(0,.031,.237),.077,.082,n=32)
+            self.cylinder('steel',(0,.031,.308),.064,.109,n=32,j=SLIDE)
+            self.trigger('black')
+            for s in (-1,1):
+                self.box('black',(s*.071,.037,-.101),(.009,.057,.351),.007)
+                self.box('steel',(s*.075,.037,-.069),(.006,.05,.24),.005,SLIDE)
+                self.knob('steel',(s*.095,-.063,.046),.012,(s,0,0))
+        else:
+            self.long_body('black' if key!='m82' else 'blue')
+            self.grip('carbon' if key!='svd' else 'walnut',slant=.118)
+            self.stock('skeleton' if key in ('svd','m2010') else 'full',mat,1.29)
         self.magazine(depth=.231,bend=.051 if key=='svd' else .005,length=.307 if key in ('svd','m82') else .216,
                       mat='black',ribs=3 if key=='m82' else 2)
         self.rail(-.382,.234)

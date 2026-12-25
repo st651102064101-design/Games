@@ -199,6 +199,35 @@ class Model:
                     faces.append(f if s==1 else f[::-1])
         self.add(mat,verts,normals,faces,j)
 
+    def loft(self,mat,stations,squareness=.68,n=32,j=0):
+        """Rounded cross sections (Z, centre Y, half width, half height).
+        Shape and normals vary along the length, including the palm and comb.
+        """
+        if self.mobile:n=max(12,n//2)
+        a=np.arange(n)*2*pi/n
+        def bend(t):
+            return np.sign(t)*abs(t)**squareness
+        x,y=bend(np.cos(a)),bend(np.sin(a))
+        assert all(i[0]<k[0] for i,k in zip(stations,stations[1:]))
+        pos=np.stack([np.column_stack((x*w,h+y*r,np.full(n,z))) for z,h,w,r in stations])
+        tangent=np.roll(pos,-1,axis=1)-np.roll(pos,1,axis=1)
+        axial=np.diff(pos,axis=0)
+        axial/=np.linalg.norm(axial,axis=2,keepdims=True)
+        direction=np.concatenate([axial[:1],axial[:-1]+axial[1:],axial[-1:]])
+        normals=np.cross(tangent,direction)
+        normals/=np.linalg.norm(normals,axis=2,keepdims=True)
+        tri=[]
+        for k in range(len(stations)-1):
+            for i in range(n):
+                p=k*n+i
+                q=k*n+(i+1)%n
+                tri.extend([(p,q,q+n),(p,q+n,p+n)])
+        self.add(mat,pos.reshape(-1,3),normals.reshape(-1,3),tri,j)
+        for s in (-1,1):
+            cap=pos[0 if s<0 else -1]
+            self.add(mat,cap,[(0,0,s)]*n,[(0,i,i+1) if s>0 else (0,i+1,i)
+                     for i in range(1,n-1)],j)
+
     def cylinder(self,mat,p,r,h,axis=Z,n=24,j=0,b=.0017,hole=0):
         z=h/2;b=min(b,z*.45,(r-hole)*.6)
         assert z>0 and r>hole>=0,(r,h,hole)
