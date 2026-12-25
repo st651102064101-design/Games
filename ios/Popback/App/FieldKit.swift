@@ -444,7 +444,7 @@ enum FieldKit {
         ],SIMD4(896,487,52,15),material:finish(true),closed:true)
     }
 
-    static func receiver(_ parent:SCNNode, long:Bool) -> [SCNNode] {
+    static func receiver(_ parent:SCNNode, long:Bool, scoped:Bool = false) -> [SCNNode] {
         let metal=finish(true)
         let dark=SCNMaterial()
         dark.diffuse.contents=UIColor(white:0.055,alpha:1)
@@ -454,21 +454,23 @@ enum FieldKit {
         socket.simdPosition=long ? V(0,0.222,0.033):V(0,0.17,0.294)
         if long { socket.simdScale=V(repeating:1.28) }
         parent.addChildNode(socket)
-        bezel(socket,.zero,[
-            Rim(0.080,0.055,0.017,-0.046), Rim(0.080,0.055,0.017,0.022),
-            Rim(0.078,0.053,0.016,0.025), Rim(0.063,0.045,0.012,0.025),
-            Rim(0.060,0.042,0.011,0.022), Rim(0.060,0.042,0.011,-0.046),
-            Rim(0.080,0.055,0.017,-0.046)
-        ],SIMD4(895,391,60,40),material:metal)
-        bezel(socket,V(0,-0.067,0),[
-            Rim(0.073,0.024,0.005,-0.063),Rim(0.073,0.024,0.005,0.025),
-            Rim(0.071,0.022,0.004,0.028)
-        ],SIMD4(895,441,55,17),material:metal,closed:true)
-        for sign:Float in [-1,1] {
-            bezel(socket,V(sign*0.055,-0.067,0.029),[
-                Rim(0.009,0.009,0.009,0),Rim(0.009,0.009,0.009,0.003),
-                Rim(0.006,0.006,0.006,0.005)
-            ],SIMD4(895+sign*42,441,7,7),material:metal,closed:true)
+        if !scoped {
+            bezel(socket,.zero,[
+                Rim(0.080,0.055,0.017,-0.046), Rim(0.080,0.055,0.017,0.022),
+                Rim(0.078,0.053,0.016,0.025), Rim(0.063,0.045,0.012,0.025),
+                Rim(0.060,0.042,0.011,0.022), Rim(0.060,0.042,0.011,-0.046),
+                Rim(0.080,0.055,0.017,-0.046)
+            ],SIMD4(895,391,60,40),material:metal)
+            bezel(socket,V(0,-0.067,0),[
+                Rim(0.073,0.024,0.005,-0.063),Rim(0.073,0.024,0.005,0.025),
+                Rim(0.071,0.022,0.004,0.028)
+            ],SIMD4(895,441,55,17),material:metal,closed:true)
+            for sign:Float in [-1,1] {
+                bezel(socket,V(sign*0.055,-0.067,0.029),[
+                    Rim(0.009,0.009,0.009,0),Rim(0.009,0.009,0.009,0.003),
+                    Rim(0.006,0.006,0.006,0.005)
+                ],SIMD4(895+sign*42,441,7,7),material:metal,closed:true)
+            }
         }
         let point=SCNSphere(radius:0.0027)
         point.segmentCount=12

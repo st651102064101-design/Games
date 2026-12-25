@@ -19,7 +19,8 @@ final class ModelRenderer {
         attribute float part, finish;
         attribute vec2 uv;
         uniform mat4 projection, model, joint;
-        uniform vec4 pose;
+        uniform vec4 pose, action;
+        uniform vec3 moving;
         uniform float segments[14];
         uniform float aimed;
         uniform vec3 led;
@@ -39,7 +40,21 @@ final class ModelRenderer {
                     p=(joint*vec4(p,1.0)).xyz;
                     n=mat3(joint)*n;
                 }
-                if (part==3.0) p+=vec3(0.0,-0.385,0.114)*pose.y;
+                if (part==3.0) p+=moving*pose.y;
+                if (part==36.0 || part==39.0) {
+                    float a=part==36.0 ? pose.w : action.x;
+                    vec2 c=part==36.0 ? vec2(0.) : vec2(0.,action.y);
+                    mat2 rot=mat2(cos(a),sin(a),-sin(a),cos(a));
+                    p.xy=rot*(p.xy-c)+c;
+                    n.xy=rot*n.xy;
+                    if(part==39.0) p.x-=.144*pose.y;
+                }
+                if (part==37.0) p.z+=action.z;
+                if (part==38.0) {
+                    mat2 rot=mat2(cos(action.w),sin(action.w),-sin(action.w),cos(action.w));
+                    p.yz=rot*(p.yz-vec2(-.06,-.26))+vec2(-.06,-.26);
+                    n.yz=rot*n.yz;
+                }
                 if (part==4.0) p+=vec3(-0.005,-0.006,0.054)*pose.x;
             } else if (kind==1) {
                 if (part==1.0) {
@@ -60,7 +75,7 @@ final class ModelRenderer {
             N=normalize(mat3(model)*n);
             V=-eye.xyz;
             C=color;
-            if (kind==0 && part>=34.0 && aimed<0.94) gl_Position=vec4(0.,0.,2.,1.);
+            if (kind==0 && part>=34.0 && part<36.0 && aimed<0.94) gl_Position=vec4(0.,0.,2.,1.);
             if (kind==0 && part>=6.0 && part<34.0) {
                 int i=int(part)-(part<20.0 ? 6 : 20);
                 if (segments[i]<0.5) gl_Position=vec4(0.,0.,2.,1.);
@@ -82,7 +97,7 @@ final class ModelRenderer {
             vec2 grain=(L.xy+vec2(0.63,0.32)*L.z)*375.0;
             float pebbles=fract(52.982*fract(dot(floor(grain),vec2(0.06711,0.005836))));
             float weave=sin(grain.x+grain.y)*sin(grain.x-grain.y);
-            float metal=kind==0 && L.y<-.095 ? 0.0:0.95;
+            float metal=surface>=4.5 ? (surface<5.5 ? .92:.1) : (kind==0 && L.y<-.095 ? 0.0:.95);
             float gloss=pow(max(0.0,dot(n,normalize(l+v))),mix(14.0,54.0,metal));
             float edge=pow(1.0-clamp(dot(n,v),0.0,1.0),3.0);
             vec3 light=vec3(0.44)+vec3(1.0,0.93,0.82)*max(0.0,dot(n,l))
@@ -94,16 +109,24 @@ final class ModelRenderer {
                 float highlight=surface>1.5 ? 0.19 : 0.035;
                 base=albedo*(vec3(0.83)+light*0.20)+gloss*highlight+edge*0.022;
             }
+            if (surface>4.5) {
+                float patina=sin(dot(L,vec3(51.,174.,28.))+weave*.6);
+                float wood=sin(L.y*482.+2.7*sin(L.z*13.+L.x*19.)+sin(L.y*44.));
+                float grainTone=surface>6.5 ? .16*wood : .046*patina;
+                float worn=step(.968,pebbles)*metal*.14;
+                base=C*light*(.915+.145*pebbles+grainTone)
+                    +(.059+.235*metal)*gloss+edge*vec3(.06,.07,.08)+worn*edge;
+            }
             if (surface>2.5 && surface<3.5) base=C;
             if (kind==2) base=vec3(1.0,0.65,0.14)+0.58*abs(dot(n,v));
             if (kind==3) base=vec3(0.17,0.19,0.12)*light+0.13*gloss;
-            gl_FragColor=surface>3.5 ? vec4(0.011,0.012,0.014,0.16):vec4(base,1.0);
+            gl_FragColor=surface>3.5 && surface<4.5 ? vec4(0.011,0.012,0.014,0.16):vec4(base,1.0);
         }
         """;
     private final AssetManager assets;
     private final float[] projection=new float[16],model=new float[16],joint=new float[16],inverse=new float[16];
     private final float[] from=new float[4], origin=new float[4];
-    private final int uProjection,uModel,uJoint,uPose,uKind,uSegments,uLed,uAimed;
+    private final int uProjection,uModel,uJoint,uPose,uKind,uSegments,uLed,uAimed,uAction,uMoving;
     private static final int[] MASK={0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f};
     private final float[] segments=new float[14];
     private int displayed=-1;
@@ -123,7 +146,9 @@ final class ModelRenderer {
             default -> glUniform3f(uLed,.28f,1,.57f);
         }
     }
-    private final Mesh[] models=new Mesh[Game.Weapon.values().length];
+    private final java.util.Map<String,Mesh> grips=new java.util.HashMap<>();
+    private Mesh body;
+    private Game.Weapon equipped;
     private Mesh drone,bullet,panel;
     private Sidearm pistol;
     private final int program;
@@ -159,6 +184,8 @@ final class ModelRenderer {
         uSegments=glGetUniformLocation(program,"segments[0]");
         uLed=glGetUniformLocation(program,"led");
         uAimed=glGetUniformLocation(program,"aimed");
+        uMoving=glGetUniformLocation(program,"moving");
+        uAction=glGetUniformLocation(program,"action");
         // The image is NPOT. GLES 2 requires clamp + non-mipmapped filtering.
         try (var stream=assets.open("FieldKit.png")) {
             var kit=BitmapFactory.decodeStream(stream);
@@ -186,7 +213,8 @@ final class ModelRenderer {
     private final class Mesh {
         private final Batch[] batches;
         Mesh(String name) {
-            try (GZIPInputStream stream=new GZIPInputStream(assets.open(name+".mesh"))) {
+            try (java.io.InputStream stream=name.endsWith(".pbw") ? assets.open(name)
+                    : new GZIPInputStream(assets.open(name+".mesh"))) {
                 ByteArrayOutputStream data=new ByteArrayOutputStream();
                 byte[] bytes=new byte[32768];
                 int n;
@@ -208,6 +236,10 @@ final class ModelRenderer {
                 }
             } catch (IOException e) { throw new IllegalStateException(name,e); }
         }
+        void release() {
+            for (var b:batches) glDeleteBuffers(2,new int[]{b.vertices,b.indices},0);
+        }
+
         void draw(int kind) {
             glUniform1i(uKind,kind);
             glUniformMatrix4fv(uModel,1,false,model,0);
@@ -247,8 +279,8 @@ final class ModelRenderer {
         for (int i=0;i<9;i+=3) if (f.bots()[i+2]>0) aircraft(f,i);
         glClear(GL_DEPTH_BUFFER_BIT);
         Game.Weapon item=f.weapon();
-        boolean rifle=item.rifle(), lob=item==Game.Weapon.GRENADE;
-        boolean sidearm=!rifle && !lob;
+        boolean rifle=item.rifle(), lob=item.lob();
+        boolean sidearm=item.rigged();
         if (bullet==null) bullet=new Mesh("spark");
         double t=f.kick();
         if (sidearm) {
@@ -264,20 +296,25 @@ final class ModelRenderer {
         float flight=(float)(lob ? (t-.21)/.44:t/.14);
         if (flight<0 || flight>1) { previousKick=-1; return; }
         from[1]=lob?-.08f:sidearm?-.081f:.03f;
-        from[2]=lob?.13f:rifle?-1.338f:-.803f;
+        from[2]=lob?.13f:-item.muzzle;
         flight(item,lob,rifle,t,flight);
     }
 
     private void drawLongGunOrGrenade(Blaster.Frame f,Game.Weapon item,boolean lob,boolean rifle,double t) {
-        int id=item.ordinal();
-        if (models[id]==null) models[id]=new Mesh("model"+id);
+        if (equipped!=item) {
+            if (body!=null) body.release();
+            body=new Mesh("Sidearm/Armory/"+item.ordinal()+".pbw");
+            equipped=item;
+        }
+        String grip=lob?"throw":item.scoped()?"scope":rifle?"long":item.action.equals("wheel")?"revolver":"pistol";
+        Mesh kit=grips.computeIfAbsent(grip,k->new Mesh("grip-"+k));
         double r=f.reload()*.9/item.reload;
         float aim=smooth(f.aim(),0,1), hip=1-aim;
         float tilt=smooth(r,0,.24)-smooth(r,.57,.89);
         float drop=smooth(r,.12,.36)-smooth(r,.42,.6);
         float hand=smooth(r,.025,.22)-smooth(r,.61,.83);
         float kick=smooth(t,0,.052)-1.13f*smooth(t,.052,.16)+.13f*smooth(t,.16,.27);
-        if (rifle) kick*=.68f;
+        kick*=item.recoil;
         float slide=smooth(t,0,.048)-smooth(t,.048,.133);
         Matrix.setIdentityM(model,0);
         if (lob) {
@@ -303,7 +340,10 @@ final class ModelRenderer {
         glUniform4f(uPose,slide,drop,t>=.21 && t<.72 ? 1:0,0);
         glUniform1f(uAimed,aim);
         counter(f.ammo(),item);
-        models[id].draw(0);
+        glUniform4f(uAction,0,0,0,0);
+        glUniform3f(uMoving,0,-.385f,.114f);
+        body.draw(0);
+        kit.draw(0);
     }
 
     private void flight(Game.Weapon item,boolean lob,boolean rifle,double t,float flight) {

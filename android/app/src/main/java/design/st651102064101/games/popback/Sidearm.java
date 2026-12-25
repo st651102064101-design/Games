@@ -17,16 +17,19 @@ final class Sidearm {
         attribute vec4 tangent, joints, weights;
         attribute vec2 uv;
         uniform mat4 projection, model;
+        uniform mediump float compact;
         uniform vec4 palette[112];
         varying highp vec2 texCoord;
         varying mediump vec3 N,T,B,V;
         vec3 rotate(vec4 q,vec3 p) { return p+2.*cross(q.xyz,cross(q.xyz,p)+q.w*p); }
         void main() {
             vec3 p=vec3(0.),n=vec3(0.),t=vec3(0.);
+            vec3 bind=position;
+            bind.z+=max(0.,-.255-bind.z)*.18*compact;
             for(int i=0;i<4;i++) {
                 int id=int(joints[i])*2;
                 vec4 q=palette[id], d=palette[id+1];
-                p+=weights[i]*(rotate(q,position)*d.w+d.xyz);
+                p+=weights[i]*(rotate(q,bind)*d.w+d.xyz);
                 n+=weights[i]*rotate(q,normal);
                 t+=weights[i]*rotate(q,tangent.xyz);
             }
@@ -45,8 +48,9 @@ final class Sidearm {
         varying mediump vec3 N,T,B,V;
         uniform sampler2D albedo, details;
         uniform float steel;
+        uniform mediump float compact;
         void main() {
-            vec3 rgb=texture2D(albedo,texCoord).rgb;
+            vec3 rgb=mix(texture2D(albedo,texCoord).rgb,vec3(.529,.569,.592),.19*compact);
             vec3 bump=texture2D(details,texCoord).rgb*2.-1.;
             vec3 n=normalize(N*bump.z+.8*(T*bump.x+B*bump.y));
             vec3 key=normalize(vec3(-.56,.76,.32)),rim=normalize(vec3(.64,.43,-.64));
@@ -60,7 +64,7 @@ final class Sidearm {
         """;
     private enum Clip { IDLE, TAKE, START, RUN, END, SHOOT, RELOAD, HIDE }
     private record Mesh(int vertices,int indices,int count,int material) {}
-    private final int program, uProjection,uModel,uPalette,uSteel,slide,frame,count;
+    private final int program, uProjection,uModel,uPalette,uCompact,uSteel,slide,frame,count;
     private final Mesh[] parts;
     private final float[][] clips=new float[Clip.values().length][];
     private final int[] textures=new int[8];
@@ -85,6 +89,7 @@ final class Sidearm {
         if (ok[0]==0) throw new IllegalStateException(glGetProgramInfoLog(program));
         glUseProgram(program);
         uProjection=glGetUniformLocation(program,"projection");
+        uCompact=glGetUniformLocation(program,"compact");
         uModel=glGetUniformLocation(program,"model");
         uPalette=glGetUniformLocation(program,"palette[0]");
         uSteel=glGetUniformLocation(program,"steel");
@@ -280,6 +285,7 @@ final class Sidearm {
         glUniform4fv(uPalette,count*2,palette,0);
         for (Mesh m:parts) {
             glUniform1f(uSteel,m.material==4?1:0);
+            glUniform1f(uCompact,m.material==4 && f.weapon()==Game.Weapon.P12?1:0);
             for(int i=0;i<2;i++) {
                 glActiveTexture(GL_TEXTURE1+i);
                 glBindTexture(GL_TEXTURE_2D,textures[(m.material-1)*2+i]);

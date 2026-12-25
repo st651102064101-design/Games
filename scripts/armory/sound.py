@@ -1,0 +1,155 @@
+"""Cut offline field recordings to mono game cues. Never fetch audio at runtime.
+
+Run with Python, NumPy and SciPy, pointing at a local directory of the originals
+listed in SOUND_CREDITS.txt. Inputs are mono 44100 Hz int16 <sound-id>.wav decoded
+from the high quality Freesound previews. No time stretching or pitch shifting.
+"""
+from catalog import GUNS, MOBILE
+from collections import defaultdict
+from functools import lru_cache
+from pathlib import Path
+import argparse
+import numpy as np
+from scipy.io import wavfile
+from scipy.signal import butter, sosfilt
+
+ROOT = MOBILE / 'Sounds'
+SR = 44100
+OUTPUTS = defaultdict(set)
+CREDIT = MOBILE / 'SOUND_CREDITS.txt'
+SOURCES = Path(__file__).with_name('sources.tsv')
+
+
+@lru_cache(maxsize=4)
+def read(n):
+    sr, v = wavfile.read(ORIGINALS / f'{n}.wav')
+    assert sr == SR and v.ndim == 1 and v.dtype == 'int16'
+    return v.astype(float) / 32768.0
+
+
+def at(seconds):
+    return int(round(SR*seconds))
+
+
+def cue(name, parts, limit=0.89):
+    # Start the recording just before the impulse. Compress room tails gently
+    # and fade at zero so an overlapping voice doesn't click.
+    data = np.zeros(max(at(when) + at(length) for _, _, length, when, _ in parts))
+    for sound, start, length, when, level in parts:
+        OUTPUTS[sound].add(name)
+        src = read(sound)
+        i = at(max(0, start-.004))
+        v = src[i:i+at(length)]
+        assert len(v) >= at(length)*.85, (name, sound)
+        v = sosfilt(butter(2, 54, 'highpass', fs=SR, output='sos'), v)
+        v = v / (np.max(abs(v))+1e-10)
+        fade = min(at(.123), len(v)//3)
+        v[-fade:] *= np.cos(np.linspace(0, np.pi/2, fade))**2
+        v[:24] *= np.linspace(0, 1, 24)
+        data[at(when):at(when)+len(v)] += level*v
+    data = np.tanh(data*1.3)
+    data *= limit/np.max(np.abs(data))
+    if not name.startswith("load_"):
+        # Match the initial loudness of each source without flattening quieter
+        # reverberation. Leave mix headroom for overlapping automatic shots.
+        peak = max(np.sqrt(np.mean(x*x)) for x in np.array_split(data, max(1,len(data)//at(.09))))
+        data *= min(1.0, (.165 if limit < .79 else .215)/peak)
+    assert np.all(np.isfinite(data)) and len(data) < 2.8 * SR
+    wavfile.write(ROOT / (name+'.wav'), SR, np.rint(data*32767).astype('<i2'))
+
+
+def pair(voice, a, b, tail=0, gain=.89):
+    for j, (s, onset, length) in enumerate((a, b)):
+        layers = [(s,onset,length,0,1)]
+        if tail:
+            # The metallic ring is a separate, quieter real casing recording.
+            layers.append((318964,.099 if j == 0 else 4.664, .41,tail,.115))
+        cue(voice+str(j),layers,gain)
+
+
+def build():
+    ROOT.mkdir(parents=True, exist_ok=True)
+    pair('g17',(34982,7.221,.64),(34982,10.135,.60),.204)
+    pair('g19',(35800,.384,.173),(35800,1.229,.232),.182)
+    pair('nine',(197320,.935,.48),(197320,2.997,.51),.195)
+    pair('colt',(249883,1.280,.54),(740897,.016,.65),.213)
+    pair('magnum',(49512,.101,.81),(49512,1.561,.79))
+    pair('special',(835200,.211,.58),(835200,2.054,.60))
+    pair('ak',(136399,.060,.41),(136399,4.628,.43),.145,.78)
+    pair('aks',(553848,.659,.351),(553848,1.112,.33),.131,.76)
+    pair('m16',(255217,.598,.355),(255217,3.5,.356),.154,.70)
+    pair('m4',(259758,.074,.092),(259758,1.221,.078),.133,.71)
+    # An individual report from each burst. Only advance on actual shot events.
+    pair('mp5',(201667,.075,.075),(201667,.384,.074),.127,.71)
+    pair('uzi',(39040,.001,.22),(39040,.002,.18),.138,.67)
+    pair('g3',(712577,.009,.44),(712577,1.50,.39),.15,.77)
+    pair('pump',(255215,.754,.78),(255215,4.189,.77),.41)
+    pair('spas',(707794,1.577,.541),(707794,3.023,.58),.255)
+    pair('twin',(184418,1.001,.84),(184418,2.999,.85))
+    pair('sniper',(855607,.007,1.35),(855607,.007,1.16),.56)
+    pair('r700',(43756,.890,1.348),(43756,.890,1.16),.57)
+    pair('bmg',(183656,.061,.94),(183656,2.013,.61),.41)
+    pair('belt',(854643,.100,.067),(854643,.245,.068),.137,.70)
+    pair('saw',(854643,.380,.065),(854643,.527,.066),.126,.65)
+    pair('mini',(85246,.687,.054),(85246,1.135,.054),0,.57)
+    pair('m203',(162402,.021,.501),(162402,.021,.485))
+    pair('mk19',(182792,.671,.182),(182792,2.849,.19))
+    pair('rocket',(187542,.003,1.40),(187542,2.004,1.25))
+    # For throws the spoon/pin sound precedes the delayed detonation.
+    for key in ('boom','flash','signal'):
+        for n in range(2):
+            layers=[(318964,.099 if not n else 4.664,.306,0,.21)]
+            if key!='flash':
+                layers += [(784163,.002,1.22,.65,.96)]
+            if key!='boom':
+                layers += [(693421,.005,.85,.65 if key=='flash' else .7,1 if key=='flash' else .48)]
+            cue(key+str(n),layers)
+    # Rebuild reloads around the visible clip-out, seat and action keyframes.
+    for key, layers in {
+        'mag':[(589844,14.844,.23,.01,.66),(589844,15.227,.2,.355,.91),(55340,.802,.19,.623,1)],
+        'compact':[(589844,14.844,.21,.01,.76),(169194,.006,.54,.233,.99)],
+        'wheel':[(162432,3.213,.27,.06,.95),(318964,4.664,.38,.31,.4),
+                 (162432,5.311,.34,.85,1),(162432,.92,.28,1.222,.94)],
+        'rifle':[(263513,.233,.257,.074,.68),(263513,1.062,.3,.651,1),(263513,2.864,.28,1.03,.8)],
+        'pump':[(255215,5.258,.166,.012,.55),(255215,1.885,.582,.55,1)],
+        'break':[(318964,.092,.35,.148,.65),(855580,.017,.29,.613,.75),(508747,3.551,.31,1.09,1)],
+        'bolt':[(855600,2.78,.4,.06,.82),(508747,3.094,.77,.752,1)],
+        'box':[(881369,.237,.94,.1,.54),(263513,1.566,.26,1.225,.81),(370345,.389,.57,1.705,.92)],
+        'tube':[(725401,3.832,.67,.153,.84),(725401,6.557,.49,1.043,.9)]
+    }.items():
+        cue('load_'+key,layers,.66)
+    required = {g['report']+j for g in GUNS for j in ['0','1']}
+    required |= {'load_'+g['handling'] for g in GUNS if g['handling']!='pin'}
+    assert required == {s for names in OUTPUTS.values() for s in names}
+    profiles = [f"{g['name']:12} {g['report']:9} {g['handling']}" for g in GUNS]
+    rows = ["POPBACK   /   SOUND CREDITS",
+            "Sources from Freesound. Titles, authors and terms follow each cue.",
+            "Edited for the game with excerpting, mono mixing, filtering, gain, fades and layers.",
+            "Weapons sharing a class can share sounds. Recordings, blanks and designed",
+            "effects are used. A model name is not a claim of recording provenance.",
+            "The authors do not endorse the app. CC BY requires retaining attribution.",
+            "","Weapon       Shot      Reload",*profiles,"",
+            "For details on the public-domain footage excerpts by qubodup see",
+            "Spc. Stephen Wright, National Guard Marksmanship Training Center (2019),",
+            "https://www.dvidshub.net/video/669100/",
+            "Sgt. Max Elliott, U.S. Army V Corps (2026), https://www.dvidshub.net/video/1005552/",""]
+    used=set()
+    for line in SOURCES.read_text().splitlines():
+        sid, title, author, page, licence = line.split('\t')
+        if int(sid) in OUTPUTS:
+            assert licence.startswith(('https://creativecommons.org/licenses/by/',
+                                       'https://creativecommons.org/publicdomain/zero/'))
+            used.add(int(sid))
+            usage = ', '.join(sorted(OUTPUTS[int(sid)]))
+            if len(usage)>115: usage='Ejected shell layers and reloads'
+            rows.extend([f'{title}  /  {author}',page,licence,usage,''])
+    assert used == set(OUTPUTS), set(OUTPUTS)-used
+    CREDIT.write_text('\n'.join(rows))
+    print(len(used),'sources,',len(required),'offline effects')
+
+
+if __name__=='__main__':
+    cli=argparse.ArgumentParser()
+    cli.add_argument('recordings',type=Path)
+    ORIGINALS=cli.parse_args().recordings
+    build()

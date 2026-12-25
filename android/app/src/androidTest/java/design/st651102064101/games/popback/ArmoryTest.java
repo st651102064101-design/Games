@@ -1,0 +1,106 @@
+package design.st651102064101.games.popback;
+
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.GridView;
+import android.widget.TextView;
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.platform.app.InstrumentationRegistry;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public class ArmoryTest {
+    private View find(View v,String key) {
+        if (v instanceof TextView t && key.contentEquals(t.getText())) return v;
+        if (key.equals(v.getContentDescription()) || (key.equals("grid") && v instanceof GridView)) return v;
+        if (v instanceof ViewGroup group) for (int i=0;i<group.getChildCount();i++) {
+            View child=find(group.getChildAt(i),key);
+            if (child!=null) return child;
+        }
+        return null;
+    }
+
+    private View item(View v,String key) {
+        View found=find(v,key);
+        assertNotNull(key,found);
+        return found;
+    }
+
+    private void render(View v,String name) {
+        if (!"yes".equals(InstrumentationRegistry.getArguments().getString("render"))) return;
+        Bitmap bitmap=Bitmap.createBitmap(v.getWidth(),v.getHeight(),Bitmap.Config.ARGB_8888);
+        v.draw(new Canvas(bitmap));
+        try (var out=new FileOutputStream(new File(v.getContext().getCacheDir(),name+".png"))) {
+            bitmap.compress(Bitmap.CompressFormat.PNG,100,out);
+        } catch (IOException e) { throw new AssertionError(e); }
+        finally { bitmap.recycle(); }
+    }
+
+    @Test public void chooseFilterCancelThenEquip() {
+        try (var activity=ActivityScenario.launch(MainActivity.class)) {
+            Armory[] sheet=new Armory[1];
+            activity.onActivity(host->{
+                host.weapon=Game.Weapon.RIFLE;
+                sheet[0]=new Armory(host,host.weapon,true);
+                sheet[0].show();
+            });
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            activity.onActivity(host->{
+                View window=sheet[0].getWindow().getDecorView();
+                GridView grid=(GridView)item(window,"grid");
+                assertEquals(40,grid.getCount());
+                assertTrue(item(window,"ฟังเสียง").isEnabled());
+                assertTrue(item(window,"ใช้อาวุธ AK-47").isEnabled());
+                assertTrue(item(window,"600").isShown());
+                render(window,"Armory-Android");
+                assertTrue(item(window,"สไนเปอร์").performClick());
+                assertEquals(4,grid.getCount());
+                assertEquals(Game.Weapon.M2010,grid.getItemAtPosition(0));
+                assertTrue(item(window,"ใช้อาวุธ M2010").isEnabled());
+                assertTrue(item(window,"ปิดคลังอาวุธ").performClick());
+                assertEquals(Game.Weapon.RIFLE,host.weapon);
+                sheet[0]=new Armory(host,host.weapon,false);
+                sheet[0].show();
+            });
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            activity.onActivity(host->{
+                View window=sheet[0].getWindow().getDecorView();
+                assertFalse(item(window,"ปิดเสียงอยู่").isEnabled());
+                assertTrue(item(window,"ปืนกลหนัก").performClick());
+            });
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            activity.onActivity(host->{
+                View window=sheet[0].getWindow().getDecorView();
+                GridView grid=(GridView)item(window,"grid");
+                assertEquals(4,grid.getCount());
+                assertTrue(grid.performItemClick(grid.getChildAt(3),3,grid.getItemIdAtPosition(3)));
+                assertTrue(item(window,"1091").isShown());
+                assertTrue(item(window,"ใช้อาวุธ M134").performClick());
+                assertFalse(sheet[0].isShowing());
+                assertEquals(Game.Weapon.MINI,host.weapon);
+            });
+        }
+    }
+
+    @Test public void everyChoiceHasImagesAndSound() throws IOException {
+        var context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        for (Game.Weapon weapon:Game.Weapon.values()) {
+            assertEquals(760,Armory.plate(context,weapon,true).getWidth());
+            assertEquals(380,Armory.plate(context,weapon,false).getWidth());
+            for (String suffix:new String[]{"0","1"}) {
+                try (var shot=context.getAssets().openFd("Sidearm/Sounds/"+weapon.report+suffix+".wav")) {
+                    assertTrue(shot.getLength()>4096);
+                }
+            }
+            if (weapon.lob()) continue;
+            try (var reload=context.getAssets().openFd("Sidearm/Sounds/load_"+weapon.handling+".wav")) {
+                assertTrue(reload.getLength()>4096);
+            }
+        }
+    }
+}

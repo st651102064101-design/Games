@@ -15,6 +15,7 @@
 		AD91AF04B810B9C4C0000001 /* Welcome.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91B2F0BCAC0640E50000001 /* Welcome.swift */; };
 		64040D1CB56D3748C172C6B4 /* Room.swift in Sources */ = {isa = PBXBuildFile; fileRef = 889AAF7287C89CC8EDE9ADFE /* Room.swift */; };
 		8FC02EAE8F4EF7BDE0D5848F /* Blaster.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35040A9D0DE55B12D644480E /* Blaster.swift */; };
+		7AC08EF81D25B3C0904E0A81 /* Armory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31040A9D0DE55B12D6444841 /* Armory.swift */; };
 		7AC08EF81D25B3C0904E0A7E /* FieldKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31040A9D0DE55B12D644482F /* FieldKit.swift */; };
 		7AC08EF81D25B3C0904E0A7F /* Sidearm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31040A9D0DE55B12D6444830 /* Sidearm.swift */; };
 		A762563E124AD18969A0D974 /* Match.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61AEF7A9B439C597697FE18D /* Match.swift */; };
@@ -34,6 +35,7 @@
 /* Begin PBXFileReference section */
 		0ACB85BBB11A6CD0151F0F56 /* Duel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Duel.swift; sourceTree = "<group>"; };
 		35040A9D0DE55B12D644480E /* Blaster.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Blaster.swift; sourceTree = "<group>"; };
+		31040A9D0DE55B12D6444841 /* Armory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Armory.swift; sourceTree = "<group>"; };
 		31040A9D0DE55B12D644482F /* FieldKit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldKit.swift; sourceTree = "<group>"; };
 		31040A9D0DE55B12D6444830 /* Sidearm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sidearm.swift; sourceTree = "<group>"; };
 		357C2DC25C9A8E0A30AC43AD /* Popback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Popback.swift; sourceTree = "<group>"; };
@@ -80,6 +82,7 @@
 			isa = PBXGroup;
 			children = (
 				35040A9D0DE55B12D644480E /* Blaster.swift */,
+				31040A9D0DE55B12D6444841 /* Armory.swift */,
 				31040A9D0DE55B12D644482F /* FieldKit.swift */,
 				31040A9D0DE55B12D6444830 /* Sidearm.swift */,
 				723A17A36E89A6ED21B9E258 /* Camera.swift */,
@@ -199,6 +202,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				8FC02EAE8F4EF7BDE0D5848F /* Blaster.swift in Sources */,
+				7AC08EF81D25B3C0904E0A81 /* Armory.swift in Sources */,
 				7AC08EF81D25B3C0904E0A7E /* FieldKit.swift in Sources */,
 				7AC08EF81D25B3C0904E0A7F /* Sidearm.swift in Sources */,
 				FD8D80047A828788BD69EB0B /* Camera.swift in Sources */,
@@ -270,7 +274,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 14;
+				CURRENT_PROJECT_VERSION = 15;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_LANGUAGE = th;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -290,7 +294,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 0.6.4;
+				MARKETING_VERSION = 0.6.5;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -340,7 +344,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 14;
+				CURRENT_PROJECT_VERSION = 15;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_LANGUAGE = th;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -354,7 +358,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 0.6.4;
+				MARKETING_VERSION = 0.6.5;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

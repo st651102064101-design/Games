@@ -224,27 +224,6 @@ private struct Action: View {
     }
 }
 
-private struct WeaponPicker: View {
-    @ObservedObject var match:Match
-    var body: some View {
-        Menu {
-            ForEach(Weapon.allCases,id:\.rawValue) { item in
-                Button("\(item.title)   ·   \(item.capacity) นัด") {
-                    if match.page == .arena { match.submit(.equip(weapon:item)) }
-                    else { match.weapon = item }
-                }
-            }
-        } label: {
-            HStack {
-                Image(systemName:"shippingbox.fill")
-                Text("\(match.weapon.title)   ·   \(match.weapon.capacity) นัด")
-                Image(systemName:"chevron.down")
-            }.font(.headline).frame(maxWidth:.infinity,minHeight:42)
-                .foregroundStyle(.white).background(.white.opacity(0.14),in:RoundedRectangle(cornerRadius:14))
-        }
-    }
-}
-
 struct TorchControl: View {
     @ObservedObject var match: Match
     var body: some View {
@@ -294,7 +273,7 @@ private struct Arena: View {
                     }.allowsHitTesting(false)
                 }
             } else if game.phase == .live || game.phase == .countdown {
-                TimelineView(.animation(minimumInterval:1/60.0,paused:game.paused || match.weapon.long || match.weapon == .grenade)) { tick in
+                TimelineView(.animation(minimumInterval:1/60.0,paused:game.paused || match.weapon.long || match.weapon.lob)) { tick in
                     Blaster(ammo:me.ammo,event:match.effect,stamp:match.effectTime,side:match.side,
                             reducedMotion:reduced,carbine:match.weapon.long,aiming:match.aiming || game.paused,
                             weapon:match.weapon,walking:match.gait.moving(ProcessInfo.processInfo.systemUptime),
@@ -658,9 +637,9 @@ struct PlayHUD: View {
                         ring("arrow.clockwise",size:52)
                     }
                     PlayControl(key:.fire,size:size,layout:$match.controls,
-                                label:match.weapon == .grenade ? "ปา" : "ยิง",enabled:canShoot && !busy,
+                                label:match.weapon.lob ? "ปา" : "ยิง",enabled:canShoot && !busy,
                                 intervalMS:match.weapon.intervalMS,action:fire) {
-                        Text(match.weapon == .grenade ? "ปา" : "ยิง").font(.title2.bold()).frame(width:90,height:90)
+                        Text(match.weapon.lob ? "ปา" : "ยิง").font(.title2.bold()).frame(width:90,height:90)
                             .background(.black.opacity(0.26),in:Circle()).overlay(Circle().stroke(color,lineWidth:2))
                     }
                 }

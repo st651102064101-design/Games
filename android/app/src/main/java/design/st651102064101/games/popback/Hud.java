@@ -37,7 +37,7 @@ final class Hud extends FrameLayout {
     final Blaster blaster;
     private final Button primary, close, mute, fire, refill, guide, credits, training;
     private final View clockTouch;
-    private final Button create, torch, resume, quit, aim, loadout;
+    private final Button create, torch, resume, quit, aim, loadout, soundNotes;
     private float zoom = 1;
     private final CombatOverlay overlay = new CombatOverlay();
     boolean lit, recovering;
@@ -92,14 +92,8 @@ final class Hud extends FrameLayout {
             else if (game != null && game.canReload()) owner.submit(Game.Action.RELOAD);
         });
         create = button("สร้างห้อง",owner::chooseRoom);
-        loadout = button("เลือกอาวุธ",()->{
-            var items=Game.Weapon.values();
-            String[] names=new String[items.length];
-            for(int j=0;j<items.length;j++) names[j]=items[j].title+"   •   "+items[j].capacity+" นัด";
-            new android.app.AlertDialog.Builder(owner).setTitle("เลือกอาวุธ").setItems(names,(box,id)->{
-                owner.chooseWeapon(items[id]);
-            }).show();
-        });
+        loadout = button("เลือกอาวุธ", () ->
+                new Armory(owner,game==null ? owner.weapon : game.me.weapon(),!muted).show());
         training = button("เล่นคนเดียว", () -> {
             if (screen == Screen.HOME) show(Screen.SOLO); else owner.train();
         });
@@ -116,6 +110,22 @@ final class Hud extends FrameLayout {
         quit = button("ออกจากเกม",owner::back);
         guide = button("วิธีเล่น", owner::showGuide);
         credits = button("ผู้สร้าง", () -> show(Screen.CREDITS));
+        soundNotes=button("เครดิตเสียง",()->{
+            try(var stream=owner.getAssets().open("Sidearm/SOUND_CREDITS.txt");
+                var reader=new java.io.BufferedReader(new java.io.InputStreamReader(stream,java.nio.charset.StandardCharsets.UTF_8))) {
+                var notes=new StringBuilder();
+                for(String row;(row=reader.readLine())!=null;) notes.append(row).append('\n');
+                var scroll=new android.widget.ScrollView(owner);
+                var label=new android.widget.TextView(owner);
+                label.setTypeface(Typeface.MONOSPACE);
+                label.setTextIsSelectable(true);
+                label.setPadding(32,12,32,24);
+                label.setText(notes);
+                scroll.addView(label);
+                new android.app.AlertDialog.Builder(owner).setTitle("เครดิตเสียงและสิทธิ์การใช้งาน")
+                    .setView(scroll).setPositiveButton("ปิด",null).show();
+            } catch(java.io.IOException e) { android.util.Log.e("Popback","Sound credits",e); }
+        });
         portrait = new ImageView(owner);
         portrait.setScaleType(ImageView.ScaleType.CENTER_CROP);
         int image = getResources().getIdentifier("creator", "drawable", owner.getPackageName());
@@ -131,9 +141,23 @@ final class Hud extends FrameLayout {
         show(Screen.HOME);
     }
 
+    private Game.Weapon plateItem;
+    private int plateSize;
     void refreshWeapon() {
         Game.Weapon item=game==null ? owner.weapon : game.me.weapon();
-        style(loadout,item.title+"  •  "+item.capacity+" นัด   ⌄",GLASS,WHITE,game==null || !game.me.ready());
+        style(loadout,item.title+"   "+item.capacity+(item.lob()?" ลูก":" นัด")+"  ›",GLASS,WHITE,game==null || !game.me.ready());
+        int size=Math.round(32*unit);
+        if (size>0 && (plateItem!=item || plateSize!=size)) {
+            plateItem=item;
+            plateSize=size;
+            android.graphics.drawable.BitmapDrawable image=new android.graphics.drawable.BitmapDrawable(
+                    getResources(),Armory.plate(owner,item,false));
+            image.setBounds(0,0,Math.round(67*unit),size);
+            loadout.setCompoundDrawables(image,null,null,null);
+            loadout.setCompoundDrawablePadding(Math.round(unit*4));
+            loadout.setPadding(Math.round(unit*11),0,Math.round(unit*7),0);
+            loadout.setContentDescription("เลือกอาวุธ "+item.title);
+        }
     }
 
     private void setZoom(float value) {
@@ -464,6 +488,9 @@ final class Hud extends FrameLayout {
         style(training,solo ? "ฝึกยิงโดรน" : "เล่นคนเดียว",solo ? MINT : ORANGE,INK,true);
         guide.setVisibility(solo ? VISIBLE : GONE);
         credits.setVisibility(solo ? VISIBLE : GONE);
+        soundNotes.setVisibility(about ? VISIBLE:GONE);
+        place(soundNotes,w/2-180,h/2+125,142,40,14);
+        style(soundNotes,"เครดิตเสียง",GLASS,MINT,true);
         portrait.setVisibility(about ? VISIBLE : GONE);
         int size = Math.round(unit * (about ? 171 : 31));
         LayoutParams photo = new LayoutParams(size, about ? Math.round(size * 1.07f) : size);
@@ -548,7 +575,7 @@ final class Hud extends FrameLayout {
                 primary.setVisibility(playing || practice.round==null ? GONE : VISIBLE);
 
                 if (playing) {
-                    style(fire,owner.weapon==Game.Weapon.GRENADE?"ปา":"ยิง",0x50000000,MINT,practice.canFire());
+                    style(fire,owner.weapon.lob()?"ปา":"ยิง",0x50000000,MINT,practice.canFire());
                     style(refill,"↻",0x60000000,WHITE,practice.canFire() && practice.round.ammo < owner.weapon.capacity);
                 } else {
                     style(primary,"เล่นอีก",MINT,INK,true);
@@ -797,6 +824,6 @@ final class Hud extends FrameLayout {
             label(c,game.me.hp()==0 ? "รอจบรอบ":"ยกเครื่องขึ้นทั้งคู่",x,h-39,16,WHITE);
         }
         style(refill,"↻",0x60000000,WHITE,game.canReload());
-        style(fire,owner.weapon==Game.Weapon.GRENADE?"ปา":"ยิง",0x50000000,accent,canFire());
+        style(fire,owner.weapon.lob()?"ปา":"ยิง",0x50000000,accent,canFire());
     }
 }

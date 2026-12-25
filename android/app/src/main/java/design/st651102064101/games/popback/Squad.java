@@ -110,7 +110,7 @@ final class Squad {
                 if(--p.ammo==0) p.refill=now+p.weapon.reload;
                 boolean valid=arg>=0 && arg<players.length && seat%2!=arg%2 && players[arg].held>now
                         && players[arg].hp>0 && zone!=Game.Zone.MISS;
-                if(valid) shots.add(new Shot(seat,arg,p.weapon.damage(zone),now+(p.weapon==Game.Weapon.GRENADE?.65:.14)));
+                if(valid) shots.add(new Shot(seat,arg,p.weapon.damage(zone),now+(p.weapon.lob()?.65:.14)));
                 source=seat; effect=valid?zone:Game.Zone.MISS;
             }
             default -> { return changed; }
@@ -173,6 +173,7 @@ final class Squad {
                 .put("bolts",new JSONArray()).put("tracking","searching").put("nextDrillShot",0);
             result[i]=new JSONObject().put("duel",duel).put("time",now).put("revision",revision);
             if(source>=0) {
+                result[i].put("sourceWeapon",players[source].weapon.ordinal());
                 var args=new JSONObject().put("_0",i==source?me:other);
                 if(effect!=null) args.put("_1",effect.name().toLowerCase(Locale.ROOT));
                 result[i].put("event",new JSONObject().put(effect==null?"reload":"fire",args));

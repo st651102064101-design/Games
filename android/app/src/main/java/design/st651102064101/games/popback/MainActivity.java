@@ -142,7 +142,41 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         }
     };
     private SoundPool audio;
-    private int pulse, charge, tag, hurtSound, carbine, bolt;
+    private int tag, hurtSound;
+    private final java.util.Map<String,Integer> cues=new java.util.HashMap<>();
+    private final java.util.Set<String> alternate=new java.util.HashSet<>();
+    private final int[] playing=new int[12];
+    private int voice;
+
+    private void loadCue(String key) {
+        if (cues.containsKey(key)) return;
+        try (var fd=getAssets().openFd("Sidearm/Sounds/"+key+".wav")) {
+            cues.put(key,audio.load(fd,1));
+        } catch (java.io.IOException e) {
+            android.util.Log.e("Popback","Cannot load "+key,e);
+        }
+    }
+
+    void playWeapon(Game.Weapon item,boolean reload,float volume) {
+        if (muted || (item.lob() && reload)) return;
+        String key;
+        if (reload) key="load_"+item.handling;
+        else {
+            key=item.report+(alternate.add(item.report)?"0":"1");
+            if (key.endsWith("1")) alternate.remove(item.report);
+        }
+        int sample=cues.getOrDefault(key,0);
+        if (sample==0) return;
+        int slot=reload ? playing.length-1 : voice;
+        if (playing[slot]!=0) audio.stop(playing[slot]);
+        playing[slot]=audio.play(sample,volume,volume,reload?2:1,0,1);
+        if (!reload) voice=(voice+1)%(playing.length-1);
+    }
+
+    private void stopWeaponAudio() {
+        for (int stream:playing) if (stream!=0) audio.stop(stream);
+        java.util.Arrays.fill(playing,0);
+    }
     private boolean muted;
     private AlertDialog confirm;
     private final ActivityResultLauncher<String> permission = registerForActivityResult(
@@ -167,13 +201,14 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         setContentView(layout);
         AudioAttributes effect = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
-        audio = new SoundPool.Builder().setMaxStreams(10).setAudioAttributes(effect).build();
-        pulse = audio.load(this, R.raw.pulse, 1);
-        charge = audio.load(this, R.raw.charge, 1);
+        audio = new SoundPool.Builder().setMaxStreams(14).setAudioAttributes(effect).build();
         tag = audio.load(this,R.raw.tag,1);
         hurtSound = audio.load(this,R.raw.hurt,1);
-        carbine = audio.load(this,R.raw.carbine,1);
-        bolt = audio.load(this,R.raw.bolt,1);
+        for (var item:Game.Weapon.values()) {
+            loadCue(item.report+"0");
+            loadCue(item.report+"1");
+            if (!item.lob()) loadCue("load_"+item.handling);
+        }
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
                 if (tutorial != null) dismissGuide();
@@ -209,6 +244,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     void resetTilt() { tilt=new Sight.TiltPause(); }
     @Override protected void onPause() {
         resetTilt();
+        stopWeaponAudio();
         if (tutorial != null) tutorial.suspendMovie();
         torch(false);
         hud.pauseTraining();
@@ -427,25 +463,15 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         }
     }
 
-    void droneFire() { if (!muted) audio.play(carbine,.38f,.38f,1,0,1.12f); }
+    void droneFire() { playWeapon(Game.Weapon.M16,false,.34f); }
 
     void feedback(boolean hurt, boolean shot, boolean chargeNeeded, boolean mine) {
         if (!muted) {
             if (hurt) audio.play(hurtSound,.93f,.93f,4,0,1);
-            if (chargeNeeded && weapon!=Game.Weapon.GRENADE)
-                audio.play(weapon.rifle() ? bolt : charge, .82f, .82f, 1, 0, 1);
+            if (chargeNeeded) playWeapon(weapon,true,.76f);
             if (shot) {
-                float volume = mine ? .82f : .4f;
-                Game.Weapon gun=mine || hud.game==null ? weapon:hud.game.friend.weapon();
-                float rate=switch (gun) {
-                    case P12 -> 1.16f;
-                    case RIFLE -> .92f;
-                    case SMG -> 1.24f;
-                    case SHOTGUN -> .67f;
-                    case GRENADE -> .54f;
-                    default -> 1;
-                };
-                audio.play(gun.rifle() || gun==Game.Weapon.GRENADE ? carbine:pulse,volume,volume,1,0,rate);
+                Game.Weapon gun=mine || hud.game==null ? weapon : hud.game.sourceWeapon;
+                playWeapon(gun,false,mine ? .72f : .34f);
             }
         }
         if (hurt || shot) {
@@ -557,7 +583,11 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
                 room.send(hud.game,hud.game.teams()?Game.Action.TAG:Game.Action.FIRE,zone,hud.sight.color());
     }
 
-    boolean toggleMute() { return muted = !muted; }
+    boolean toggleMute() {
+        muted=!muted;
+        if (muted) stopWeaponAudio();
+        return muted;
+    }
 
     void back() {
         if (hud.screen == Hud.Screen.SOLO || hud.screen == Hud.Screen.CREDITS) { hud.show(Hud.Screen.HOME); return; }

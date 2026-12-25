@@ -24,6 +24,60 @@ private final class CompassAccess: NSObject, CLLocationManagerDelegate {
     }
 }
 
+// All sounds are short offline mono recordings at 44.1 kHz. Use independent
+// voices so the next round never clips the tail of a previous shot. Reload
+// has a reserved voice and can sound alongside the last round in the magazine.
+private final class WeaponAudio {
+    private let engine = AVAudioEngine()
+    private let voices = (0..<12).map { _ in AVAudioPlayerNode() }
+    private var clips = [String:AVAudioPCMBuffer]()
+    private var variant = [String:Int]()
+    private var cursor = 0
+    private let format = AVAudioFormat(standardFormatWithSampleRate:44100,channels:1)!
+
+    init() {
+        let names = Set(Weapon.allCases.flatMap { gun in
+            [gun.report+"0", gun.report+"1"] + (gun.lob ? [] : ["load_"+gun.handling])
+        })
+        let directory = Bundle.main.bundleURL.appendingPathComponent("Sidearm/Sounds")
+        for name in names {
+            let url = directory.appendingPathComponent(name+".wav")
+            guard let file = try? AVAudioFile(forReading:url),
+                  let samples = AVAudioPCMBuffer(pcmFormat:format,frameCapacity:AVAudioFrameCount(file.length)),
+                  (try? file.read(into:samples)) != nil else { continue }
+            clips[name] = samples
+        }
+        for voice in voices {
+            engine.attach(voice)
+            engine.connect(voice,to:engine.mainMixerNode,format:format)
+        }
+        engine.prepare()
+    }
+
+    func stop() {
+        for voice in voices { voice.stop() }
+        engine.pause()
+    }
+
+    func play(_ gun:Weapon, reloading:Bool = false, volume:Float) {
+        if gun.lob && reloading { return }
+        let n = variant[gun.report, default:0]
+        let name = reloading ? "load_"+gun.handling : gun.report+String(n)
+        guard let samples = clips[name] else { return }
+        if !engine.isRunning {
+            do { try engine.start() } catch { return }
+        }
+        let voice = voices[reloading ? voices.count-1 : cursor]
+        if !reloading {
+            variant[gun.report] = 1-n
+            cursor = (cursor+1) % (voices.count-1)
+        }
+        voice.volume = volume
+        voice.scheduleBuffer(samples, at:nil, options:.interrupts)
+        if !voice.isPlaying { voice.play() }
+    }
+}
+
 final class Match: ObservableObject {
     enum Page { case home, hosting, scanning, connecting, arena, error }
 
@@ -34,7 +88,15 @@ final class Match: ObservableObject {
     @Published private(set) var effect: Effect?
     @Published private(set) var effectTime: Double = 0
     @Published private(set) var error = ""
-    @Published var sound = true
+    @Published var sound = true {
+        didSet {
+            if !sound {
+                arsenal.stop()
+                tag?.stop()
+                hurt?.stop()
+            }
+        }
+    }
     @Published var recovering = false
     @Published var torch = false
     @Published var aiming = false
@@ -44,10 +106,7 @@ final class Match: ObservableObject {
     var solo = false
     private var tag: AVAudioPlayer?
     private var hurt: AVAudioPlayer?
-    private var droneShot: AVAudioPlayer?
-    private var opponentShot: AVAudioPlayer?
-    private var rifle: AVAudioPlayer?
-    private var bolt: AVAudioPlayer?
+    private lazy var arsenal = WeaponAudio()
     @Published var confirmLeave = false
     let camera = Lens()
     let link = RoomLink()
@@ -152,8 +211,6 @@ final class Match: ObservableObject {
     var triggerReady: Bool {
         cameraReady && !recovering && !warmup.blocksFire && game.active && sight.current(clock)
     }
-    private var pulse: AVAudioPlayer?
-    private var charge: AVAudioPlayer?
     private(set) var side: Side = .host
     private var room: Room?
     private(set) var hurtTime = -10.0
@@ -272,12 +329,7 @@ final class Match: ObservableObject {
             self.link.join(room)
         }
         try? AVAudioSession.sharedInstance().setCategory(.playback,options:[.mixWithOthers])
-        droneShot=load("carbine")
-        opponentShot=load("pulse")
-        pulse = load("pulse")
-        charge = load("charge")
-        rifle = load("carbine")
-        bolt = load("bolt")
+        _ = arsenal
         tag = load("tag")
         hurt = load("hurt")
     }
@@ -500,7 +552,7 @@ final class Match: ObservableObject {
             hurtTime = clock
             feedback(.impact(side))
         }
-        if state.duel[side].ammo == 0 && game[side].ammo > 0 && state.duel[side].weapon != .grenade { feedback(.reload(side)) }
+        if state.duel[side].ammo == 0 && game[side].ammo > 0 && !state.duel[side].weapon.lob { feedback(.reload(side)) }
         game = state.duel
         weapon = game[side].weapon
         if game.active && warmup.blocksFire { warmup.activated() }
@@ -512,7 +564,7 @@ final class Match: ObservableObject {
         }
         guard let e = state.event else { return }
         if case .fire(let shooter, _) = e, shooter != side {
-            feedback(e)
+            feedback(e,source:state.sourceWeapon)
             return
         }
         if case .reload(let shooter) = e, shooter != side { return }
@@ -524,20 +576,20 @@ final class Match: ObservableObject {
         feedback(e)
     }
 
-    func feedback(_ e: Effect) {
+    func preview(_ item:Weapon) {
+        if sound { arsenal.play(item,volume:0.62) }
+    }
+
+    func feedback(_ e: Effect,source:Weapon? = nil) {
         let kind: UIImpactFeedbackGenerator.FeedbackStyle
         switch e {
         case .reload(let who):
-            if who == side { play(weapon.long ? bolt : charge, volume: 0.86) }
+            if sound && who == side { arsenal.play(weapon,reloading:true,volume:0.76) }
             return
         case .fire(let who, _):
-            if who != side {
-                play(solo ? droneShot : opponentShot,volume:0.38)
-            } else {
-                let effect = weapon.long || weapon == .grenade ? rifle:pulse
-                effect?.enableRate = true
-                effect?.rate = [1,1.16,0.92,1,1.24,0.67,0.54][weapon.rawValue]
-                play(effect,volume:0.82)
+            if sound {
+                let gun:Weapon = who == side ? weapon : (solo ? .m16 : source ?? game[who].weapon)
+                arsenal.play(gun,volume: who == side ? 0.72:0.34)
             }
             kind = who == side ? .medium : .light
         case .impact(let victim):

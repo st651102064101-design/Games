@@ -41,9 +41,9 @@ final class SurfaceMarks {
 
     void confirm(boolean miss, Game.Weapon weapon, double now) {
         Tap tap=pending.poll();
-        if(tap==null || tap.surface==null || !miss || weapon==Game.Weapon.GRENADE || now-tap.time>1) return;
+        if(tap==null || tap.surface==null || !miss || weapon.lob() || now-tap.time>1) return;
         if(marks.size()==40) marks.remove();
-        float radius=weapon==Game.Weapon.SHOTGUN?.044f:weapon.rifle()?.029f:.023f;
+        float radius=weapon.group==3?.044f:weapon.rifle()?.029f:.023f;
         marks.add(new Mark(tap.surface,now+.14,radius));
     }
 

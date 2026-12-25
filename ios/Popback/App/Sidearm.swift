@@ -47,7 +47,7 @@ final class Sidearm {
     private struct Asset {
         let slide,frame:Int
         var pivots=[V](), parts=[Part](), clips=[[Joint]]()
-        init() {
+        init(compact:Bool = false) {
             var reader=Reader(data:try! Data(contentsOf:directory.appendingPathComponent("pistol.rig")))
             precondition(reader.int()==0x31524250)
             let count=reader.int(), meshes=reader.int()
@@ -63,7 +63,16 @@ final class Sidearm {
             var materials=[Int:SCNMaterial]()
             for _ in 0..<meshes {
                 let id=reader.int(), vertices=reader.int(), indices=reader.int()
-                let data=reader.block(vertices*68)
+                var data=reader.block(vertices*68)
+                if compact && id==4 {
+                    data.withUnsafeMutableBytes { (buffer:UnsafeMutableRawBufferPointer) in
+                        for v in 0..<vertices {
+                            let z=buffer.loadUnaligned(fromByteOffset:v*68+8,as:Float.self)
+                            let short=z+max(0,-z-0.255)*0.18
+                            buffer.storeBytes(of:short,toByteOffset:v*68+8,as:Float.self)
+                        }
+                    }
+                }
                 func src(_ semantic:SCNGeometrySource.Semantic,_ offset:Int,_ n:Int,_ bytes:Int=4) -> SCNGeometrySource {
                     SCNGeometrySource(data:data,semantic:semantic,vectorCount:vertices,usesFloatComponents:bytes==4,
                                       componentsPerVector:n,bytesPerComponent:bytes,dataOffset:offset,dataStride:68)
@@ -85,6 +94,9 @@ final class Sidearm {
                         map.wrapT = .repeat
                         map.mipFilter = .linear
                         map.maxAnisotropy=4
+                    }
+                    if compact && id==4 {
+                        mat.shaderModifiers=[.surface:"_surface.diffuse.rgb = mix(_surface.diffuse.rgb, float3(0.242,0.283,0.309),0.19);"]
                     }
                     mat.normal.intensity=0.8
                     materials[id]=mat
@@ -111,7 +123,9 @@ final class Sidearm {
         }
     }
     private static let asset=Asset()
-    private let data=Sidearm.asset
+    private static let shortAsset=Asset(compact:true)
+    private let data:Asset
+    private let length:Float
     private let bones:[SCNNode]
     let root=SCNNode()
     let segments:[SCNNode]
@@ -124,8 +138,10 @@ final class Sidearm {
     private var idleTime=0.0
     private var priorPosition=V.zero, priorAngles=V.zero
 
-    init() {
-        let asset=Sidearm.asset
+    init(compact:Bool = false) {
+        let asset=compact ? Sidearm.shortAsset : Sidearm.asset
+        data=asset
+        length=compact ? 0.71 : 0.803
         let skeleton=SCNNode()
         root.addChildNode(skeleton)
         bones=asset.pivots.map { _ in
@@ -157,7 +173,7 @@ final class Sidearm {
         render(.idle,0,aim:0)
     }
 
-    var muzzle:V { bones[data.frame].simdConvertPosition(V(0,-0.081,-0.803),to:nil) }
+    var muzzle:V { bones[data.frame].simdConvertPosition(V(0,-0.081,-length),to:nil) }
 
     // Interpolate the source at 24 fps. The rear and front iron sights share
     // y=0, so the fully raised pose has no sway, offset or artificial reticle.

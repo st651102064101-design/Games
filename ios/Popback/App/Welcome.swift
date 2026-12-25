@@ -82,6 +82,7 @@ struct Portrait: View {
 }
 
 struct Credits: View {
+    @State private var soundNotes = false
     let close: () -> Void
     var body: some View {
         GeometryReader { g in
@@ -107,6 +108,21 @@ struct Credits: View {
                             Link("CC BY 4.0",destination:URL(string:"https://creativecommons.org/licenses/by/4.0/")!)
                             Text("ดัดแปลงสำหรับเกม")
                         }.font(.caption).tint(ice)
+                        Button("เครดิตเสียงและสิทธิ์การใช้งาน") { soundNotes=true }
+                            .font(.footnote.bold()).tint(ice)
+                            .sheet(isPresented:$soundNotes) {
+                                NavigationStack {
+                                    ScrollView {
+                                        let file=Bundle.main.bundleURL.appendingPathComponent("Sidearm/SOUND_CREDITS.txt")
+                                        Text((try? String(contentsOf:file,encoding:.utf8)) ?? "")
+                                            .font(.system(.footnote,design:.monospaced))
+                                            .textSelection(.enabled).padding(24)
+                                    }
+                                    .navigationTitle("เครดิตเสียง")
+                                    .navigationBarTitleDisplayMode(.inline)
+                                    .toolbar { Button("ปิด") { soundNotes=false } }
+                                }
+                            }
                     }.frame(maxWidth: 414, alignment: .leading)
                 }
                 .padding(.horizontal, 34)

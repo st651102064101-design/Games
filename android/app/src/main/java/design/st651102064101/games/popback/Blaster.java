@@ -59,7 +59,7 @@ final class Blaster implements TextureView.SurfaceTextureListener {
 
     void animate(boolean charging, boolean fired, double now) {
         if (fired) kick=now;
-        if (charging && weapon!=Game.Weapon.GRENADE) reload=now;
+        if (charging && !weapon.lob()) reload=now;
     }
 
     void drone(int index, float x, float y, float scale) {

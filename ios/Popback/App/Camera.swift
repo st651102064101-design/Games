@@ -441,7 +441,7 @@ final class SurfaceMarks {
         guard pending.count<remaining else { return }
         var hit:simd_float4x4?
         #if !targetEnvironment(simulator)
-        if let view=view as? ARSCNView, clearSight, weapon != .grenade, let frame=view.session.currentFrame,
+        if let view=view as? ARSCNView, clearSight, !weapon.lob, let frame=view.session.currentFrame,
            case .normal=frame.camera.trackingState, CACurrentMediaTime()-frame.timestamp<0.25 {
             let transform=frame.camera.transform
             let eye=transform.columns.3
@@ -473,9 +473,9 @@ final class SurfaceMarks {
     func confirm(_ view:SCNView?, miss:Bool, weapon:Weapon) {
         guard !pending.isEmpty else { return }
         let sample=pending.removeFirst()
-        guard miss, weapon != .grenade, CACurrentMediaTime()-sample.time<1,
+        guard miss, !weapon.lob, CACurrentMediaTime()-sample.time<1,
               let view, let pose=sample.transform else { return }
-        let size:CGFloat = weapon == .shotgun ? 0.104 : weapon.long ? 0.069 : 0.054
+        let size:CGFloat = weapon.group == 3 ? 0.104 : weapon.long ? 0.069 : 0.054
         let quad=SCNPlane(width:size,height:size)
         let mat=SCNMaterial()
         mat.diffuse.contents=Self.texture

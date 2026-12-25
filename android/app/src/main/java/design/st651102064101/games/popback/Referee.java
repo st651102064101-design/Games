@@ -157,7 +157,7 @@ final class Referee {
                         me.ammo--;
                         if (!active) zone = Game.Zone.MISS;
                         args.put("_1",zone.name().toLowerCase(Locale.ROOT));
-                        if (zone != Game.Zone.MISS) bolts.add(new Bolt(other,me.weapon.damage(zone),now+(me.weapon==Game.Weapon.GRENADE?.65:.14)));
+                        if (zone != Game.Zone.MISS) bolts.add(new Bolt(other,me.weapon.damage(zone),now+(me.weapon.lob()?.65:.14)));
                     }
                     if (!fire || me.ammo == 0) me.reload = now+me.weapon.reload;
                     effect = new JSONObject().put(fire ? "fire" : "reload",args);

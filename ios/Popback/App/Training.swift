@@ -371,7 +371,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
             }
         }
         emit(action)
-        if round.ammo == 0 && weapon != .grenade { feedback(.reload(.host)) }
+        if round.ammo == 0 && !weapon.lob { feedback(.reload(.host)) }
     }
 
     private func emit(_ effect: Effect) {
@@ -401,7 +401,7 @@ struct Training: View {
             case .preparing:
                 ProgressView().tint(.white).allowsHitTesting(false)
             case .playing:
-                TimelineView(.animation(minimumInterval:1/60.0,paused:deck.paused || match.weapon.long || match.weapon == .grenade)) { tick in
+                TimelineView(.animation(minimumInterval:1/60.0,paused:deck.paused || match.weapon.long || match.weapon.lob)) { tick in
                     Blaster(ammo:deck.round.ammo,event:deck.lastEffect,stamp:deck.stamp,side:.host,
                             reducedMotion:reduced,carbine:match.weapon.long,aiming:match.aiming || deck.paused,
                             weapon:match.weapon,walking:deck.gait.moving(ProcessInfo.processInfo.systemUptime),
@@ -433,7 +433,7 @@ struct Training: View {
             deck.weapon=match.weapon
             match.numbers = []
             deck.onHit = { loss, point, time in match.confirmed(loss,point:point,now:time) }
-            deck.open(feedback:match.feedback)
+            deck.open { event in match.feedback(event) }
         }
         .overlay {
             if !deck.paused && (deck.phase == .preparing || deck.phase == .playing) {

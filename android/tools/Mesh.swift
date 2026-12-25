@@ -18,10 +18,10 @@ func pack(_ root:SCNNode,_ name:String,_ rig:Rig?) throws {
             if node === rig.cell { id=3 }
             if node === rig.finger { id=4 }
             if node === rig.thrown { id=5 }
-            if node.name=="front" { id=rig.rifle ? 35:34 }
+            if node.name=="front" { id=rig.rifle || rig.weapon.action=="wheel" ? 35:34 }
             if node.name=="segment", let index=rig.segments.firstIndex(where: { $0 === node }) {
                 // 6...19 move with the pistol slide, 20...33 with the rifle body.
-                id=(rig.rifle ? 20 : 6)+index
+                id=(rig.rifle || rig.weapon.action=="wheel" ? 20 : 6)+index
             }
         }
         if name=="panel",node.name=="segment",let index=digits.firstIndex(where: { $0 === node }) {
@@ -133,9 +133,12 @@ func pack(_ root:SCNNode,_ name:String,_ rig:Rig?) throws {
     print(name,batches.reduce(0){$0+$1.count},"vertices",batches.reduce(0){$0+$1.elements.count/3},"triangles")
     try result.write(to:destination.appendingPathComponent(name+".bin"))
 }
-for item in Weapon.allCases where item.long || item == .grenade {
-    let rig=Rig(carbine:item.long,item:item)
-    try pack(rig.model,"model\(item.rawValue)",rig)
+// Export the gloves, sleeves, optics and counter only once per grip.
+// Bodies stay in Sidearm/Armory for both platforms.
+for (item,name) in [(Weapon.rifle,"long"),(.m2010,"scope"),(.colt,"pistol"),
+                    (.python357,"revolver"),(.grenade,"throw")] {
+    let rig=Rig(carbine:item.long,item:item,kitOnly:true)
+    try pack(rig.model,"grip-"+name,rig)
 }
 // The live sidearm palette moves the whole panel with the GLB slide.
 let plate=SCNNode()

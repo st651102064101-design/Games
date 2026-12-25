@@ -1,0 +1,248 @@
+POPBACK   /   SOUND CREDITS
+Sources from Freesound. Titles, authors and terms follow each cue.
+Edited for the game with excerpting, mono mixing, filtering, gain, fades and layers.
+Weapons sharing a class can share sounds. Recordings, blanks and designed
+effects are used. A model name is not a claim of recording provenance.
+The authors do not endorse the app. CC BY requires retaining attribution.
+
+Weapon       Shot      Reload
+P17          g17       mag
+P12          g19       compact
+AK-47        ak        rifle
+M16          m16       rifle
+MP5          mp5       compact
+M870         pump      pump
+M67          boom      pin
+M1911        colt      mag
+R357         magnum    wheel
+R38          special   wheel
+DE-50        magnum    mag
+M9           nine      compact
+MAC-10       colt      compact
+Uzi          uzi       mag
+M1928        colt      rifle
+MP7          mp5       compact
+Vector       colt      mag
+M4A1         m4        rifle
+G3           g3        rifle
+FAMAS        m16       rifle
+SCAR-H       g3        rifle
+AKS-74U      aks       rifle
+AUG          m16       rifle
+SPAS-12      spas      pump
+AA-12        spas      box
+Coach        twin      break
+M2010        sniper    bolt
+R700         r700      bolt
+SVD          ak        rifle
+M82          bmg       box
+M60          belt      box
+M249         saw       box
+RPD          ak        box
+M134         mini      box
+M203         m203      tube
+MGL          mk19      tube
+RPG-7        rocket    tube
+Mk 2         boom      pin
+CTS 7290     flash     pin
+Signal       signal    pin
+
+For details on the public-domain footage excerpts by qubodup see
+Spc. Stephen Wright, National Guard Marksmanship Training Center (2019),
+https://www.dvidshub.net/video/669100/
+Sgt. Max Elliott, U.S. Army V Corps (2026), https://www.dvidshub.net/video/1005552/
+
+glock17_02.wav  /  gezortenplotz
+https://freesound.org/people/gezortenplotz/sounds/34982/
+https://creativecommons.org/licenses/by/3.0/
+g170, g171
+
+glock_rapid_fire.wav  /  kante
+https://freesound.org/people/kante/sounds/35800/
+https://creativecommons.org/licenses/by/3.0/
+g190, g191
+
+hv_uzi.wav  /  wildweasel
+https://freesound.org/people/wildweasel/sounds/39040/
+https://creativecommons.org/licenses/by/4.0/
+uzi0, uzi1
+
+308_rifle_02.wav  /  gezortenplotz
+https://freesound.org/people/gezortenplotz/sounds/43756/
+https://creativecommons.org/licenses/by/3.0/
+r7000, r7001
+
+357Mag.wav  /  Jon285
+https://freesound.org/people/Jon285/sounds/49512/
+https://creativecommons.org/publicdomain/zero/1.0/
+magnum0, magnum1
+
+glock.wav  /  hiramjustus
+https://freesound.org/people/hiramjustus/sounds/55340/
+https://creativecommons.org/publicdomain/zero/1.0/
+load_mag
+
+minigun_ver1.wav  /  rob762x51
+https://freesound.org/people/rob762x51/sounds/85246/
+https://creativecommons.org/publicdomain/zero/1.0/
+mini0, mini1
+
+Rifle Gun Shot AK47. close recording in a shooting range.  /  felix.blume
+https://freesound.org/people/felix.blume/sounds/136399/
+https://creativecommons.org/publicdomain/zero/1.0/
+ak0, ak1
+
+M203 Grenade Launcher 1  /  qubodup
+https://freesound.org/people/qubodup/sounds/162402/
+https://creativecommons.org/publicdomain/zero/1.0/
+m2030, m2031
+
+Rossi-Revolver_96kHz-24bit.wav  /  ermfilm
+https://freesound.org/people/ermfilm/sounds/162432/
+https://creativecommons.org/licenses/by/4.0/
+load_wheel
+
+Berretta 9mm Quick Reload & Single Cock.wav  /  Paul368
+https://freesound.org/people/Paul368/sounds/169194/
+https://creativecommons.org/licenses/by/4.0/
+load_compact
+
+Mk 19 Auto Grenade Launcher.flac  /  qubodup
+https://freesound.org/people/qubodup/sounds/182792/
+https://creativecommons.org/publicdomain/zero/1.0/
+mk190, mk191
+
+50 Caliber MG.flac  /  qubodup
+https://freesound.org/people/qubodup/sounds/183656/
+https://creativecommons.org/publicdomain/zero/1.0/
+bmg0, bmg1
+
+Shotgun Shots.flac  /  qubodup
+https://freesound.org/people/qubodup/sounds/184418/
+https://creativecommons.org/publicdomain/zero/1.0/
+twin0, twin1
+
+M-327 Mortar Shots.flac  /  qubodup
+https://freesound.org/people/qubodup/sounds/187542/
+https://creativecommons.org/publicdomain/zero/1.0/
+rocket0, rocket1
+
+9mm Shot in the Forest-Augmented Attack  /  hendmik
+https://freesound.org/people/hendmik/sounds/197320/
+https://creativecommons.org/licenses/by/4.0/
+nine0, nine1
+
+MP5 Submachine gun in doorway.aif  /  Franki-01234
+https://freesound.org/people/Franki-01234/sounds/201667/
+https://creativecommons.org/publicdomain/zero/1.0/
+mp50, mp51
+
+M1911_Outdoor_Echo.mp3  /  MaxWiley
+https://freesound.org/people/MaxWiley/sounds/249883/
+https://creativecommons.org/licenses/by/3.0/
+colt0
+
+Real shotgun (shot & reload)  /  Carmelomike
+https://freesound.org/people/Carmelomike/sounds/255215/
+https://creativecommons.org/licenses/by/4.0/
+load_pump, pump0, pump1
+
+Real M16 (shot)  /  Carmelomike
+https://freesound.org/people/Carmelomike/sounds/255217/
+https://creativecommons.org/licenses/by/4.0/
+m160, m161
+
+M4 Assault rifle firing.wav  /  mnslugger20
+https://freesound.org/people/mnslugger20/sounds/259758/
+https://creativecommons.org/publicdomain/zero/1.0/
+m40, m41
+
+AR15 Various Sounds  /  wadaltmon
+https://freesound.org/people/wadaltmon/sounds/263513/
+https://creativecommons.org/publicdomain/zero/1.0/
+load_box, load_rifle
+
+Bouncing Shell Casings (Various Sizes)  /  GryffDavid
+https://freesound.org/people/GryffDavid/sounds/318964/
+https://creativecommons.org/publicdomain/zero/1.0/
+Ejected shell layers and reloads
+
+Mosin Nagant Bolt Action Cycle  /  Zott820
+https://freesound.org/people/Zott820/sounds/370345/
+https://creativecommons.org/publicdomain/zero/1.0/
+load_box
+
+Bolt Action Rifle Reload  /  AugustSandberg
+https://freesound.org/people/AugustSandberg/sounds/508747/
+https://creativecommons.org/publicdomain/zero/1.0/
+load_bolt, load_break
+
+Short Barrel AK 47 Firing  /  dwightsabeast
+https://freesound.org/people/dwightsabeast/sounds/553848/
+https://creativecommons.org/licenses/by/3.0/
+aks0, aks1
+
+Taurus G2c Misc. Foley  /  NoonerBear
+https://freesound.org/people/NoonerBear/sounds/589844/
+https://creativecommons.org/publicdomain/zero/1.0/
+load_compact, load_mag
+
+CTS 7290.wav  /  areniporgen
+https://freesound.org/people/areniporgen/sounds/693421/
+https://creativecommons.org/publicdomain/zero/1.0/
+flash0, flash1, signal0, signal1
+
+Shotgun_shots_at_different_cartridge_loads_1  /  TheGreenEyedGhost
+https://freesound.org/people/TheGreenEyedGhost/sounds/707794/
+https://creativecommons.org/publicdomain/zero/1.0/
+spas0, spas1
+
+Heckler & Koch G3  /  areniporgen
+https://freesound.org/people/areniporgen/sounds/712577/
+https://creativecommons.org/publicdomain/zero/1.0/
+g30, g31
+
+Inserting a rocket into an RPG-7 rocket launcher; full sequence  /  serøutōnin//deprivəd
+https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/725401/
+https://creativecommons.org/publicdomain/zero/1.0/
+load_tube
+
+Colt 1911  /  areniporgen
+https://freesound.org/people/areniporgen/sounds/740897/
+https://creativecommons.org/publicdomain/zero/1.0/
+colt1
+
+Real explosion recording (new year's eve, no effects)  /  modusmogulus
+https://freesound.org/people/modusmogulus/sounds/784163/
+https://creativecommons.org/publicdomain/zero/1.0/
+boom0, boom1, signal0, signal1
+
+Revolver Gunshots  /  C-V
+https://freesound.org/people/C-V/sounds/835200/
+https://creativecommons.org/publicdomain/zero/1.0/
+special0, special1
+
+Machine Gun Burst Loop Middle (10 Shots)  /  qubodup
+https://freesound.org/people/qubodup/sounds/854643/
+https://creativecommons.org/publicdomain/zero/1.0/
+belt0, belt1, saw0, saw1
+
+Pushing 50 Cal BMG Round into Magazine  /  qubodup
+https://freesound.org/people/qubodup/sounds/855580/
+https://creativecommons.org/publicdomain/zero/1.0/
+load_break
+
+Fumbling to Put Sniper Bullets in a Box Mag  /  qubodup
+https://freesound.org/people/qubodup/sounds/855600/
+https://creativecommons.org/publicdomain/zero/1.0/
+load_bolt
+
+Sniper Shot in Field 2 (M2010 Enhanced Sniper Rifle ESR)  /  qubodup
+https://freesound.org/people/qubodup/sounds/855607/
+https://creativecommons.org/publicdomain/zero/1.0/
+sniper0, sniper1
+
+An M60 machine gun being fully reloaded with the chain being replaced and top clamped shut // one take  /  serøutōnin//deprivəd
+https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/881369/
+https://creativecommons.org/publicdomain/zero/1.0/
+load_box
