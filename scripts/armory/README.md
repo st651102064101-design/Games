@@ -1,0 +1,64 @@
+# Popback Armory 0.6.5
+
+[ดาวน์โหลดชุดโมเดล](https://github.com/st651102064101-design/Games/releases/download/popback-v0.6.5/Popback-Armory-0.6.5.zip) · [ชมคลิปพร้อมเสียง](https://github.com/st651102064101-design/Games/releases/download/popback-v0.6.5/Popback-Armory-0.6.5.mp4) · [ดูภาพตัวอย่าง](https://github.com/st651102064101-design/Games/releases/download/popback-v0.6.5/Armory-Studio.jpg)
+
+ในเกม แตะ **เล่นคนเดียว → รูปปืน** หรือแตะรูปอาวุธในห้องก่อนกดพร้อม เลือกหมวด แตะภาพ กด **ฟังเสียง** แล้วเลือก **ใช้อาวุธนี้** แตะยิงหนึ่งนัด กดนิ่งเพื่อยิงต่อเนื่อง ปล่อยหรือลากเพื่อหยุด เมื่อเติมกระสุนเสร็จให้กดใหม่ ของขว้างใช้การแตะทีละลูก
+
+## เปิดดูโมเดล
+
+แตก ZIP แล้วเปิดไฟล์ GLB ในโปรแกรมที่อ่าน glTF 2.0 ได้ เช่น Blender เลือก **File → Import → glTF 2.0** หากต้องการดูมือและการเคลื่อนปืน ให้ลอง `First-person/03-M16.glb` ใช้กล้องในไฟล์แล้วเลือกแอนิเมชันทีละคลิป หากต้องการหมุนดูอาวุธทั้งชิ้น ให้เปิดชื่อเดียวกันใน `Models`
+
+| โฟลเดอร์ | เนื้อหา |
+|---|---|
+| Models | อาวุธเต็มชิ้น 40 รายการ แบ่งเป็น 8 หมวด |
+| First-person | 40 มุมมองพร้อมท่าจับและกล้อง ชิ้นส่วนท้ายปืนบางส่วนย่อหรือตัดเพื่อให้เห็นศูนย์ชัด |
+| Previews | ภาพพื้นโปร่งใส 760 × 328 จำนวน 40 ภาพที่ใช้ในเมนู |
+| Props | 13 ชิ้น เช่น ลังกระสุน กล่องลูกซอง แม็กกาซีน สายกระสุน กล้องเล็ง และอุปกรณ์ทีมสำหรับจัดฉาก |
+| Effects | แสงปากกระบอก 3 แบบ ปลอก 3 แบบ และแนวกระสุน รวม 7 โมเดลแยก |
+| Sounds | เสียงยิงหรือขว้าง 80 ไฟล์ สลับกัน 2 เสียงต่อรุ่น และเสียงเติมกระสุน 13 แบบ |
+| weapons.csv | รหัสอาวุธ ชื่อ หมวด ความจุ ดาเมจ ระยะเวลาต่อนัด และรหัสเสียงในเกม |
+
+ภาพ Showcase.jpg จัดแสงและเรนเดอร์ใน Blender วิดีโอแสดง 8 ตัวอย่างจากตัวแสดงภาพของเกมโดยใช้ฉากกลาง แสงและฉากหลังในแอปขึ้นกับกล้องมือถือ ตัวเลขบนปืนในไฟล์ GLB เป็นเลขตอนกระสุนเต็ม ในแอปตัวเลข สี แสงปืน ปลอกกระสุนและวิถีกระสุนเปลี่ยนตามการเล่น อุปกรณ์จัดฉากใน Props ไม่มีปุ่มใช้งานในเกม
+
+## Animation and audio
+
+Each GLB is self-contained. Coordinates use +Y up and −Z forward in viewmodel units. The first-person camera is named Player, with a 52° vertical field of view and a 16∶9 aspect ratio. Models and First-person share a numeric prefix and metadata in `asset.extras`. These are glTF files for import, with no Unreal Engine project or Fab package included.
+
+- P17 and P12 use skeletal animation with Idle, Draw, StartWalk, Walk, StopWalk, Fire, Reload, Holster and Aim.
+- Other firearms have separate moving parts with Idle, Draw, Walk, Fire, Reload and Aim. Throws replace the final three with Throw, Replenish and Ready.
+- The two presentations together have 492 animation clips. The 13 props and seven effects are static geometry. In the app the effect system places and moves the shot effects during play.
+- Each report uses `Sounds/<report>0.wav` and `Sounds/<report>1.wav`. Reloads use `Sounds/load_<handling>.wav`. For throwables the pin and delayed explosion are part of the same cue. WAV files are mono PCM16 at 44.1 kHz.
+- The game intervals in weapons.csv are for play balance. A press held still starts repeating after 145 ms. A tap produces one shot. Dragging moves a control and cancels repeat. Release, pause, loss of input or a reload ends that press.
+
+### Credits and reuse
+
+Keep NOTICE.txt and SOUND_CREDITS.txt with redistributed assets and credit the relevant authors. P17 and P12 adapt [AnimatedPistol by JUST](https://sketchfab.com/3d-models/animatedpistol-d52bd01ee951440294a73c40c830a541) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes include the rig conversion, camera, materials, timing, sights and round counter. The additional meshes, previews, props and motion tracks were authored for Popback using the supplied images as visual references.
+
+The 56 Freesound sources include recordings, blanks, handling foley and designed effects. Edits include trimming, EQ, mono mixing, layering and gain. See SOUND_CREDITS.txt for individual source links, creators, license versions and substitutions. For example the AUG shares an M4A1 recording, the FAMAS uses M16 material and the MP5 uses blanks. Model labels describe the game inventory. They do not certify the origin of each recording.
+
+## Rebuild from the Games repository
+
+Run from the repository root with Python 3, NumPy, SciPy and Pillow. The prebuilt mobile data lives in `ios/Popback/Resources/Sidearm` and is packaged by both platforms. The rig, textures and grip data are already included. The app does not need Blender, a network download or these scripts to open the armory.
+
+```sh
+python3 scripts/armory/catalog.py --check
+python3 scripts/armory/verify.py
+python3 scripts/armory/export.py build/armory
+npm install --prefix build/verify gltf-validator@2.0.0-dev.3.10
+NODE_PATH="$PWD/build/verify/node_modules" node scripts/armory/check-glb.cjs build/armory
+```
+
+To compare packaged resources, pass one or more APKs, locally signed IPAs or Popback iOS source ZIPs as arguments to verify.py. The script checks the catalog files, index ranges, normals, motion lengths, audio onset and peak levels, credits and exact contents of the shipped Sidearm directory.
+
+When changing the assets, keep existing network IDs stable. Run catalog.py without `--check` to update Swift, Java and the platform tables. The following commands rebuild the individual outputs. Run export.py again afterwards. Rendering uses Blender's Python module (tested with bpy 5.2.6). On supported Apple GPUs add `--gpu METAL`. Generating sounds requires the locally licensed source recordings listed in sources.tsv decoded to mono 44.1 kHz signed PCM16 and named by Freesound ID, for example `34982.wav`.
+
+```sh
+python3 scripts/armory/arsenal.py
+python3 scripts/armory/motion.py
+python3 scripts/armory/effects.py
+python3 scripts/armory/studio.py --samples 36
+python3 scripts/armory/sound.py /path/to/recordings
+python3 scripts/armory/showcase.py build/armory/Showcase.jpg --width 2560 --samples 64
+```
+
+The preview reel uses macOS, SceneKit, Xcode, FFmpeg and the Python audio dependencies. Run `PYTHON=python3 scripts/armory/demo.sh build/armory.mp4` with the output directory already created.
