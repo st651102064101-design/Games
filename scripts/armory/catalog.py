@@ -86,6 +86,17 @@ def update():
 '''
     write(ANDROID / "Game.java", "    enum Weapon {", "        int ammoBand", java)
 
+    groups = ["ปืนพก", "ปืนกลมือ", "ไรเฟิล", "ลูกซอง", "สไนเปอร์", "ปืนกลหนัก", "เครื่องยิง", "ระเบิด"]
+    table = ["| หมวด | อาวุธ | นัด | ดาเมจลำตัว | ช่วงห่าง (ms) | เติม (วินาที) |",
+             "|---|---|---:|---:|---:|---:|"]
+    for item in sorted(GUNS, key=lambda g: int(g["group"])):
+        delay = item["ms"] if item["ms"] != "0" else "แตะ"
+        name = item["name"] + (" (เริ่มต้น)" if item["id"] == "0" else "")
+        table.append(f'| {groups[int(item["group"])]} | {name} | {item["rounds"]} | '
+                     f'{item["damage"]} | {delay} | {item["reload"]} |')
+    for target in (IOS, ROOT / "android"):
+        write(target / "README.md", "| หมวด |", "P17 ลด HP", "\n".join(table) + "\n\n")
+
 
 if __name__ == "__main__":
     update()
