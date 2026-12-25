@@ -222,7 +222,7 @@ struct Armory: View {
                     }
                 }.padding(.bottom,8)
             }
-            .onAppear { reader.scrollTo(selected,anchor:.center) }
+            .onAppear { reader.scrollTo(selected,anchor:.top) }
             .onChange(of:filter) { _,_ in if let first=choices.first { reader.scrollTo(first,anchor:.top) } }
         }
     }

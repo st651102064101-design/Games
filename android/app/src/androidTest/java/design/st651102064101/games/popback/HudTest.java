@@ -95,7 +95,16 @@ public class HudTest {
                         rig[0].drone(0,198,110,.96f);
                         rig[0].draw(720,360,Game.clock(),item==Game.Weapon.M16,item.capacity);
                     });
-                    if (item==Game.Weapon.P17 || item==Game.Weapon.P12) {
+                    if (!item.rigged()) {
+                        // Drive the opening pose with several timestamps as a game would.
+                        for (int frame=0;frame<3;frame++) {
+                            Thread.sleep(165);
+                            activity.onActivity(owner -> {
+                                rig[0].drone(0,198,110,.96f);
+                                rig[0].draw(720,360,Game.clock(),item==Game.Weapon.M16,item.capacity);
+                            });
+                        }
+                    } else {
                         // Allow the asynchronous GPU upload, then finish the draw animation.
                         if (item==Game.Weapon.P17) Thread.sleep(1300);
                         for(int j=0;j<8;j++) {

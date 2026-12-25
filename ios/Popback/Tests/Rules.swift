@@ -125,6 +125,49 @@ struct Rules {
         print("PASS: drag, collision guard, header limits and resizing")
     }
 
+    static func weaponTracks() {
+        precondition(Weapon.allCases.count==40 && Set(Weapon.allCases.map(\.group)).count==8)
+        for gun in Weapon.allCases {
+            var motion=WeaponMotion(gun)
+            precondition(gun.ammoBand(gun.capacity)==3 && gun.ammoBand(0)==0)
+            precondition(abs(motion.length(.reload)-gun.reload)<0.0001)
+            for clip in WeaponMotion.Clip.allCases {
+                let span=motion.length(clip)
+                precondition(span>0)
+                for index in 0...60 {
+                    motion.sample(clip,at:span*Double(index)/60)
+                    precondition(motion.values.allSatisfy { $0.isFinite && abs($0)<7 })
+                }
+                precondition(motion.values.allSatisfy { abs($0)<0.00001 })
+            }
+            motion.sample(.fire,at:0.04)
+            if !gun.lob { precondition(motion.values[16]>0 && motion.values[3]>0) }
+            if gun.action=="bolt" {
+                motion.sample(.fire,at:0.47)
+                precondition(motion.values[15]>0.14 && motion.values[20]>0.55)
+            }
+            if gun == .shotgun {
+                motion.sample(.fire,at:0.31)
+                precondition(motion.values[17]>0.19 && motion.values[8]==motion.values[17])
+            }
+            motion.sample(.reload,at:gun.reload*0.45)
+            if gun == .coach { precondition(motion.values[18] < -0.52) }
+            if gun.action=="wheel" { precondition(motion.values[19]>0.5 && motion.values[12] < -0.1) }
+            for frame in 0...40 {
+                motion.update(now:Double(frame)/60,walking:true,aimed:frame>=20,
+                              paused:false,reduced:false,shot:false,reload:false)
+            }
+            precondition(motion.sight==1 && motion.values.allSatisfy { $0==0 })
+            motion.update(now:0.7,walking:false,aimed:true,paused:false,reduced:false,shot:true,reload:false)
+            motion.update(now:0.74,walking:false,aimed:true,paused:false,reduced:false,shot:false,reload:false)
+            precondition(motion.spin>0 && motion.values[3]>0)
+            let age=motion.shotAge
+            motion.update(now:1,walking:false,aimed:false,paused:true,reduced:false,shot:false,reload:false)
+            precondition(age==motion.shotAge && motion.values.allSatisfy { $0==0 })
+        }
+        print("PASS: motion library, grip contacts, bolt, wheel, slide, pause, aligned sights and full magazines")
+    }
+
     static func heldFire() {
         var press = TriggerPress()
         for gun in Weapon.allCases {
@@ -151,6 +194,7 @@ struct Rules {
 
     static func main() throws {
         heldFire()
+        weaponTracks()
         tiltGesture()
         playControls()
         var gait=Gait()

@@ -20,7 +20,7 @@ final class ModelRenderer {
         attribute vec2 uv;
         uniform mat4 projection, model, joint;
         uniform vec4 pose, action;
-        uniform vec3 moving;
+        uniform vec4 moving;
         uniform float segments[14];
         uniform float aimed;
         uniform vec3 led;
@@ -35,19 +35,26 @@ final class ModelRenderer {
             texCoord=uv;
             surface=finish;
             if (kind==0) {
-                if (part==1.0 || part==34.0 || (part>=6.0 && part<20.0)) p.z+=0.088*pose.x;
+                if (part==1.0 || part==34.0 || (part>=6.0 && part<20.0)) {
+                    p.z+=pose.x;
+                    if (part==1.0 && moving.w!=0.0) {
+                        mat2 handle=mat2(cos(moving.w),sin(moving.w),-sin(moving.w),cos(moving.w));
+                        p.xy=handle*p.xy;
+                        n.xy=handle*n.xy;
+                    }
+                }
                 if (part==2.0) {
                     p=(joint*vec4(p,1.0)).xyz;
                     n=mat3(joint)*n;
                 }
-                if (part==3.0) p+=moving*pose.y;
+                if (part==3.0) p+=moving.xyz;
                 if (part==36.0 || part==39.0) {
                     float a=part==36.0 ? pose.w : action.x;
                     vec2 c=part==36.0 ? vec2(0.) : vec2(0.,action.y);
                     mat2 rot=mat2(cos(a),sin(a),-sin(a),cos(a));
                     p.xy=rot*(p.xy-c)+c;
                     n.xy=rot*n.xy;
-                    if(part==39.0) p.x-=.144*pose.y;
+                    if (part==39.0) p.x+=moving.x;
                 }
                 if (part==37.0) p.z+=action.z;
                 if (part==38.0) {
@@ -55,7 +62,7 @@ final class ModelRenderer {
                     p.yz=rot*(p.yz-vec2(-.06,-.26))+vec2(-.06,-.26);
                     n.yz=rot*n.yz;
                 }
-                if (part==4.0) p+=vec3(-0.005,-0.006,0.054)*pose.x;
+                if (part==4.0) p+=vec3(-0.005,-0.006,0.054)*pose.y;
             } else if (kind==1) {
                 if (part==1.0) {
                     p=(joint*vec4(p,1.0)).xyz;
@@ -71,6 +78,7 @@ final class ModelRenderer {
             }
             vec4 eye=model*vec4(p,1.0);
             gl_Position=projection*eye;
+            if (kind==0 && part==3.0 && moving.z<-.74) gl_Position=vec4(0.,0.,2.,1.);
             if (kind==0 && part==5.0 && pose.z>0.5) gl_Position=vec4(0.,0.,2.,1.);
             N=normalize(mat3(model)*n);
             V=-eye.xyz;
@@ -151,6 +159,7 @@ final class ModelRenderer {
     private Game.Weapon equipped;
     private Mesh drone,bullet,panel;
     private Sidearm pistol;
+    private WeaponMotion motion;
     private final int program;
 
     static int shader(int type,String source) {
@@ -258,10 +267,6 @@ final class ModelRenderer {
         }
     }
 
-    private static float smooth(double t,double lo,double hi) {
-        float f=(float)Math.max(0,Math.min(1,(t-lo)/(hi-lo)));
-        return f*f*(3-2*f);
-    }
     static void rotate(float[] m,float x,float y,float z) {
         Matrix.rotateM(m,0,z*57.29578f,0,0,1);
         Matrix.rotateM(m,0,y*57.29578f,0,1,0);
@@ -292,7 +297,8 @@ final class ModelRenderer {
             counter(f.ammo(),item);
             panel.draw(0);
             pistol.barrel(model);
-        } else drawLongGunOrGrenade(f,item,lob,rifle,t);
+        } else drawLongGunOrGrenade(f,item,lob,rifle);
+        if (f.reduced() || f.paused()) return;
         float flight=(float)(lob ? (t-.21)/.44:t/.14);
         if (flight<0 || flight>1) { previousKick=-1; return; }
         from[1]=lob?-.08f:sidearm?-.081f:.03f;
@@ -300,7 +306,7 @@ final class ModelRenderer {
         flight(item,lob,rifle,t,flight);
     }
 
-    private void drawLongGunOrGrenade(Blaster.Frame f,Game.Weapon item,boolean lob,boolean rifle,double t) {
+    private void drawLongGunOrGrenade(Blaster.Frame f,Game.Weapon item,boolean lob,boolean rifle) {
         if (equipped!=item) {
             if (body!=null) body.release();
             body=new Mesh("Sidearm/Armory/"+item.ordinal()+".pbw");
@@ -308,40 +314,32 @@ final class ModelRenderer {
         }
         String grip=lob?"throw":item.scoped()?"scope":rifle?"long":item.action.equals("wheel")?"revolver":"pistol";
         Mesh kit=grips.computeIfAbsent(grip,k->new Mesh("grip-"+k));
-        double r=f.reload()*.9/item.reload;
-        float aim=smooth(f.aim(),0,1), hip=1-aim;
-        float tilt=smooth(r,0,.24)-smooth(r,.57,.89);
-        float drop=smooth(r,.12,.36)-smooth(r,.42,.6);
-        float hand=smooth(r,.025,.22)-smooth(r,.61,.83);
-        float kick=smooth(t,0,.052)-1.13f*smooth(t,.052,.16)+.13f*smooth(t,.16,.27);
-        kick*=item.recoil;
-        float slide=smooth(t,0,.048)-smooth(t,.048,.133);
+        if (motion==null) motion=new WeaponMotion(assets);
+        motion.update(f);
+        float[] p=motion.values;
+        float aim=motion.sight,hip=1-aim;
         Matrix.setIdentityM(model,0);
         if (lob) {
-            float wind=smooth(t,0,.13)-smooth(t,.13,.25);
-            float reach=smooth(t,.13,.27)-smooth(t,.31,.79);
-            Matrix.translateM(model,0,.29f+.14f*wind-.23f*reach,-.24f+.24f*reach-.12f*wind,-1.41f-.68f*reach);
-            rotate(model,.36f*wind-.46f*reach,.18f,-.22f-.22f*reach);
+            Matrix.translateM(model,0,.29f,-.24f,-1.41f);
+            rotate(model,0,.18f,-.22f);
+        } else if (rifle) {
+            Matrix.translateM(model,0,.45f*hip,-.222f-.051f*hip,-1.60f+.10f*hip);
+            rotate(model,.074f*hip,.265f*hip,.049f*hip);
         } else {
-            if (rifle) {
-                Matrix.translateM(model,0,.45f*hip,-.222f-.051f*hip,-1.60f+.10f*hip);
-                rotate(model,.074f*hip,.265f*hip,.049f*hip);
-            } else {
-                Matrix.translateM(model,0,.302f*hip,-.17f-.03f*hip,-1.36f-.045f*hip);
-                rotate(model,.077f*hip,.337f*hip,.055f*hip);
-            }
-            float snap=smooth(r,.55,.60)-smooth(r,.60,.67);
-            Matrix.translateM(model,0,.139f*tilt,.142f*tilt+.022f*snap+.017f*kick,.058f*kick-.233f*tilt);
-            rotate(model,.045f*tilt+.106f*kick,.45f*tilt+.009f*kick,.21f*tilt+.018f*kick);
+            Matrix.translateM(model,0,.302f*hip,-.17f-.03f*hip,-1.36f-.045f*hip);
+            rotate(model,.077f*hip,.337f*hip,.055f*hip);
         }
+        Matrix.translateM(model,0,p[0],p[1],p[2]);
+        rotate(model,p[3],p[4],p[5]);
         Matrix.setIdentityM(joint,0);
-        Matrix.translateM(joint,0,-.056f*hand,-.247f*hand-.352f*drop,(rifle?.598f:.139f)*hand+.11f*drop);
-        rotate(joint,.04f*hand,-.21f*hand,.18f*hand);
-        glUniform4f(uPose,slide,drop,t>=.21 && t<.72 ? 1:0,0);
+        Matrix.translateM(joint,0,p[6],p[7],p[8]);
+        rotate(joint,p[9],p[10],p[11]);
+        boolean empty=lob && f.ammo()==0 && (f.reduced() || motion.shotAge>=.21);
+        glUniform4f(uPose,p[15],p[16],empty?1:0,motion.spin);
         glUniform1f(uAimed,aim);
         counter(f.ammo(),item);
-        glUniform4f(uAction,0,0,0,0);
-        glUniform3f(uMoving,0,-.385f,.114f);
+        glUniform4f(uAction,p[19],item.action.equals("wheel")?-.002f:-.102f,p[17],p[18]);
+        glUniform4f(uMoving,p[12],p[13],p[14],p[20]);
         body.draw(0);
         kit.draw(0);
     }

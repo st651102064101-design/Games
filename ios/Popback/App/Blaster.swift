@@ -35,6 +35,7 @@ struct Blaster: UIViewRepresentable {
         let weapon: Weapon
         let rifle: Bool
         var aimed = false
+        private var motion:WeaponMotion
         private(set) var segments=[SCNNode]()
         private var displayed = -1
 
@@ -107,22 +108,28 @@ struct Blaster: UIViewRepresentable {
             mat.diffuse.contentsTransform = SCNMatrix4MakeScale(.init(repeatU),1,1)
         }
 
-        func stance(_ aim:Bool) {
-            aimed = aim
-            model.childNode(withName:"front",recursively:true)?.isHidden = !aim
+        func stance(_ aim:Bool) { align(aim ? 1:0) }
+        private func align(_ fraction:Float) {
+            let hip=1-fraction
+            let sighted=fraction>=0.94
+            if aimed != sighted {
+                model.childNode(withName:"front",recursively:true)?.isHidden = !sighted
+                aimed=sighted
+            }
             if weapon.lob {
-                rack.position = SCNVector3(0.29,-0.24,-1.41)
-                rack.eulerAngles = SCNVector3(0,0.18,-0.22)
+                rack.simdPosition = V(0.29,-0.24,-1.41)
+                rack.simdEulerAngles = V(0,0.18,-0.22)
             } else if rifle {
-                rack.position = aim ? SCNVector3(0,-0.222,-1.60) : SCNVector3(0.45,-0.273,-1.50)
-                rack.eulerAngles = aim ? SCNVector3(0,0,0) : SCNVector3(0.074,0.265,0.049)
+                rack.simdPosition = V(0.45*hip,-0.222-0.051*hip,-1.60+0.10*hip)
+                rack.simdEulerAngles = V(0.074,0.265,0.049)*hip
             } else {
-                rack.position = aim ? SCNVector3(0,-0.17,-1.36) : SCNVector3(0.302,-0.20,-1.405)
-                rack.eulerAngles = aim ? SCNVector3Zero : SCNVector3(0.077,0.337,0.055)
+                rack.simdPosition = V(0.302*hip,-0.17-0.03*hip,-1.36-0.045*hip)
+                rack.simdEulerAngles = V(0.077,0.337,0.055)*hip
             }
         }
         init(carbine: Bool = false, item:Weapon? = nil, kitOnly:Bool = false) {
             weapon = item ?? (carbine ? .rifle : .pistol)
+            motion = WeaponMotion(weapon)
             rifle = carbine
             let base = scene.rootNode
             camera.camera = SCNCamera()
@@ -204,6 +211,7 @@ struct Blaster: UIViewRepresentable {
                 let mount = rifle || weapon.action == "wheel" ? model:slide
                 segments=FieldKit.receiver(mount,long:rifle,scoped:weapon.scoped)
             }
+            aimed=true
             stance(false)
         }
 
@@ -281,33 +289,41 @@ struct Blaster: UIViewRepresentable {
             light(.omni,410,SCNVector3(1.8,1.2,-2),UIColor(red:0.72,green:0.83,blue:1,alpha:1))
         }
 
-        // The Android renderer follows these same keyframes.
+        // The pose channels come from the same time-sampled tracks as GLES.
         func pose(at time:Double, reload:Bool) {
-            func smooth(_ a:Double,_ b:Double) -> Float {
-                let t=Float(max(0,min(1,(time-a)/(b-a))))
-                return t*t*(3-2*t)
-            }
-            let tilt:Float = reload ? smooth(0,0.24)-smooth(0.57,0.89) : 0
-            let drop:Float = reload ? smooth(0.12,0.36)-smooth(0.42,0.60) : 0
-            let hand:Float = reload ? smooth(0.025,0.22)-smooth(0.61,0.83) : 0
-            let snap:Float = reload ? smooth(0.55,0.60)-smooth(0.6,0.67) : 0
-            var kick:Float = reload ? 0 : smooth(0,0.052)-1.13*smooth(0.052,0.16)+0.13*smooth(0.16,0.27)
-            if rifle { kick *= 0.68 }
-            let slideKick:Float = reload ? 0 : smooth(0,0.048)-smooth(0.048,0.133)
-            model.simdPosition = V(0.139*tilt,0.142*tilt+0.022*snap+0.017*kick,0.058*kick-0.233*tilt)
-            model.simdEulerAngles = V(0.045*tilt+0.106*kick,0.45*tilt+0.009*kick,0.21*tilt+0.018*kick)
-            cell.simdPosition = V(0,-0.385*drop,0.114*drop)
-            support.simdPosition = V(-0.056*hand,-0.247*hand-0.352*drop,(rifle ? 0.598:0.139)*hand+0.11*drop)
-            support.simdEulerAngles = V(0.04*hand,-0.21*hand,0.18*hand)
-            slide.simdPosition = V(0,0,0.088*slideKick)
-            finger.simdPosition = V(-0.005*slideKick,-0.006*slideKick,0.054*slideKick)
-            if weapon.lob {
-                let wind = smooth(0,0.13)-smooth(0.13,0.25)
-                let reach = smooth(0.13,0.27)-smooth(0.31,0.79)
-                model.simdPosition=V(0.14*wind-0.23*reach,0.24*reach-0.12*wind,-0.68*reach)
-                model.simdEulerAngles=V(0.36*wind-0.46*reach,0,-0.22*reach)
-                thrown.isHidden=time>=0.21 && time<0.72
-            }
+            let t=reload ? time*weapon.reload/0.9 : time
+            sample(reload ? .reload:.fire,at:t)
+        }
+        func sample(_ clip:WeaponMotion.Clip,at time:Double) {
+            motion.sample(clip,at:time)
+            applyPose(hide:weapon.lob && clip == .fire && time>=0.21 && time<0.76)
+        }
+        private func applyPose(hide:Bool) {
+            let f=motion.values
+            model.simdPosition=V(f[0],f[1],f[2])
+            model.simdEulerAngles=V(f[3],f[4],f[5])
+            support.simdPosition=V(f[6],f[7],f[8])
+            support.simdEulerAngles=V(f[9],f[10],f[11])
+            let pivot:Float = weapon.action=="wheel" ? -0.002:-0.102
+            wheel.simdPosition=V(f[12]+pivot*sin(f[19]),pivot*(1-cos(f[19])),0)
+            wheel.simdEulerAngles.z=f[19]
+            cell.simdPosition=V(f[12],f[13],f[14])
+            if weapon == .rpg { cell.isHidden=f[14] < -0.74 }
+            slide.simdPosition=V(0,0,f[15])
+            slide.simdEulerAngles.z=f[20]
+            finger.simdPosition=V(-0.005,-0.006,0.054)*f[16]
+            rotor.simdEulerAngles.z=motion.spin
+            pump.simdPosition.z=f[17]
+            let c=cos(f[18]),s=sin(f[18])
+            hinge.simdEulerAngles.x=f[18]
+            hinge.simdPosition=V(0,-0.06*(1-c)-0.26*s,-0.26*(1-c)+0.06*s)
+            thrown.isHidden=hide
+        }
+        func update(now:Double,walking:Bool,aiming:Bool,paused:Bool,reduced:Bool,shot:Bool,reload:Bool,ammo:Int) {
+            motion.update(now:now,walking:walking,aimed:aiming,paused:paused,
+                          reduced:reduced,shot:shot,reload:reload && !weapon.lob)
+            align(motion.sight)
+            applyPose(hide:weapon.lob && ammo==0 && (reduced || motion.shotAge>=0.21))
         }
         private typealias V = SIMD3<Float>
         func launch() {
@@ -345,14 +361,6 @@ struct Blaster: UIViewRepresentable {
             }
             bullet.runAction(.sequence([.wait(duration:lob ? 0.21:0),travel,.removeFromParentNode()]))
         }
-        func animate(reload: Bool) {
-            model.removeAction(forKey:"change")
-            let duration = reload ? weapon.reload : (weapon.lob ? 0.82:0.27)
-            let animation = SCNAction.customAction(duration:duration) { [weak self] _, elapsed in
-                self?.pose(at:Double(elapsed)*(reload ? 0.9/duration : 1),reload:reload)
-            }
-            model.runAction(animation,forKey:"change")
-        }
     }
     func makeCoordinator() -> Rig { Rig(carbine:carbine,item:weapon) }
     func makeUIView(context: Context) -> SCNView {
@@ -368,45 +376,29 @@ struct Blaster: UIViewRepresentable {
     func updateUIView(_ view: SCNView, context: Context) {
         let rig = context.coordinator
         rig.showAmmo(ammo)
-        if let pistol=rig.sidearm {
-            var shot=false, reload=false
-            if stamp > rig.lastEvent {
-                rig.lastEvent=stamp
-                switch event {
-                case .fire(let who, _) where who == side:
-                    shot=true
-                    reload=ammo==0
-                case .reload(let who) where who == side: reload=true
-                default: break
-                }
+        var shot=false, reload=false
+        if stamp > rig.lastEvent {
+            rig.lastEvent=stamp
+            switch event {
+            case .fire(let who, _) where who == side:
+                shot=true
+                reload=ammo==0
+            case .reload(let who) where who == side: reload=true
+            default: break
             }
-            SCNTransaction.begin()
-            SCNTransaction.disableActions=true
+        }
+        SCNTransaction.begin()
+        SCNTransaction.disableActions=true
+        rig.scene.isPaused=paused
+        if let pistol=rig.sidearm {
             pistol.update(now:time,walking:walking,aimed:aiming,paused:paused,
                           reduced:reducedMotion,shot:shot,reload:reload,duration:weapon.reload)
-            if shot && !reducedMotion { rig.launch() }
-            SCNTransaction.commit()
-            return
+        } else {
+            rig.update(now:time,walking:walking,aiming:aiming,paused:paused,
+                       reduced:reducedMotion,shot:shot,reload:reload,ammo:ammo)
         }
-        if rig.aimed != aiming {
-            SCNTransaction.begin()
-            SCNTransaction.animationDuration = reducedMotion ? 0 : 0.13
-            rig.stance(aiming)
-            SCNTransaction.commit()
-        }
-        guard stamp > rig.lastEvent else { return }
-        rig.lastEvent = stamp
-        guard !reducedMotion else { return }
-        switch event {
-        case .fire(let who, _):
-            if who == side {
-                rig.launch()
-                rig.animate(reload:ammo==0 && !weapon.lob)
-            }
-        case .reload(let who):
-            if who == side { rig.animate(reload: true) }
-        default: break
-        }
+        if shot && !reducedMotion && !paused { rig.launch() }
+        SCNTransaction.commit()
     }
 }
 

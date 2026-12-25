@@ -27,12 +27,14 @@
 		AD91AF04B810B9C4C0000004 /* tutorial.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = A91B2F0BCAC0640E50000004 /* tutorial.mp4 */; };
 		AD91AF04B810B9C4C0000006 /* FieldKit.png in Resources */ = {isa = PBXBuildFile; fileRef = A91B2F0BCAC0640E50000006 /* FieldKit.png */; };
 		AD91AF04B810B9C4C0000007 /* Sidearm in Resources */ = {isa = PBXBuildFile; fileRef = A91B2F0BCAC0640E50000007 /* Sidearm */; };
+		E1A2ADD90AE8352726F15157 /* WeaponMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ACB85BBB11A6CD0151F0F59 /* WeaponMotion.swift */; };
 		E1A2ADD90AE8352726F15152 /* Duel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ACB85BBB11A6CD0151F0F56 /* Duel.swift */; };
 		E9D66AFFBD0B7F6BD3C0CC70 /* charge.wav in Resources */ = {isa = PBXBuildFile; fileRef = D50682E75BCAC933156E1A44 /* charge.wav */; };
 		FD8D80047A828788BD69EB0B /* Camera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 723A17A36E89A6ED21B9E258 /* Camera.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		0ACB85BBB11A6CD0151F0F59 /* WeaponMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeaponMotion.swift; sourceTree = "<group>"; };
 		0ACB85BBB11A6CD0151F0F56 /* Duel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Duel.swift; sourceTree = "<group>"; };
 		35040A9D0DE55B12D644480E /* Blaster.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Blaster.swift; sourceTree = "<group>"; };
 		31040A9D0DE55B12D6444841 /* Armory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Armory.swift; sourceTree = "<group>"; };
@@ -97,6 +99,7 @@
 		5F7F885990EA0030288A5FEA /* Core */ = {
 			isa = PBXGroup;
 			children = (
+				0ACB85BBB11A6CD0151F0F59 /* WeaponMotion.swift */,
 				0ACB85BBB11A6CD0151F0F56 /* Duel.swift */,
 				889AAF7287C89CC8EDE9ADFE /* Room.swift */,
 				B4C4140CDAFAF2BA8FD39CBE /* Target.swift */,
@@ -206,6 +209,7 @@
 				7AC08EF81D25B3C0904E0A7E /* FieldKit.swift in Sources */,
 				7AC08EF81D25B3C0904E0A7F /* Sidearm.swift in Sources */,
 				FD8D80047A828788BD69EB0B /* Camera.swift in Sources */,
+				E1A2ADD90AE8352726F15157 /* WeaponMotion.swift in Sources */,
 				E1A2ADD90AE8352726F15152 /* Duel.swift in Sources */,
 				A762563E124AD18969A0D974 /* Match.swift in Sources */,
 				60D28716FB53E398E23E0729 /* Popback.swift in Sources */,

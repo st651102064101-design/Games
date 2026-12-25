@@ -87,6 +87,38 @@ public class ArmoryTest {
         }
     }
 
+    @Test public void actionsMatchTheMagazineAndSettleAtRest() {
+        var motion=new WeaponMotion(InstrumentationRegistry.getInstrumentation().getTargetContext().getAssets());
+        for (Game.Weapon gun:Game.Weapon.values()) {
+            motion.select(gun);
+            assertEquals(gun.reload,motion.length(WeaponMotion.RELOAD),.0001);
+            assertEquals(3,gun.ammoBand(gun.capacity));
+            assertEquals(0,gun.ammoBand(0));
+            for (int clip=0;clip<5;clip++) {
+                double span=motion.length(clip);
+                assertTrue(span>0);
+                for (int i=0;i<=60;i++) {
+                    motion.sample(clip,span*i/60);
+                    for (float v:motion.values) assertTrue(Float.isFinite(v) && Math.abs(v)<7);
+                }
+                for (float v:motion.values) assertEquals(0,v,.00001);
+            }
+            motion.sample(WeaponMotion.FIRE,.04);
+            if (!gun.lob()) assertTrue(motion.values[16]>0 && motion.values[3]>0);
+            if (gun==Game.Weapon.SHOTGUN) {
+                motion.sample(WeaponMotion.FIRE,.31);
+                assertTrue(motion.values[17]>.19 && motion.values[8]==motion.values[17]);
+            }
+            if (gun.action.equals("bolt")) {
+                motion.sample(WeaponMotion.FIRE,.47);
+                assertTrue(motion.values[15]>.14 && motion.values[20]>.55);
+            }
+            motion.sample(WeaponMotion.RELOAD,gun.reload*.45);
+            if (gun==Game.Weapon.COACH) assertTrue(motion.values[18]<-.52);
+            if (gun.action.equals("wheel")) assertTrue(motion.values[19]>.5 && motion.values[12]<-.1);
+        }
+    }
+
     @Test public void everyChoiceHasImagesAndSound() throws IOException {
         var context=InstrumentationRegistry.getInstrumentation().getTargetContext();
         for (Game.Weapon weapon:Game.Weapon.values()) {

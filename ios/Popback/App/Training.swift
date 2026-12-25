@@ -401,7 +401,7 @@ struct Training: View {
             case .preparing:
                 ProgressView().tint(.white).allowsHitTesting(false)
             case .playing:
-                TimelineView(.animation(minimumInterval:1/60.0,paused:deck.paused || match.weapon.long || match.weapon.lob)) { tick in
+                TimelineView(.animation(minimumInterval:1/60.0,paused:deck.paused)) { tick in
                     Blaster(ammo:deck.round.ammo,event:deck.lastEffect,stamp:deck.stamp,side:.host,
                             reducedMotion:reduced,carbine:match.weapon.long,aiming:match.aiming || deck.paused,
                             weapon:match.weapon,walking:deck.gait.moving(ProcessInfo.processInfo.systemUptime),
