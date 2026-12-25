@@ -24,8 +24,7 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
         this(zone,label,aspect,verified,crowded,capturedAt,null,0);
     }
     Sight miss() { return new Sight(Game.Zone.MISS,label,aspect,verified,crowded,capturedAt,shoulder,span,color); }
-    // Include CameraX exposure and MediaPipe latency. A newer exposure must still
-    // confirm the exact zone before the tap can become a hit.
+    // Bound both camera latency and the time separating the two exposures.
     static final double FRAME_LIMIT = .25;
     // Bound motion by exposure time, independently of processing latency.
     static final double NEXT_EXPOSURE_LIMIT = .23;
@@ -160,25 +159,52 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
         boolean held(double now) { return count >= 3 && now >= last && now-last <= .25; }
     }
 
-    // Preserve tap order while the next camera frame confirms or rejects each hit.
+    Game.Zone confirmed(Sight next,boolean team) {
+        if (zone==Game.Zone.MISS || next.zone==Game.Zone.MISS || !verified || !next.verified ||
+                crowded || next.crowded || shoulder==null || next.shoulder==null ||
+                !(span>0 && next.span>0 && aspect>0 && Math.abs(aspect-next.aspect)<.025) ||
+                (team && (color<0 || color!=next.color)) ||
+                (color>=0 && next.color>=0 && color!=next.color)) return Game.Zone.MISS;
+        float width=Math.min(span,next.span);
+        double motion=Math.hypot(shoulder.x-next.shoulder.x,(shoulder.y-next.shoulder.y)/aspect);
+        if (!(Math.max(span,next.span)<=width*1.5 && motion<=width*.62)) return Game.Zone.MISS;
+        if (zone==next.zone) return zone;
+        if (motion>width*.32 || (zone!=Game.Zone.TORSO && next.zone!=Game.Zone.TORSO)) return Game.Zone.MISS;
+        return zone.damage<next.zone.damage ? zone:next.zone;
+    }
+
+    // The most recent exposure before a tap may still be in the detector when
+    // the player fires. Pair it with the first exposure after the tap.
     static final class ShotQueue {
-        private record Tap(double time, Game.Zone zone,int target) {}
-        private final java.util.ArrayDeque<Tap> pending = new java.util.ArrayDeque<>();
-        void tap(Game.Zone zone, double now) {
-            tap(zone,now,-1);
+        private static final class Tap {
+            final double time;
+            final boolean team;
+            Sight before;
+            Tap(Sight sight,double now,boolean team) {
+                time=now;
+                before=sight;
+                this.team=team;
+            }
         }
-        void tap(Game.Zone zone,double now,int target) {
-            if (pending.size()<32) pending.add(new Tap(now,zone,target));
+        private final java.util.ArrayDeque<Tap> pending = new java.util.ArrayDeque<>();
+        void tap(Sight sight,double now,boolean team) {
+            if (pending.size()<32) pending.add(new Tap(sight,now,team));
         }
         void clear() { pending.clear(); }
         Game.Zone poll(Sight sight, boolean active, double now) {
             Tap shot = pending.peek();
             if (shot == null) return null;
-            boolean eligible = active && shot.zone != Game.Zone.MISS && now-shot.time <= CONFIRM_LIMIT;
-            if (eligible && sight.capturedAt <= shot.time) return null;
+            for (Tap item:pending) {
+                if (sight.capturedAt>item.before.capturedAt && sight.capturedAt<=item.time)
+                    item.before=sight;
+            }
+            boolean eligible = active && now>=shot.time && now-shot.time<=CONFIRM_LIMIT;
+            if (eligible && sight.capturedAt<=shot.time) return null;
             pending.remove();
-            return eligible && (shot.target==-1 || shot.target==sight.color) && sight.capturedAt-shot.time <= NEXT_EXPOSURE_LIMIT &&
-                    sight.damageZone(now) == shot.zone ? shot.zone : Game.Zone.MISS;
+            boolean valid=eligible && sight.capturedAt-shot.time<=NEXT_EXPOSURE_LIMIT &&
+                    sight.capturedAt-shot.before.capturedAt<=.30 &&
+                    shot.before.fresh(shot.time) && sight.fresh(now);
+            return valid ? shot.before.confirmed(sight,shot.team) : Game.Zone.MISS;
         }
     }
 
@@ -206,11 +232,20 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
             return new PointF((a.x+b.x)/2,(a.y+b.y)/2);
         }
         boolean valid() {
-            return width > .043 && Math.abs(points[11].y-points[12].y) < unit*.82 &&
-                    visible(face) && visible(points[11]) && visible(points[12]) &&
-                    visible(points[23]) && visible(points[24]) &&
-                    face.y < shoulder.y && Math.abs(face.x-shoulder.x) < width*.8 &&
-                    Math.min(points[23].y,points[24].y) > shoulder.y+.05;
+            if (!(width>=.024f && Math.abs(points[11].y-points[12].y)<unit*.82f &&
+                    visible(points[11]) && visible(points[12]) && visible(points[23]) && visible(points[24]) &&
+                    Math.min(points[23].y,points[24].y)>shoulder.y+.05f)) return false;
+            // Require both legs for distant people or a face hidden behind a phone.
+            if (width<=.043f || face==null) {
+                if (!leg(points[23],points[25]) || !leg(points[24],points[26])) return false;
+            }
+            return face==null ? width>.043f :
+                    visible(face) && face.y<shoulder.y && Math.abs(face.x-shoulder.x)<width*.8f;
+        }
+        private boolean leg(PointF hip,PointF knee) {
+            if (!visible(knee) || knee.y<hip.y-unit*.15f) return false;
+            double length=Math.hypot(hip.x-knee.x,(hip.y-knee.y)/aspect);
+            return length>=width*.35 && length<=width*2.5;
         }
         private boolean visible(PointF p) {
             return p != null && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
@@ -340,6 +375,7 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
                 return new Sight(Game.Zone.MISS,null,1,false,true,capturedAt);
             }
             List<Candidate> candidates = new ArrayList<>();
+            boolean uncertain=false;
             for (int index=0;index<people.size();index++) {
                 var landmarks = people.get(index);
                 PointF[] points = new PointF[landmarks.size()];
@@ -348,18 +384,35 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
                     if (p.visibility().orElse(0f) >= .32f && p.presence().orElse(0f) >= .32f)
                         points[i] = new PointF(p.x(),p.y());
                 }
-                if (points[11] == null || points[12] == null) continue;
-                Pose pose = new Pose(points,(float)frame.getWidth()/frame.getHeight());
-                if (!pose.valid()) continue;
+                Pose pose=points[11]==null || points[12]==null ? null:
+                        new Pose(points,(float)frame.getWidth()/frame.getHeight());
+                if (pose==null || !pose.valid()) {
+                    if (people.size()>1 && !peripheral(points)) uncertain=true;
+                    continue;
+                }
                 Clothing outfit = pose.clothing(frame);
-                if (outfit == null) continue;
+                if (outfit == null) { uncertain=true; continue; }
                 boolean onPerson = people.size() == masks.size() && coversCenter(masks.get(index));
                 candidates.add(new Candidate(pose,outfit,onPerson));
             }
-            if (people.size() > 1 && people.size() != candidates.size()) {
+            if (uncertain) {
                 return new Sight(Game.Zone.MISS,null,1,false,true,capturedAt);
             }
             return freeAim(candidates,capturedAt);
+        }
+
+        // Only ignore a partial detection when its entire visible bounds
+        // are clearly outside the aiming area. Never relax single-player drills.
+        static boolean peripheral(PointF[] points) {
+            int count=0;
+            float minX=1,maxX=0,minY=1,maxY=0;
+            for (PointF p:points) {
+                if (p==null) continue;
+                count++;
+                minX=Math.min(minX,p.x); maxX=Math.max(maxX,p.x);
+                minY=Math.min(minY,p.y); maxY=Math.max(maxY,p.y);
+            }
+            return count>=3 && (maxX<.30f || minX>.70f || maxY<.20f || minY>.80f);
         }
 
         @Override public void close() { model.close(); }

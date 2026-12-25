@@ -17,10 +17,9 @@ struct Room: Equatable {
     }
 
     init?(code: String) {
-        // iOS joins manual duels only. The drill camera is an Android guest.
-        drill = false
+        drill = code.hasPrefix("popback/drill/3/")
         androidOwner = code.hasPrefix(Self.androidPrefix)
-        let prefix = androidOwner ? Self.androidPrefix : "popback/5/"
+        let prefix = drill ? "popback/drill/3/" : androidOwner ? Self.androidPrefix : "popback/5/"
         guard code.hasPrefix(prefix), code.utf8.count < 80,
               let bytes = Data(base64Encoded: String(code.dropFirst(prefix.count))), bytes.count == 32 else { return nil }
         key = bytes

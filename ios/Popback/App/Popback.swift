@@ -37,7 +37,7 @@ private struct Root: View {
                                        Color(red:0.03,green:0.20,blue:0.21),ink],
                                center:UnitPoint(x:0.746,y:0.52),startRadius:0,endRadius:size.size.width*0.64)
             }.ignoresSafeArea()
-            if match.page == .scanning || (match.page == .arena && !match.game.drill) {
+            if match.page == .scanning || (match.page == .arena && (!match.game.drill || match.isDrillCamera)) {
                 CameraFeed(lens: match.camera, ready: match.cameraReady, duel:match.page == .arena)
                     .id(match.page == .arena)
                     .scaleEffect(match.zoom).ignoresSafeArea().allowsHitTesting(false)
@@ -138,7 +138,7 @@ private struct Root: View {
             WeaponPicker(match:match)
             Button { panel = .training } label: { Action(title:"ฝึกยิงโดรน",symbol:"",color:ice) }
             Button { panel = .menu; match.hostDrill() } label: {
-                Action(title:"ฝึกหลบกับ TC27",symbol:"",color:ember)
+                Action(title:"ฝึกหลบด้วย 2 เครื่อง",symbol:"",color:ember)
             }
             HStack(spacing:32) {
                 Button("วิธีเล่น") { panel = .tutorial }
@@ -159,10 +159,10 @@ private struct Root: View {
                     .frame(maxWidth:232,maxHeight:232)
             }
             VStack(alignment:.leading,spacing:12) {
-                Text(match.game.drill ? "ฝึกหลบกับ TC27" : "รอเพื่อนเข้าห้อง").font(.title.bold())
+                Text(match.game.drill ? "ฝึกหลบด้วย 2 เครื่อง" : "รอเพื่อนเข้าห้อง").font(.title.bold())
                 if match.game.drill {
-                    Text("ตั้ง TC27 แนวนอน หันกล้องหลังมาหาคุณ").font(.headline)
-                    Text("แตะ “สแกนเข้าห้อง” บน TC27 ให้กล้องอ่านรหัสนี้ แล้วถอยมายืนกลางภาพ").foregroundStyle(ice)
+                    Text("ตั้งเครื่องที่สองแนวนอน หันกล้องหลังมาหาคุณ").font(.headline)
+                    Text("แตะ “สแกนเข้าห้อง” บนอีกเครื่อง แล้วถอยมายืนกลางภาพ").foregroundStyle(ice)
                 } else {
                     Text("ให้อีกเครื่องเลือก “สแกนเข้าห้อง”\nแล้วส่องรหัสนี้").font(.headline)
                 }
@@ -325,13 +325,33 @@ private struct Arena: View {
     }
 
     @ViewBuilder private var drill: some View {
-        if game.phase == .lobby || game.phase == .finished {
+        if match.isDrillCamera {
+            if game.phase == .countdown {
+                TimelineView(.animation(minimumInterval:0.1)) { _ in
+                    StartCount(seconds:game.beginAt-match.time)
+                }
+            } else {
+                let live = game.phase == .live
+                let status = !live ? "รอผู้เล่นเริ่มฝึก" : game.paused ? "พักการฝึก" :
+                    !game.active ? "ยกเครื่องขึ้นทั้งคู่" : match.sight.crowded ? "มีหลายคนในภาพ" :
+                    game.tracking == .locked ? "อยู่ในเป้า" : "กำลังหาผู้เล่น"
+                VStack {
+                    Spacer()
+                    Label(status,systemImage:"video.fill").font(.headline)
+                        .padding(.horizontal,18).padding(.vertical,10)
+                        .background(.black.opacity(0.64),in:Capsule())
+                }.padding(.bottom,24)
+                TimelineView(.animation(minimumInterval:1.0/30)) { _ in
+                    DamageLayer(match:match,now:match.clock,hurt:100)
+                }.allowsHitTesting(false)
+            }
+        } else if game.phase == .lobby || game.phase == .finished {
             let ended = game.phase == .finished
             VStack(spacing:16) {
                 Image(systemName:ended ? "flag.checkered" : "checkmark.circle.fill")
                     .font(.system(size:48)).foregroundStyle(ice)
-                Text(ended ? "จบรอบฝึก" : "TC27 พร้อมแล้ว").font(.largeTitle.bold())
-                Text("หลบออกจากกลางภาพ • TC27 ยิงเมื่อคุณอยู่ในเป้า")
+                Text(ended ? "จบรอบฝึก" : "กล้องฝึกพร้อมแล้ว").font(.largeTitle.bold())
+                Text("เมื่อยืนกลางภาพ กล้องฝึกจะยิงอัตโนมัติ")
                 Button { match.submit(.ready) } label: {
                     Action(title:ended ? "ฝึกอีกครั้ง" : "เริ่มฝึก",symbol:"play.fill",color:ice)
                 }.frame(width:240)
@@ -348,7 +368,7 @@ private struct Arena: View {
                 ZStack {
                     DamageLayer(match:match,now:match.clock,hurt:match.clock-match.hurtTime,hp:me.hp)
                     VStack(spacing:14) {
-                        Label("TC27    •    รอบ \(game.round)",systemImage:"wifi")
+                        Label("ฝึกหลบ    •    รอบ \(game.round)",systemImage:"wifi")
                             .font(.headline).foregroundStyle(ice)
                         Label(drillStatus,systemImage:locked ? "scope" : "person.fill")
                             .font(.title.bold()).foregroundStyle(accent)
@@ -424,7 +444,8 @@ private struct Arena: View {
                     seconds:max(0,Int(ceil(Duel.duration-((game.pausedAt ?? match.time)-game.beginAt)))),score:nil,
                     locked:game.active && !match.syncingAim && sight.damageZone(now) != .miss,busy:busy,paused:game.paused,
                     hurt:now-match.hurtTime,flash:now-match.effectTime,canShoot:game.paused ? match.cameraReady && !match.recovering : game.bothAlive && match.triggerReady,
-                    note:me.hp==0 ? "รอจบรอบ" : match.syncingAim ? "กล้องกำลังพร้อม" : game.active ? nil : "ยกมือถือขึ้น",
+                    note:me.hp==0 ? "รอจบรอบ" : match.syncingAim || !sight.current(now) ? "กำลังเตรียมกล้อง" :
+                        game.active ? nil : game.roster != nil ? "ยกเครื่องขึ้น" : "ยกเครื่องขึ้นทั้งคู่",
                     pause:{ match.submit(game.paused ? .resume : .pause) },
                     leave:{ match.confirmLeave = true },reload:{ match.submit(.reload) },fire:match.trigger)
         }

@@ -361,9 +361,12 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
             held = false;
         }
         Game previous = hud.game;
-        if (previous==null || previous.round!=state.round || (previous.paused && !state.paused)) resetTilt();
-        if (previous != null && ((state.phase == Game.Phase.LIVE && previous.phase == Game.Phase.COUNTDOWN) ||
-                (previous.paused && !state.paused))) {
+        boolean resumed=previous!=null && previous.paused && !state.paused;
+        boolean started=previous!=null && state.phase==Game.Phase.LIVE && previous.phase==Game.Phase.COUNTDOWN;
+        boolean reset=previous==null || previous.round!=state.round || resumed;
+        if (reset) resetTilt();
+        if (reset || started) space=new RoomSpace();
+        if (started || resumed) {
             hud.sight = Sight.EMPTY;
             shots.clear();
             if (!state.drill && state.phase==Game.Phase.LIVE) {
@@ -480,7 +483,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         if (room == null || hud.game == null || !hud.game.drill || !hud.game.active) return;
         double now = Game.clock();
         Game.Action before = drill.status();
-        boolean fire = drill.sample(hud.game,sight,grip.held(now),now);
+        boolean fire = drill.sample(hud.game,sight,grip.held(now) && !dark,now);
         if (drill.status() != before) submit(drill.status());
         if (drill.status() != Game.Action.LOCKED) shots.clear();
         if (fire) submit(Game.Action.FIRE);
@@ -538,9 +541,10 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         }
         if (!hud.canFire()) return;
         double now = Game.clock();
+        if (!grip.held(now)) return;
         marks.aim(frame(),!hud.sight.verified() && !hud.sight.crowded() && now-hud.sight.capturedAt()<.25,
                 hud.game.me.ammo(),now);
-        shots.tap(hud.game.active && grip.held(now) ? hud.sight.damageZone(now) : Game.Zone.MISS, now,hud.game.teams()?hud.sight.color():-1);
+        shots.tap(hud.sight,now,hud.game.teams());
         resolveShots();
     }
 

@@ -83,6 +83,15 @@ public class SightTest {
         }
     }
 
+    @Test public void incompleteDetectionsNearTheSightStayAmbiguous() {
+        PointF[] partial={new PointF(.1f,.3f),new PointF(.2f,.6f),new PointF(.25f,.7f)};
+        assertTrue(Sight.Detector.peripheral(partial));
+        partial[1]=new PointF(.61f,.5f);
+        assertFalse(Sight.Detector.peripheral(partial));
+        partial[1]=null;
+        assertFalse(Sight.Detector.peripheral(partial));
+    }
+
     @Test public void hitZonesAndTracking() {
         PointF[] points = new PointF[33];
         points[0] = new PointF(.5f,.22f);
@@ -114,9 +123,11 @@ public class SightTest {
         assertEquals(1,Sight.freeAim(List.of(blue),2.1).color());
         assertTrue(Sight.freeAim(List.of(red,blue),2.1).crowded());
         Sight.ShotQueue shots=new Sight.ShotQueue();
-        shots.tap(Game.Zone.TORSO,2.01,0);
+        shots.tap(tagged,2.01,false);
         assertEquals(Game.Zone.MISS,shots.poll(Sight.freeAim(List.of(blue),2.1),true,2.11));
-        shots.tap(Game.Zone.TORSO,2.11,1);
+        shots.tap(tagged,2.01,true);
+        assertEquals(Game.Zone.MISS,shots.poll(Sight.freeAim(List.of(blue),2.1),true,2.11));
+        shots.tap(Sight.freeAim(List.of(blue),2.1),2.11,true);
         assertEquals(Game.Zone.TORSO,shots.poll(Sight.freeAim(List.of(blue),2.13),true,2.14));
         assertNull(Room.parse("https://example.org"));
         assertNull(Room.parse("popback/1/AAAA"));
@@ -154,37 +165,67 @@ public class SightTest {
         grip.sample(0,0,1,1.15);
         assertFalse(grip.held(1.16));
         Sight.ShotQueue queue = new Sight.ShotQueue();
-        Sight before = new Sight(Game.Zone.TORSO,new PointF(.5f,.3f),1.5f,true,false,2);
-        queue.tap(Game.Zone.TORSO,2.03);
+        Sight before = body(2,Game.Zone.TORSO);
+        queue.tap(before,2.03,false);
         assertNull(queue.poll(before,true,2.05));
         Sight after = new Sight(Game.Zone.MISS,null,1,true,false,2.06);
         assertEquals(Game.Zone.MISS, queue.poll(after,true,2.1));
-        queue.tap(Game.Zone.TORSO,2.12);
-        queue.tap(Game.Zone.HEAD,2.13);
-        Sight next = new Sight(Game.Zone.TORSO,before.label(),1.5f,true,false,2.16);
+        queue.tap(body(2.1,Game.Zone.TORSO),2.12,false);
+        queue.tap(body(2.1,Game.Zone.HEAD),2.13,false);
+        Sight next = body(2.16,Game.Zone.TORSO);
         assertEquals(Game.Zone.TORSO,queue.poll(next,true,2.17));
-        assertEquals(Game.Zone.MISS,queue.poll(next,true,2.17));
-        queue.tap(Game.Zone.TORSO,2.18);
+        assertEquals(Game.Zone.TORSO,queue.poll(next,true,2.17));
+        queue.tap(next,2.18,false);
         assertEquals(Game.Zone.MISS,queue.poll(next,true,2.68));
+    }
+
+    private Sight body(double at,Game.Zone zone) {
+        return new Sight(zone,new PointF(.5f,.3f),1.5f,true,false,at,new PointF(.5f,.4f),.1f);
     }
 
     @Test public void slowInferenceUsesExposureTime() {
         Sight.ShotQueue queue = new Sight.ShotQueue();
-        Sight frame = new Sight(Game.Zone.TORSO,new PointF(.5f,.3f),1.5f,true,false,10.20);
-        queue.tap(Game.Zone.TORSO,10);
+        Sight before=body(9.96,Game.Zone.TORSO);
+        Sight frame=body(10.20,Game.Zone.TORSO);
+        queue.tap(before,10,false);
         assertNull(queue.poll(Sight.EMPTY,true,10.35));
         assertEquals(Game.Zone.TORSO,queue.poll(frame,true,10.38));
-        queue.tap(Game.Zone.TORSO,9.93); // exposure too far after the tap
+        queue.tap(body(9.9,Game.Zone.TORSO),9.93,false);
         assertEquals(Game.Zone.MISS,queue.poll(frame,true,10.38));
-        queue.tap(Game.Zone.TORSO,10);
-        assertEquals(Game.Zone.MISS,queue.poll(frame,true,10.46)); // stale result
-        queue.tap(Game.Zone.TORSO,10);
+        queue.tap(before,10,false);
+        assertEquals(Game.Zone.MISS,queue.poll(frame,true,10.46));
+        queue.tap(before,10,false);
         assertEquals(Game.Zone.MISS,queue.poll(frame.miss(),true,10.38));
-        queue.tap(Game.Zone.TORSO,10);
+        queue.tap(before,10,false);
         assertEquals(Game.Zone.MISS,queue.poll(frame,false,10.38));
-        queue.tap(Game.Zone.TORSO,10);
+        queue.tap(before,10,false);
         queue.clear();
         assertNull(queue.poll(frame,true,10.38));
+        queue.tap(Sight.EMPTY,10,false);
+        assertNull(queue.poll(before,true,10.1));
+        assertEquals(Game.Zone.TORSO,queue.poll(frame,true,10.38));
+        queue.tap(before,10,false);
+        assertNull(queue.poll(before.miss(),true,10.1)); // same exposure cannot replace the original
+        assertNull(queue.poll(body(9.98,Game.Zone.MISS),true,10.12));
+        assertEquals(Game.Zone.MISS,queue.poll(frame,true,10.38));
+    }
+
+    @Test public void rejectOtherPeopleAndAvoidUpgradingBoundaryDamage() {
+        Sight.ShotQueue q=new Sight.ShotQueue();
+        Sight before=body(5,Game.Zone.TORSO);
+        Sight arm=body(5.10,Game.Zone.ARM);
+        q.tap(before,5.05,false);
+        assertEquals(Game.Zone.ARM,q.poll(arm,true,5.16));
+        q.tap(body(5,Game.Zone.HEAD),5.05,false);
+        assertEquals(Game.Zone.MISS,q.poll(arm,true,5.16));
+        for(Sight bad:new Sight[]{
+            new Sight(Game.Zone.TORSO,arm.label(),1.5f,true,false,5.10,new PointF(.7f,.3f),.1f),
+            new Sight(Game.Zone.TORSO,arm.label(),1.5f,true,false,5.10,arm.shoulder(),.22f),
+            new Sight(Game.Zone.TORSO,arm.label(),1.5f,true,true,5.10,arm.shoulder(),.1f),
+            arm.miss()}) {
+            q.tap(before,5.05,false);
+            assertEquals(Game.Zone.MISS,q.poll(bad,true,5.16));
+        }
     }
 
     @Test public void resumeNeedsNewExposuresAndRoom() {
@@ -234,6 +275,72 @@ public class SightTest {
         assertEquals(Game.Zone.MISS,space.check(s,scene,1.43).sight().zone());
         space.receive(new RoomSpace.Point(0,0,0,300,0,-1),1.44);
         assertEquals(Game.Zone.TORSO,space.check(s,scene,1.45).sight().zone());
+        space.receive(new RoomSpace.Point(0,0,0,1200,0,-1),1.46);
+        assertEquals(Game.Zone.TORSO,space.check(s,scene,1.47).sight().zone());
+        assertEquals(Game.Zone.MISS,space.check(s,new RoomSpace.Frame(1,1,2,0,.75,0,3,0,true),1.48).sight().zone());
+    }
+
+    @Test public void fullBodyAcrossDistances() {
+        Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File sample=new File(context.getCacheDir(),"test-pose.jpg");
+        org.junit.Assume.assumeTrue(sample.isFile());
+        Bitmap pose=BitmapFactory.decodeFile(sample.getPath());
+        try (Sight.Detector detector=new Sight.Detector(context)) {
+            double time=Game.clock();
+            for (int width : new int[]{320,480}) {
+                int height=width*3/4;
+                for (float fraction : new float[]{1f,.80f,.65f,.55f,.46f,.4f,.35f,.3f,.25f,.22f}) {
+                    float h=height*fraction/2, w=h*pose.getWidth()/pose.getHeight();
+                    Bitmap view=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
+                    view.eraseColor(0xff666666);
+                    new android.graphics.Canvas(view).drawBitmap(pose,null,new android.graphics.RectF(
+                            width/2f-w,height/2f-h,width/2f+w,height/2f+h),new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
+                    Sight first=detector.detect(view.copy(Bitmap.Config.ARGB_8888,false),time+=.10,false);
+                    Sight next=detector.detect(view,time+=.10,false);
+                    Sight.ShotQueue queue=new Sight.ShotQueue();
+                    queue.tap(first,time-.04,false);
+                    Game.Zone hit=queue.poll(next,true,time+.08);
+                    if (fraction>=.3f) assertEquals(width+"px / "+fraction,Game.Zone.TORSO,hit);
+                    if (fraction<.24f) assertEquals(Game.Zone.MISS,hit);
+                }
+            }
+        } finally { pose.recycle(); }
+    }
+
+    @Test public void deskAndPersonThroughReferee() throws Exception {
+        Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File desk=new File(context.getCacheDir(),"test-table.jpg");
+        File person=new File(context.getCacheDir(),"test-pose.jpg");
+        org.junit.Assume.assumeTrue(desk.isFile() && person.isFile());
+        Referee room=new Referee();
+        room.apply(true,Game.Action.READY,Game.Zone.MISS,0);
+        room.apply(false,Game.Action.READY,Game.Zone.MISS,0);
+        room.tick(5);
+        int[] health={500,475,475,450,450};
+        try (Sight.Detector detector=new Sight.Detector(context)) {
+            for(int i=0;i<health.length;i++) {
+                double time=6+i*.45;
+                room.apply(true,Game.Action.HELD,Game.Zone.MISS,time);
+                room.apply(false,Game.Action.HELD,Game.Zone.MISS,time);
+                File source=i%2==0 ? desk:person;
+                Bitmap original=BitmapFactory.decodeFile(source.getPath());
+                Bitmap frame=Bitmap.createScaledBitmap(original,480,480*original.getHeight()/original.getWidth(),true);
+                if (original!=frame) original.recycle();
+                Sight.ShotQueue shots=new Sight.ShotQueue();
+                shots.tap(detector.detect(frame.copy(Bitmap.Config.ARGB_8888,false),time,false),time+.06,false);
+                Game.Zone zone=shots.poll(detector.detect(frame,time+.1,false),true,time+.16);
+                assertEquals(i%2==0 ? Game.Zone.MISS:Game.Zone.TORSO,zone);
+                room.apply(false,Game.Action.FIRE,zone,time+.16);
+                room.tick(time+.33);
+                var state=room.snapshot(time+.34);
+                Game host=new Game(state,true),guest=new Game(state,false);
+                assertEquals(health[i],host.me.hp());
+                assertEquals(health[i],guest.friend.hp());
+                assertEquals(16-i,guest.me.ammo());
+                assertEquals(guest.me.ammo(),host.friend.ammo());
+            }
+        }
+        assertArrayEquals(new int[]{25,25},new Game(room.snapshot(9),false).hits);
     }
 
     @Test public void offlineDetector() {

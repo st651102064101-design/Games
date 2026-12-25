@@ -9,7 +9,7 @@ for test in Rules VisionCheck NetworkCheck
 do
     swiftc -swift-version 5 Core/*.swift "Tests/$test.swift" -o "$out/$test"
     if [ "$test" = VisionCheck ] && [ "$#" -gt 0 ]; then
-        "$out/$test" "$1"
+        "$out/$test" "$@"
     else
         "$out/$test"
     fi

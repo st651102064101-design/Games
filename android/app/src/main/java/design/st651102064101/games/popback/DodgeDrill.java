@@ -6,6 +6,7 @@ final class DodgeDrill {
     private static final double INTERVAL = 1.25;
     private static final double FRAME_GAP = .35;
     private double since = Double.NaN, previous = Double.NEGATIVE_INFINITY;
+    private Sight last;
     private double next = 0;
     private double received = Double.NEGATIVE_INFINITY;
     private Game.Action status = Game.Action.SEARCHING;
@@ -14,6 +15,7 @@ final class DodgeDrill {
         status = Game.Action.SEARCHING;
         since = Double.NaN;
         previous = Double.NEGATIVE_INFINITY;
+        last=null;
         next = 0;
         received = Double.NEGATIVE_INFINITY;
     }
@@ -41,7 +43,9 @@ final class DodgeDrill {
         }
         status = Game.Action.LOCKED;
         if (sight.capturedAt() <= previous) return false;
-        if (Double.isNaN(since) || sight.capturedAt()-previous > FRAME_GAP) since = sight.capturedAt();
+        if (Double.isNaN(since) || sight.capturedAt()-previous > FRAME_GAP ||
+                last==null || last.confirmed(sight,false)==Game.Zone.MISS) since = sight.capturedAt();
+        last=sight;
         previous = sight.capturedAt();
         if (previous-since < LOCK_SECONDS || now < next || game.trigger() == null) return false;
         next = now + INTERVAL;

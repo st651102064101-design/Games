@@ -68,8 +68,10 @@ final class RoomSpace {
             double error=Math.abs(degrees(Math.atan2(right,forward)-observed));
             double facing=Math.abs(degrees(Math.toRadians(own.north-peer.north)));
             boolean mismatch=own.north>=0 && peer.north>=0 && facing<105;
+            // Only fall back to the width-based estimate if no torso depth was measured.
+            boolean hasDepth=Double.isFinite(frame.torso) && frame.torso>.4;
             if (error>Math.max(20,Math.toDegrees(Math.atan(.65/Math.max(.1,estimate)))) ||
-                    mismatch || blocked(frame.front,estimate*.72)) sight=sight.miss();
+                    mismatch || (!hasDepth && blocked(frame.front,estimate*.72))) sight=sight.miss();
         }
         if (now-sent<.095) return new Result(sight,null);
         sent=now;

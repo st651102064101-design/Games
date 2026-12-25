@@ -18,9 +18,9 @@
     <key>NSMotionUsageDescription</key>
     <string>ตรวจจังหวะก้าวเพื่อขยับมือและปืน ตรวจท่าถือเครื่องเพื่อพักเกมเมื่อก้มกล้องหรือคว่ำจอ และหยุดนับความเสียหายเมื่อวางเครื่องราบ</string>
     <key>NSCameraUsageDescription</key>
-    <string>ใช้กล้องหลังสแกนรหัสห้อง ตรวจท่าทางและตำแหน่งผู้เล่น และวางเป้า AR ในห้อง ภาพจะอยู่ใน iPhone ของคุณ</string>
+    <string>ใช้กล้องหลังสแกนรหัสห้อง ตรวจท่าทางและตำแหน่งผู้เล่น และวางเป้า AR ในห้อง ภาพจะอยู่ในอุปกรณ์ของคุณ</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>เชื่อมต่อกับโทรศัพท์ของเพื่อนเพื่อส่งการยิงและคะแนนในการดวล</string>
+    <string>เชื่อมต่อกับอุปกรณ์ของเพื่อนเพื่อส่งการยิงและคะแนนในการดวล</string>
     <key>NSBonjourServices</key><array><string>_popback._tcp</string></array>
     <key>UILaunchScreen</key><dict/>
     <key>UIApplicationSceneManifest</key>

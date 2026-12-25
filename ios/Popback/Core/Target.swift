@@ -18,11 +18,24 @@ struct Pose {
         return CGPoint(x:(a.x+b.x)/2,y:(a.y+b.y)/2)
     }
     var valid: Bool {
-        guard let face, let leftHip, let rightHip, width > 0.043,
-              abs(left.y-right.y) < heightUnit * 0.82 else { return false }
-        return face.y < shoulder.y && abs(face.x-shoulder.x) < width*0.8 &&
-            min(leftHip.y,rightHip.y) > shoulder.y + 0.05 &&
-            [face,left,right,leftHip,rightHip].allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) }
+        func visible(_ p: CGPoint) -> Bool {
+            (0...1).contains(p.x) && (0...1).contains(p.y)
+        }
+        guard let leftHip, let rightHip, width >= 0.024,
+              abs(left.y-right.y) < heightUnit * 0.82,
+              min(leftHip.y,rightHip.y) > shoulder.y + 0.05,
+              [left,right,leftHip,rightHip].allSatisfy(visible) else { return false }
+        // Small silhouettes and a phone obscuring the face need additional body evidence.
+        if width <= 0.043 || face == nil {
+            func leg(_ hip: CGPoint, _ knee: CGPoint?) -> Bool {
+                guard let knee, visible(knee), knee.y >= hip.y-heightUnit*0.15 else { return false }
+                let length = hypot(hip.x-knee.x,(hip.y-knee.y)/aspect)
+                return (width*0.35...width*2.5).contains(length)
+            }
+            guard leg(leftHip,leftKnee), leg(rightHip,rightKnee) else { return false }
+        }
+        guard let face else { return width > 0.043 }
+        return visible(face) && face.y < shoulder.y && abs(face.x-shoulder.x) < width*0.8
     }
 
     var face: CGPoint? {
@@ -125,10 +138,27 @@ struct Sight: Equatable {
     var span: CGFloat = 0
     var color = -1
 
+    func current(_ now: Double) -> Bool { (0...0.20).contains(now-capturedAt) }
     func fresh(_ now: Double) -> Bool {
-        label != nil && verified && !crowded && (0...0.20).contains(now-capturedAt)
+        label != nil && verified && !crowded && current(now)
     }
     func damageZone(_ now: Double) -> HitZone { fresh(now) ? zone : .miss }
+
+    // Compare the same person across two exposures. A zone boundary may move
+    // slightly, but a different silhouette or a large pan cannot confirm a shot.
+    func confirmed(by next: Sight, team: Bool) -> HitZone {
+        guard zone != .miss, next.zone != .miss, verified, next.verified, !crowded, !next.crowded,
+              let a = shoulder, let b = next.shoulder, span > 0, next.span > 0,
+              aspect > 0, abs(aspect-next.aspect) < 0.025,
+              !team || (color >= 0 && color == next.color),
+              color < 0 || next.color < 0 || color == next.color else { return .miss }
+        let width = min(span,next.span)
+        let motion = hypot(a.x-b.x,(a.y-b.y)/aspect)
+        guard max(span,next.span) <= width*1.5, motion <= width*0.62 else { return .miss }
+        if zone == next.zone { return zone }
+        guard motion <= width*0.32, zone == .torso || next.zone == .torso else { return .miss }
+        return zone.damage < next.zone.damage ? zone : next.zone
+    }
 
     func screenPoint(_ size: CGSize, zoom: CGFloat = 1) -> CGPoint? {
         guard let p = label else { return nil }
@@ -240,23 +270,71 @@ struct Grip {
     func held(_ now: Double) -> Bool { count >= 3 && (0...0.25).contains(now-last) }
 }
 
-// A tap can only keep its original hit if the first frame after it agrees.
-// Preserve tap order, including rapid shots, and fail closed when frames stop.
+// Compare the last exposure before a tap and the first one after it. An
+// inference that finishes late still belongs to the time the image was taken.
 struct ShotQueue {
-    private var pending: [(time: Double, zone: HitZone, target: Int)] = []
-    mutating func tap(_ zone: HitZone, at now: Double, target:Int = -1) {
-        if pending.count < 32 { pending.append((now,zone,target)) }
+    private struct Tap {
+        let time: Double
+        var before: Sight
+        let team: Bool
     }
+    private var pending: [Tap] = []
+    mutating func tap(_ sight: Sight, at now: Double, team: Bool = false) {
+        guard pending.count < 32 else { return }
+        pending.append(Tap(time:now,before:sight,team:team))
+    }
+
     mutating func resolve(_ sight: Sight, active: Bool, now: Double) -> [HitZone] {
         var result: [HitZone] = []
+        for i in pending.indices {
+            let tap = pending[i].time
+            if sight.capturedAt > pending[i].before.capturedAt && sight.capturedAt <= tap {
+                pending[i].before = sight
+            }
+        }
         while let shot = pending.first {
-            let eligible = active && shot.zone != .miss && now-shot.time <= 0.24
+            let eligible = active && (0...0.43).contains(now-shot.time)
             if eligible && sight.capturedAt <= shot.time { break }
-            result.append(eligible && (shot.target == -1 || sight.color == shot.target) &&
-                          sight.damageZone(now) == shot.zone ? shot.zone : .miss)
+            let valid = eligible && sight.capturedAt-shot.time <= 0.23 &&
+                sight.capturedAt-shot.before.capturedAt <= 0.30 &&
+                shot.before.fresh(shot.time) && sight.fresh(now)
+            result.append(valid ? shot.before.confirmed(by:sight,team:shot.team) : .miss)
             pending.removeFirst()
         }
         return result
+    }
+}
+
+// A stationary practice device fires only with one continuously visible player.
+// The player holding the other device remains in control of start, pause and stop.
+struct DodgeDrill {
+    private var since: Double?
+    private var previous: Sight?
+    private var next = 0.0
+    private var received = -Double.infinity
+    private(set) var status: Move = .searching
+    func expired(_ now: Double) -> Bool { status != .searching && now-received > 0.35 }
+
+    mutating func sample(_ sight: Sight, active: Bool, ready: Bool, now: Double) -> Bool {
+        received = now
+        guard active, sight.fresh(now), sight.zone != .miss else {
+            status = active && sight.fresh(now) ? .visible : .searching
+            since = nil
+            previous = nil
+            return false
+        }
+        if let last = previous {
+            guard sight.capturedAt > last.capturedAt else { return false }
+            if sight.capturedAt-last.capturedAt > 0.35 || last.confirmed(by:sight,team:false) == .miss {
+                since = nil
+            }
+        }
+        status = .locked
+        previous = sight
+        if since == nil { since = sight.capturedAt }
+        guard let start = since, sight.capturedAt-start >= 0.65, now >= next, ready else { return false }
+        next = now+1.25
+        return true
     }
 }
 
@@ -326,9 +404,88 @@ struct LowLight {
 #if canImport(Vision)
 import Vision
 
+// Single-camera, serial detector. Never retains a frame or transmits camera data.
+final class PersonDetector {
+    private let body = VNDetectHumanBodyPoseRequest()
+    private let mask = PersonMask.request()
+    private let detailMask = PersonMask.request(detail:true)
+    private var prepared = false
+
+    // The first segmentation on a new device can take much longer than a shot.
+    // Pay that cost before enabling play even when the room starts out empty.
+    // Neither warm-up result can be used as evidence for a hit.
+    func prepare(_ pixels: CVPixelBuffer) {
+        guard !prepared else { return }
+        let handler = VNImageRequestHandler(cvPixelBuffer:pixels,orientation:.up)
+        do {
+            try handler.perform([body])
+            try handler.perform([mask])
+            try handler.perform([detailMask])
+            prepared = true
+        } catch {
+            // A later stream can retry. detect() always requires a successful mask.
+        }
+    }
+
+    func detect(_ pixels: CVPixelBuffer, captured: Double, singlePlayer: Bool = false) -> Sight {
+        guard CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_32BGRA else {
+            return Sight(capturedAt:captured)
+        }
+        let handler = VNImageRequestHandler(cvPixelBuffer:pixels,orientation:.up)
+        guard (try? handler.perform([body])) != nil else { return Sight(capturedAt:captured) }
+        let width = CVPixelBufferGetWidth(pixels), height = CVPixelBufferGetHeight(pixels)
+        let observations = body.results ?? []
+        if singlePlayer && observations.count > 1 {
+            return Sight(crowded:true,capturedAt:captured)
+        }
+        let poses = observations.compactMap { Pose($0,aspect:CGFloat(width)/CGFloat(height)) }.filter { $0.valid }
+        // Use the same image handler and the same exposure as the pose.
+        // A segmentation failure can never turn an unconfirmed shot into a hit.
+        var onPerson = false
+        if let centered = poses.first(where: { $0.hit() != .miss }) {
+            let request = centered.width < 0.065 ? detailMask : mask
+            if (try? handler.perform([request])) != nil {
+                onPerson = PersonMask.coversCenter(request.results?.first?.pixelBuffer)
+            }
+        }
+        let stride = CVPixelBufferGetBytesPerRow(pixels)
+        guard CVPixelBufferLockBaseAddress(pixels, .readOnly) == kCVReturnSuccess else { return Sight(capturedAt:captured) }
+        defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(pixels)?.assumingMemoryBound(to: UInt8.self) else { return Sight(capturedAt:captured) }
+        let people: [Candidate] = poses.compactMap { pose in
+            guard let clothing = pose.clothing({ x,y in
+                guard x >= 0, x < 1, y >= 0, y < 1 else { return nil }
+                let i = Int(y*CGFloat(height))*stride + Int(x*CGFloat(width))*4
+                return SIMD3(Float(base[i+2]),Float(base[i+1]),Float(base[i])) / 255
+            }) else { return nil }
+            return Candidate(pose:pose,clothing:clothing,onPerson:onPerson)
+        }
+        // An incomplete pose at the edge of the camera cannot cover the sight.
+        // Keep the conservative veto if any of its joints approach the center,
+        // the bounds are unknown, or another centered pose may overlap it.
+        if people.count < observations.count && observations.count > 1 {
+            for observation in observations {
+                if let pose = Pose(observation,aspect:CGFloat(width)/CGFloat(height)), pose.valid { continue }
+                let points = (try? observation.recognizedPoints(.all))?.values.filter { $0.confidence >= 0.32 } ?? []
+                guard points.count >= 3,
+                      points.allSatisfy({ $0.location.x < 0.30 }) ||
+                      points.allSatisfy({ $0.location.x > 0.70 }) ||
+                      points.allSatisfy({ $0.location.y < 0.20 }) ||
+                      points.allSatisfy({ $0.location.y > 0.80 }) else {
+                    return Sight(crowded:true,capturedAt:captured)
+                }
+            }
+        }
+        return FreeAim.sample(people,at:captured)
+    }
+}
+
 extension PersonMask {
-    static func request() -> VNGeneratePersonSegmentationRequest {
+    static func request(detail: Bool = false) -> VNGeneratePersonSegmentationRequest {
         let request = VNGeneratePersonSegmentationRequest()
+        // The sight is always centered. Spend the mask resolution on this part of
+        // the same exposure for distant players, without zooming the preview.
+        if detail { request.regionOfInterest = CGRect(x:0.29,y:0.29,width:0.42,height:0.42) }
         request.qualityLevel = .fast
         request.outputPixelFormat = kCVPixelFormatType_OneComponent8
         return request
@@ -434,8 +591,11 @@ struct RoomSpace {
             let error = abs(Self.degrees(atan2(right,forward)-observed))
             let facing = abs(Self.degrees(Double(own.north-p.north)*Double.pi/180))
             let mismatch = own.north >= 0 && p.north >= 0 && facing < 105
+            // A measured torso depth above takes priority over a range inferred
+            // from shoulder width. Side-on players can appear considerably smaller.
+            let hasDepth = frame.torso.map { $0.isFinite && $0 > 0.4 } ?? false
             if error > max(20,atan(0.65/max(estimate,0.1))*180/Double.pi) || mismatch ||
-                Self.blocked(front:frame.front,torso:estimate*0.72) {
+                (!hasDepth && Self.blocked(front:frame.front,torso:estimate*0.72)) {
                 s.zone = .miss
             }
         }

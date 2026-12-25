@@ -60,10 +60,10 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private var flip = false
     func rotateWorld(_ reversed: Bool) { queue.async { self.flip = reversed } }
     #endif
-    private let body = VNDetectHumanBodyPoseRequest()
-    private let mask = PersonMask.request()
+    private let detector = PersonDetector()
     private let barcode = VNDetectBarcodesRequest()
     private var mode = Mode.idle
+    private var singlePlayer = false
     private var configured = false
     private var lastFrame = 0.0
     private var waitingForFrame = false
@@ -108,9 +108,12 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         }
     }
 
-    func start(_ next: Mode) {
+    func start(_ next: Mode, singlePlayer: Bool = false) {
         requested = true
         generation += 1
+        // stop() invalidates callbacks from the QR scanner. Start a fresh stream
+        // immediately, including practice guests that never enter duel warm-up.
+        resumeTracking()
         let id = generation
         func allow(_ granted: Bool) {
             DispatchQueue.main.async {
@@ -121,6 +124,7 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                 }
                 self.queue.async {
                     self.mode = next
+                    self.singlePlayer = singlePlayer
                     self.light = LowLight()
                     self.waitingForFrame = true
                     self.lastFrame = 0
@@ -179,7 +183,7 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         if !configured {
             guard let back = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
                   let input = try? AVCaptureDeviceInput(device: back) else {
-                DispatchQueue.main.async { self.onError("ไม่พบกล้องหลัง กรุณาใช้ iPhone จริง") }
+                DispatchQueue.main.async { self.onError("ไม่พบกล้องหลัง กรุณาใช้อุปกรณ์จริง") }
                 return
             }
             session.beginConfiguration()
@@ -220,13 +224,19 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private func process(_ pixels: CVPixelBuffer, now: Double, captured: Double, room: RoomPose?, depth: CVPixelBuffer?) {
         guard mode != .aim || captured > acceptAfter else { return }
         if waitingForFrame {
+            if mode == .aim { detector.prepare(pixels) }
             waitingForFrame = false
-            DispatchQueue.main.async { if self.requested { self.onReady() } }
+            let id = frameScanID
+            DispatchQueue.main.async {
+                guard self.requested else { return }
+                if self.scanID == id { self.onReady() }
+                else { self.queue.async { self.waitingForFrame = true } }
+            }
         }
         lastFrame = now
         autoreleasepool {
-            let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up)
             if mode == .scan {
+                let handler = VNImageRequestHandler(cvPixelBuffer:pixels,orientation:.up)
                 guard (try? handler.perform([barcode])) != nil else { return }
                 for result in barcode.results ?? [] {
                     if let code = result.payloadStringValue, let room = Room(code: code) {
@@ -240,47 +250,16 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             checkLight(pixels,now)
             var pose = room
             let id = frameScanID
-            var result: Sight?
-            defer {
-                let current = result ?? Sight(capturedAt:captured)
-                let geometry = pose
-                DispatchQueue.main.async {
-                    if id == self.scanID && self.requested { self.onSight(current,geometry) }
-                }
-            }
-            guard (try? handler.perform([body])) != nil else { return }
-            let width = CVPixelBufferGetWidth(pixels), height = CVPixelBufferGetHeight(pixels)
-            let observations = body.results ?? []
-            let poses = observations.compactMap { Pose($0,aspect:CGFloat(width)/CGFloat(height)) }.filter { $0.valid }
-            // Use the same image handler and the same exposure as the pose.
-            // A segmentation failure can never turn an unconfirmed shot into a hit.
-            var onPerson = false
-            if poses.contains(where: { $0.hit() != .miss }),
-               (try? handler.perform([mask])) != nil {
-                onPerson = PersonMask.coversCenter(mask.results?.first?.pixelBuffer)
-            }
-            let stride = CVPixelBufferGetBytesPerRow(pixels)
-            guard CVPixelBufferLockBaseAddress(pixels, .readOnly) == kCVReturnSuccess else { return }
-            defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
-            guard let base = CVPixelBufferGetBaseAddress(pixels)?.assumingMemoryBound(to: UInt8.self) else { return }
-            let people: [Candidate] = poses.compactMap { pose in
-                guard let clothing = pose.clothing({ x,y in
-                    guard x >= 0, x < 1, y >= 0, y < 1 else { return nil }
-                    let i = Int(y*CGFloat(height))*stride + Int(x*CGFloat(width))*4
-                    return SIMD3(Float(base[i+2]),Float(base[i+1]),Float(base[i])) / 255
-                }) else { return nil }
-                return Candidate(pose:pose,clothing:clothing,onPerson:onPerson)
-            }
-            if people.count < observations.count && observations.count > 1 {
-                result = Sight(crowded:true, capturedAt:captured)
-            } else {
-                result = FreeAim.sample(people,at:captured)
-            }
+            let current = detector.detect(pixels,captured:captured,singlePlayer:singlePlayer)
             #if !targetEnvironment(simulator)
-            if let s = result, let point = s.shoulder, let depth {
-                pose?.torso = DepthMap.read(depth,x:point.x,y:point.y+s.span*s.aspect*0.18,flip:flip)
+            if let point = current.shoulder, let depth {
+                pose?.torso = DepthMap.read(depth,x:point.x,y:point.y+current.span*current.aspect*0.18,flip:flip)
             }
             #endif
+            let geometry = pose
+            DispatchQueue.main.async {
+                if id == self.scanID && self.requested { self.onSight(current,geometry) }
+            }
         }
     }
 }

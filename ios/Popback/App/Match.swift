@@ -144,10 +144,14 @@ final class Match: ObservableObject {
     private var held = false
     private var lastSent = -Double.infinity
     private var shots = ShotQueue()
+    private var drillCamera = DodgeDrill()
+    var isDrillCamera: Bool { side == .guest && room?.drill == true }
     private let marks = SurfaceMarks()
     @Published private var warmup = AimWarmup()
     var syncingAim: Bool { !game.drill && warmup.waiting }
-    var triggerReady: Bool { cameraReady && !recovering && !warmup.blocksFire && (!teamRoom || game.active) }
+    var triggerReady: Bool {
+        cameraReady && !recovering && !warmup.blocksFire && game.active && sight.current(clock)
+    }
     private var pulse: AVAudioPlayer?
     private var charge: AVAudioPlayer?
     private(set) var side: Side = .host
@@ -163,8 +167,8 @@ final class Match: ObservableObject {
             self.page = .arena
             self.qr = nil
 
-            self.cameraReady = self.room?.drill == true
-            if !self.cameraReady { self.camera.start(.aim) }
+            self.cameraReady = self.room?.drill == true && self.side == .host
+            if !self.cameraReady { self.camera.start(.aim,singlePlayer:self.isDrillCamera) }
             if self.room?.drill == false && UserDefaults.standard.bool(forKey:"roomCompass") &&
                 self.compass.enabled &&
                 CMMotionManager.availableAttitudeReferenceFrames().contains(.xTrueNorthZVertical) {
@@ -181,6 +185,7 @@ final class Match: ObservableObject {
                 guard age<0.25 else { return }
                 let active=self.game.phase == .live && self.game.scanning == nil && self.game.bothAlive &&
                     !self.recovering && self.cameraReady && self.link.online && UIApplication.shared.applicationState == .active
+                guard !self.isDrillCamera else { return }
                 let live=active && !self.game.paused
                 self.gait.sample(x:a.x,y:a.y,z:a.z,at:data.timestamp,live:live)
                 if self.tilt.lift(x:a.x,y:a.y,z:a.z,at:data.timestamp,paused:self.game.paused,enabled:active) {
@@ -205,6 +210,7 @@ final class Match: ObservableObject {
             self.recovering = true
             self.sight = Sight()
             self.shots = ShotQueue()
+            self.drillCamera = DodgeDrill()
             self.held = false
             self.setTorch(false)
             if self.side == .host, let state = self.judge.apply(.pause,from:.host,now:self.clock) {
@@ -228,6 +234,7 @@ final class Match: ObservableObject {
             self.aiming = false
             self.submit(.pause)
             self.shots = ShotQueue()
+            self.drillCamera = DodgeDrill()
             self.held = false
             self.sight = Sight()
             self.cameraReady = false
@@ -240,9 +247,9 @@ final class Match: ObservableObject {
             let limited = pose?.tracked == false
             if self.needsTracking != limited { self.needsTracking=limited }
             var current = sample
-            if self.teamRoom {
+            if self.teamRoom || self.isDrillCamera {
                 if let frame=pose, RoomSpace.blocked(front:frame.front,torso:frame.torso) { current.zone = .miss }
-                if !self.game.enemy(current.color) { current.zone = .miss; current.label = nil }
+                if self.teamRoom && !self.game.enemy(current.color) { current.zone = .miss; current.label = nil }
             } else if var frame = pose, !self.game.paused, self.game.phase != .finished {
                 frame.north = self.trueBearing()
                 if let p = self.space.check(&current,frame,at:self.clock), self.link.online {
@@ -253,6 +260,7 @@ final class Match: ObservableObject {
                 self.warmup.observe(current,at:self.clock)
             }
             self.sight = current
+            if self.isDrillCamera { self.updateDrill(current) }
             self.resolveShots()
         }
         camera.onScan = { [weak self] room in
@@ -353,6 +361,7 @@ final class Match: ObservableObject {
         held = false
         lastSent = -Double.infinity
         shots = ShotQueue()
+        drillCamera = DodgeDrill()
         marks.clear()
         camera.stop()
         channels.dropFirst().forEach { $0.stop() }
@@ -397,6 +406,7 @@ final class Match: ObservableObject {
             } else if let next = judge.receive(request, now: clock) { publish(next) }
         case (.guest, .state(let state)):
             guard state.revision > revision else { return }
+            guard state.duel.drill == isDrillCamera else { fail("โหมดห้องไม่ตรงกัน โปรดสแกนใหม่"); return }
             // Use monotonic clocks. Favor the sample with the shortest delivery delay.
             let delta = state.time - clock
             offset = max(offset ?? delta, delta)
@@ -417,8 +427,21 @@ final class Match: ObservableObject {
         }
     }
 
+    private func updateDrill(_ sample: Sight) {
+        let now = clock
+        let before = drillCamera.status
+        let active = game.drill && game.active && !game.paused && game.phase == .live &&
+            game.bothAlive && grip.held(now) && !recovering && cameraReady && !dark
+        let me = game[side]
+        let fire = drillCamera.sample(sample,active:active,ready:me.refillAt == nil && me.ammo>0,now:now)
+        if before != drillCamera.status { submit(drillCamera.status) }
+        if drillCamera.status != .locked { shots = ShotQueue() }
+        if fire { shots.tap(sample,at:now) }
+    }
+
     private func tick() {
         updateGrip()
+        if isDrillCamera && drillCamera.expired(clock) { updateDrill(Sight()) }
         resolveShots()
         guard side == .host, link.online else { return }
         if team != nil {
@@ -443,11 +466,19 @@ final class Match: ObservableObject {
             hurtTime = -10
             lastHit = nil
         }
-        if !state.duel.drill && ((state.duel.phase == .live && game.phase == .countdown) ||
+        if state.duel.round != game.round || (game.paused && !state.duel.paused) ||
+           (game.phase == .countdown && state.duel.phase == .live) {
+            space = RoomSpace()
+        }
+        if isDrillCamera && (!state.duel.active || state.duel.paused || state.duel.phase != .live) {
+            drillCamera = DodgeDrill()
+            shots = ShotQueue()
+        }
+        if (!state.duel.drill || isDrillCamera) && ((state.duel.phase == .live && game.phase == .countdown) ||
             (game.paused && !state.duel.paused)) {
             sight = Sight()
             shots = ShotQueue()
-            if state.duel.phase == .live {
+            if !state.duel.drill && state.duel.phase == .live {
                 warmup.restart(at:clock)
                 held = false
             }
@@ -533,16 +564,19 @@ final class Match: ObservableObject {
         guard triggerReady, !game.paused, !game.drill, game.phase == .live, game.bothAlive, game.scanning == nil,
               game[side].refillAt == nil else { return }
         let now = clock
+        guard grip.held(now) else { return }
         marks.aim(camera.renderView,clearSight:!sight.verified && !sight.crowded && now-sight.capturedAt<0.25,
                   weapon:weapon,remaining:game[side].ammo)
-        shots.tap(game.active && grip.held(now) ? sight.damageZone(now) : .miss, at:now,target:teamRoom ? sight.color : -1)
+        shots.tap(sight,at:now,team:teamRoom)
         resolveShots()
     }
 
     private func resolveShots() {
         let now = clock
         for zone in shots.resolve(sight,active:game.active && grip.held(now),now:now) {
-            submit(teamRoom ? .tag(zone:zone,target:sight.color) : .fire(zone:zone))
+            if !isDrillCamera || zone != .miss {
+                submit(teamRoom ? .tag(zone:zone,target:sight.color) : .fire(zone:zone))
+            }
         }
     }
 

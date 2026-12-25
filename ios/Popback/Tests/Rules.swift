@@ -4,7 +4,7 @@ import Foundation
 struct Rules {
     static func dodgeDrill() {
         let room = Room(drill:true)
-        precondition(room.code.hasPrefix("popback/drill/3/") && Room(code:room.code) == nil)
+        precondition(room.code.hasPrefix("popback/drill/3/") && Room(code:room.code) == room)
         var game = Referee(drill:true)
         @discardableResult func act(_ move: Move, _ side: Side, _ now: Double) -> Snapshot? {
             game.apply(move,from:side,now:now)
@@ -226,7 +226,14 @@ struct Rules {
         space.receive(RoomPoint(x:0,y:0,z:0,range:300,yaw:0,north:-1),at:1.44)
         _ = space.check(&s,scene,at:1.45)
         precondition(s.zone == .torso)
-        print("PASS: room axes, motion, depth, tracking loss and optional compass")
+        scene.front = 3
+        space.receive(RoomPoint(x:0,y:0,z:0,range:1200,yaw:0,north:-1),at:1.46)
+        _ = space.check(&s,scene,at:1.47)
+        precondition(s.zone == .torso)
+        scene.torso = nil
+        _ = space.check(&s,scene,at:1.48)
+        precondition(s.zone == .miss)
+        print("PASS: room axes, motion, measured vs estimated depth, tracking loss and optional compass")
         var practice = TrainingRound(start: 0)
         precondition(practice.tick(2) == nil && practice.attacking == 0)
         precondition(practice.approach(2.7) > 0.5)
@@ -377,20 +384,69 @@ struct Rules {
         precondition(gate.waiting && gate.blocksFire)
         print("PASS: resume requires new exposures and active room before firing")
         var shots = ShotQueue()
-        shots.tap(.torso,at:1.05)
+        func frame(_ t: Double, _ zone: HitZone = .torso) -> Sight {
+            var s = centered
+            s.capturedAt = t
+            s.zone = zone
+            return s
+        }
+        shots.tap(centered,at:1.05)
         precondition(shots.resolve(centered,active:true,now:1.06).isEmpty)
         precondition(shots.resolve(Sight(capturedAt:1.07),active:true,now:1.1) == [.miss])
-        shots.tap(.torso,at:1.11)
-        shots.tap(.head,at:1.12)
+        shots.tap(frame(1.1),at:1.11)
+        shots.tap(frame(1.1,.head),at:1.12)
         let fresh = FreeAim.sample([rival],at:1.13)
-        precondition(shots.resolve(fresh,active:true,now:1.14) == [.torso,.miss])
-        shots.tap(.torso,at:1.15)
-        precondition(shots.resolve(fresh,active:true,now:1.41) == [.miss])
-        print("PASS: no inferred torso, reject stale aim and missing post-tap frame, preserve rapid shots")
-        shots.tap(.torso,at:1.5,target:0)
+        precondition(shots.resolve(fresh,active:true,now:1.14) == [.torso,.torso])
+        shots.tap(fresh,at:1.15)
+        precondition(shots.resolve(fresh,active:true,now:1.60) == [.miss])
+        shots.tap(frame(1.35),at:1.4)
+        precondition(shots.resolve(FreeAim.sample([stranger],at:1.45),active:true,now:1.47) == [.miss])
+        shots.tap(frame(1.45),at:1.5,team:true)
         precondition(shots.resolve(FreeAim.sample([stranger],at:1.55),active:true,now:1.57) == [.miss])
-        shots.tap(.torso,at:1.6,target:1)
+        shots.tap(FreeAim.sample([stranger],at:1.56),at:1.6,team:true)
         precondition(shots.resolve(FreeAim.sample([stranger],at:1.65),active:true,now:1.66) == [.torso])
+        // The detector was processing an exposure when the tap arrived.
+        shots.tap(Sight(capturedAt:2.0),at:2.18)
+        precondition(shots.resolve(frame(2.14),active:true,now:2.24).isEmpty)
+        precondition(shots.resolve(frame(2.27),active:true,now:2.41) == [.torso])
+        shots.tap(frame(2.5),at:2.61)
+        precondition(shots.resolve(Sight(capturedAt:2.6),active:true,now:2.65).isEmpty)
+        precondition(shots.resolve(frame(2.69),active:true,now:2.72) == [.miss])
+        for zone: HitZone in [.head,.torso,.arm,.leg] {
+            let b = frame(3.03,zone)
+            shots.tap(b,at:3.05)
+            precondition(shots.resolve(frame(3.1,zone),active:true,now:3.18) == [zone])
+        }
+        var changed = frame(3.1)
+        changed.shoulder = CGPoint(x:0.75,y:0.4)
+        var crowded = frame(3.1)
+        crowded.crowded = true
+        var near = frame(3.1)
+        near.span *= 2
+        for bad in [changed,crowded,near,frame(3.1,.miss),Sight(capturedAt:3.1),frame(3.32)] {
+            shots.tap(frame(3.01),at:3.05)
+            precondition(shots.resolve(bad,active:true,now:bad.capturedAt+0.06) == [.miss])
+        }
+        shots.tap(frame(3.43,.torso),at:3.50)
+        precondition(shots.resolve(frame(3.54,.arm),active:true,now:3.58) == [.arm])
+        shots.tap(frame(3.60,.head),at:3.64)
+        precondition(shots.resolve(frame(3.68,.leg),active:true,now:3.70) == [.miss])
+        print("PASS: exposure order, zone edges, held shots, stale or missing frames and target changes")
+
+        var practiceCamera = DodgeDrill()
+        var count = 0
+        for i in 0..<24 {
+            let t=4+Double(i)*0.1
+            if practiceCamera.sample(frame(t),active:true,ready:true,now:t+0.08) { count += 1 }
+        }
+        precondition(count == 2 && practiceCamera.status == .locked && practiceCamera.expired(6.9))
+        precondition(!practiceCamera.sample(Sight(),active:true,ready:true,now:7))
+        precondition(practiceCamera.status == .searching)
+        precondition(!practiceCamera.sample(frame(7.1),active:false,ready:true,now:7.11))
+        precondition(!practiceCamera.sample(frame(7.2),active:true,ready:true,now:7.21))
+        precondition(!practiceCamera.sample(frame(7.3,.miss),active:true,ready:true,now:7.31))
+        precondition(practiceCamera.status == .visible)
+        print("PASS: iPad practice camera requires sustained tracking, honors cooldown and disarms")
         precondition(centered.screenPoint(.init(width:800,height:400))?.x == 400)
         let offCenter = Sight(label:.init(x:0.6,y:0.5),aspect:2)
         let size = CGSize(width:800,height:400)

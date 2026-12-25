@@ -61,7 +61,7 @@ final class Hud extends FrameLayout {
 
     boolean canFire() {
         return game!=null && game.trigger()!=null && cameraReady && !recovering &&
-                (game.drill ? game.active : !warmup.blocksFire() && (!game.teams() || game.active));
+                game.active && (game.drill || !warmup.blocksFire());
     }
 
     Hud(MainActivity activity) {
@@ -748,7 +748,7 @@ final class Hud extends FrameLayout {
             label(c,"กล้องกำลังพร้อม",x,h-39,16,WHITE);
         } else if (!game.active) {
             rect(c,x-116,h-62,232,35,18,GLASS);
-            label(c,game.me.hp()==0 ? "รอจบรอบ":"ยกมือถือขึ้น",x,h-39,16,WHITE);
+            label(c,game.me.hp()==0 ? "รอจบรอบ":"ยกเครื่องขึ้นทั้งคู่",x,h-39,16,WHITE);
         }
         style(refill,"↻",0x60000000,WHITE,game.canReload());
         style(fire,owner.weapon==Game.Weapon.GRENADE?"ปา":"ยิง",0x50000000,accent,canFire());

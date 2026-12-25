@@ -17,7 +17,7 @@ public class DodgeDrillTest {
     }
 
     private Sight frame(double time, Game.Zone zone) {
-        return new Sight(zone,new PointF(.5f,.3f),1.5f,true,false,time);
+        return new Sight(zone,new PointF(.5f,.3f),1.5f,true,false,time,new PointF(.5f,.4f),.1f);
     }
 
     @Test public void separateRoom() {
@@ -42,7 +42,7 @@ public class DodgeDrillTest {
             if (drill.sample(live,sight,true,now)) {
                 assertEquals(taps == 0 ? 7 : 20,i);
                 taps++;
-                shots.tap(sight.damageZone(now),now);
+                shots.tap(sight,now,false);
             }
             Game.Zone hit = shots.poll(sight,true,now);
             if (hit != null) {
