@@ -9,14 +9,14 @@ for name in ["blaster"] {
     renderer.scene = weapon.scene
     renderer.pointOfView = weapon.camera
     // The offline first-run video uses this contact sheet only.
-    for n in 0..<36 {
+    for n in 0..<84 {
         autoreleasepool {
-            let aimed = false
-            weapon.stance(aimed)
-            let index = n
-            let loading = index>=9
-            let time = Double(loading ? index-9 : index)/30
-            weapon.pose(at:time,reload:loading)
+            // Six nine-frame shot sequences, one reload, then full magazine.
+            let loading=(54..<81).contains(n)
+            let index=n<54 ? n%9 : loading ? n-54 : 0
+            weapon.stance(n != 82)
+            weapon.showAmmo(n<54 ? 16-n/9 : loading ? 11 : 17)
+            weapon.pose(at:Double(index)/30,reload:loading)
             SCNTransaction.flush()
             let image=renderer.snapshot(atTime:Double(n),with:CGSize(width:896,height:448),antialiasingMode:.multisampling4X)
             let rep=NSBitmapImageRep(data:image.tiffRepresentation!)!

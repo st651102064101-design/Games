@@ -259,7 +259,6 @@ private struct Arena: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     private var game: Duel { match.game }
     private var me: Player { game[match.side] }
-    private var foe: Player { game[match.side.other] }
 
     var body: some View {
         ZStack {
@@ -271,7 +270,7 @@ private struct Arena: View {
                     }.allowsHitTesting(false)
                 }
             } else if game.phase == .live || game.phase == .countdown {
-                Blaster(ammo:me.ammo,event:match.effect,stamp:match.effectTime,side:match.side,reducedMotion:reduced,carbine:match.weapon.long,aiming:match.aiming,weapon:match.weapon).id(match.weapon)
+                Blaster(ammo:me.ammo,event:match.effect,stamp:match.effectTime,side:match.side,reducedMotion:reduced,carbine:match.weapon.long,aiming:match.aiming || game.paused,weapon:match.weapon).id(match.weapon)
                     .ignoresSafeArea().allowsHitTesting(false)
                 TimelineView(.animation(minimumInterval:1.0/30)) { _ in
                     if game.phase == .countdown {
@@ -313,36 +312,21 @@ private struct Arena: View {
                 let locked = game.active && game.tracking == .locked
                 let accent = locked || hit ? ember : ice
                 ZStack {
-                    DamageLayer(match:match,now:match.clock,hurt:match.clock-match.hurtTime)
+                    DamageLayer(match:match,now:match.clock,hurt:match.clock-match.hurtTime,hp:me.hp)
                     VStack(spacing:14) {
                         Label("TC27    •    รอบ \(game.round)",systemImage:"wifi")
                             .font(.headline).foregroundStyle(ice)
-                        HStack(spacing:34) {
-                            ZStack {
-                                Circle().stroke(.white.opacity(0.13),lineWidth:12)
-                                Circle().trim(from:0,to:CGFloat(me.hp)/500)
-                                    .stroke(accent,style:StrokeStyle(lineWidth:12,lineCap:.round))
-                                    .rotationEffect(.degrees(-90))
-                                VStack(spacing:3) {
-                                    Image(systemName:"heart.fill").foregroundStyle(accent)
-                                    Text("\(me.hp) HP").font(.system(size:36,weight:.black)).monospacedDigit()
-                                }
-                            }.frame(width:132,height:132)
-                            VStack(alignment:.leading,spacing:8) {
-                                Label(drillStatus,systemImage:game.paused ? "pause.circle.fill" : locked ? "scope" : "person.fill")
-                                    .font(.title.bold()).foregroundStyle(accent)
-                                if hit, let zone = match.lastHit {
-                                    Text("\(zone.title)  −\(zone.damage)").foregroundStyle(ember).font(.title2.bold())
-                                } else {
-                                    Text("กระสุน TC27   \(foe.ammo) / 17").font(.headline).foregroundStyle(.white.opacity(0.75))
-                                }
-                            }.frame(width:310,alignment:.leading)
+                        Label(drillStatus,systemImage:locked ? "scope" : "person.fill")
+                            .font(.title.bold()).foregroundStyle(accent)
+                            .onLongPressGesture(minimumDuration:0.7) { match.submit(.pause) }
+                        if hit, let zone=match.lastHit {
+                            Text("\(zone.title)  −\(zone.damage)").font(.title2.bold())
                         }
-                        HStack(spacing:14) {
-                            Button { match.submit(game.paused ? .resume : .pause) } label: {
-                                Action(title:game.paused ? "ฝึกต่อ" : "พัก",symbol:game.paused ? "play.fill" : "pause.fill",color:ice)
-                            }
-                        }.frame(maxWidth:430)
+                        if game.paused {
+                            Button { match.submit(.resume) } label: {
+                                Action(title:"ฝึกต่อ",symbol:"play.fill",color:ice)
+                            }.frame(width:220)
+                        }
                     }
                 }
             }
@@ -386,8 +370,7 @@ private struct Arena: View {
             }
             VStack(spacing:10) {
                 Text(ended ? result : full ? "พร้อมเล่น" : "รอเพื่อน").font(.title2.bold()).foregroundStyle(ice)
-                if ended { Text("เหลือ \(me.hp) HP") }
-                Text(full ? "500 HP   •   03:00" : "สแกนทีละเครื่อง").font(.subheadline.bold())
+                Text(full ? "03:00  •  ก้มเครื่องเพื่อพัก" : "สแกนทีละเครื่อง").font(.subheadline.bold())
                 if full {
                     WeaponPicker(match:match).disabled(me.ready || !match.cameraReady)
                     Button { match.submit(.ready) } label: {
@@ -401,21 +384,8 @@ private struct Arena: View {
 
     private func combat(_ now: Double) -> some View {
         let sight = match.sight
-        let fresh = sight.fresh(now)
-        let target = game.enemy(sight.color) ? game.roster![sight.color] : foe
         let busy = me.refillAt != nil
         return ZStack {
-            GeometryReader { proxy in
-                if game.active, fresh, let anchor = sight.screenPoint(proxy.size,zoom:match.zoom) {
-                    HStack(spacing:6) {
-                        Capsule().fill(.white.opacity(0.25)).frame(width:80,height:7)
-                            .overlay(alignment:.leading) {
-                                Capsule().fill(target.hp > 125 ? ice : ember).frame(width:0.16*CGFloat(target.hp))
-                            }
-                        Text("\(target.hp)").font(.caption.bold().monospacedDigit())
-                    }.padding(7).background(.black.opacity(0.65),in:Capsule()).position(anchor)
-                }
-            }.ignoresSafeArea().allowsHitTesting(false)
             PlayHUD(match:match,hp:me.hp,ammo:me.ammo,now:now,
                     seconds:max(0,Int(ceil(Duel.duration-((game.pausedAt ?? match.time)-game.beginAt)))),score:nil,
                     locked:game.active && !match.syncingAim && sight.damageZone(now) != .miss,busy:busy,paused:game.paused,
@@ -446,19 +416,53 @@ struct StartCount: View {
     }
 }
 
+// Damage lingers only at the edge. Stable droplets avoid shimmering as frames change.
+private struct Wounds: View {
+    let hp: Int
+    let age, now: Double
+    let reduce: Bool
+    var body: some View {
+        Canvas { context, size in
+            let loss=max(0,min(1,1-Double(hp)/Double(Player.health)))
+            let shock=(age>=0 && age<0.72) ? pow(1-age/0.72,2) : 0
+            let pulse=hp<=125 && !reduce ? 0.055*(1+sin(now*6.4)) : 0
+            let opacity=min(0.94,0.65*loss*loss+0.12*loss+pulse+shock*(reduce ? 0.45:0.85))
+            guard opacity>0.001 else { return }
+            let red=Color(red:0.64,green:0.008,blue:0.023)
+            var edge=context
+            edge.scaleBy(x:size.width,y:size.height)
+            let gradient=Gradient(stops:[.init(color:.clear,location:0.38),
+                .init(color:red.opacity(0.18*opacity),location:0.60),
+                .init(color:red.opacity(opacity),location:0.84),
+                .init(color:Color(red:0.22,green:0.005,blue:0.012).opacity(opacity),location:1)])
+            edge.fill(Path(CGRect(x:0,y:0,width:1,height:1)),
+                      with:.radialGradient(gradient,center:CGPoint(x:0.5,y:0.5),startRadius:0,endRadius:0.6))
+            let amount=min(1,loss*loss+shock)
+            let count=Int(54*amount)
+            for i in 0..<count {
+                let t=CGFloat((i*73+11)%101)/100
+                let depth=CGFloat((i*41+13)%97)/96*0.095
+                let dx=i%2==0 ? depth : t, dy=i%2==0 ? t : depth
+                let x=(i%4<2 ? dx:1-dx)*size.width
+                let y=(i%4<2 ? dy:1-dy)*size.height
+                let r=(i%7==0 ? 0.023:0.003+CGFloat(i%5)*0.0015)*size.height
+                let drop=CGRect(x:x-r,y:y-r,width:2*r,height:2.6*r)
+                context.fill(Path(ellipseIn:drop),with:.color(red.opacity(opacity*0.64)))
+            }
+        }
+    }
+}
+
 struct DamageLayer: View {
     @ObservedObject var match: Match
     let now: Double
     let hurt: Double
+    var hp = Player.health
     @Environment(\.accessibilityReduceMotion) private var reduce
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
-            if hurt >= 0 && hurt < 0.68 {
-                RadialGradient(colors:[Color.red.opacity(0.12),Color.red.opacity(0.26),Color.red.opacity(0.84)],
-                               center:.center,startRadius:16,endRadius:size.height*0.66)
-                    .opacity((1-hurt/0.68)*(reduce ? 0.52 : 1))
-            }
+            Wounds(hp:hp,age:hurt,now:now,reduce:reduce)
             ForEach(match.numbers) { n in
                 let age = now-n.at
                 if age >= 0 && age < 0.85 {
@@ -492,74 +496,88 @@ struct PlayHUD: View {
             .frame(width:size,height:size).background(.black.opacity(0.32),in:Circle())
             .overlay(Circle().stroke(.white.opacity(0.88),lineWidth:1.5))
     }
-    private func gauge(_ value:Int, _ maximum:Int, _ tint:Color) -> some View {
-        Capsule().fill(.black.opacity(0.48)).frame(width:10,height:98)
-            .overlay(alignment:.bottom) { Capsule().fill(tint).frame(width:6,height:94*CGFloat(value)/CGFloat(maximum)).padding(2) }
-            .overlay(Capsule().stroke(.white.opacity(0.68)))
-    }
     var body: some View {
         let color = locked ? ice : .white
         ZStack {
-            DamageLayer(match:match,now:now,hurt:hurt)
-            if match.dark { DarkWarning() }
-            VStack(spacing:0) {
-                HStack {
-                    Button { match.setTorch(false); pause() } label: { ring("pause.fill").opacity(0.5) }.accessibilityLabel("พักเกม")
-                    Text(String(format:"%02d:%02d",seconds/60,seconds%60)).monospacedDigit()
-                    Text(match.weapon.title).font(.caption.bold())
-                    if let score { Label("\(score)",systemImage:"star.fill").foregroundStyle(ice) }
+            if !paused {
+                DamageLayer(match:match,now:now,hurt:hurt,hp:hp)
+                if match.dark { DarkWarning() }
+                VStack(spacing:0) {
+                    HStack {
+                        // Long press on the clock remains usable without motion hardware.
+                        Text(String(format:"%02d:%02d",seconds/60,seconds%60)).monospacedDigit()
+                            .frame(minWidth:62,minHeight:44).contentShape(Rectangle())
+                            .onLongPressGesture(minimumDuration:0.7,perform:pause)
+                            .accessibilityAction(named:"พักเกม",pause)
+                        Text(match.weapon.title).font(.caption.bold())
+                        if let score { Label("\(score)",systemImage:"star.fill").foregroundStyle(ice) }
+                        Spacer()
+                        Button { match.setTorch(!match.torch) } label: {
+                            ring(match.torch ? "flashlight.on.fill" : "flashlight.off.fill").foregroundStyle(match.torch ? ice : .white)
+                        }.accessibilityLabel(match.torch ? "ปิดไฟฉาย" : "เปิดไฟฉาย")
+                            .disabled(!match.torchAvailable).opacity(match.torchAvailable ? 0.5 : 0.2)
+                    }.font(.headline.bold()).shadow(radius:3)
                     Spacer()
-                    Button { match.setTorch(!match.torch) } label: {
-                        ring(match.torch ? "flashlight.on.fill" : "flashlight.off.fill").foregroundStyle(match.torch ? ice : .white)
-                    }.accessibilityLabel(match.torch ? "ปิดไฟฉาย" : "เปิดไฟฉาย")
-                        .disabled(!match.torchAvailable).opacity(match.torchAvailable ? 0.5 : 0.2)
-                }.font(.headline.bold()).shadow(radius:3)
-                HStack(alignment:.top) {
-                    VStack(spacing:6) {
-                        Text("\(hp)").monospacedDigit()
-                        gauge(hp,500,hp > 125 ? ice : .red)
-                    }.frame(width:46)
+                }.padding(.horizontal,14).padding(.top,11)
+                VStack {
                     Spacer()
-                    VStack(spacing:6) {
-                        Text("\(ammo)/\(match.weapon.capacity)").monospacedDigit()
-                        gauge(ammo,match.weapon.capacity,busy ? ember : .white)
-                    }.frame(width:46)
-                }.font(.system(size:16,weight:.black)).shadow(color:.black,radius:2).padding(.top,12)
-                Spacer()
-            }.padding(.horizontal,14).padding(.top,11)
-            VStack {
-                Spacer()
-                HStack(spacing:10) {
-                    Button { match.aiming.toggle() } label: {
-                        Text(match.aiming ? "1.5×" : "เล็ง").font(.title3.bold())
-                            .frame(width:76,height:76)
-                            .foregroundStyle(match.aiming ? ink : .white)
-                            .background(match.aiming ? ice : .black.opacity(0.32),in:Circle())
-                            .overlay(Circle().stroke(.white.opacity(0.9),lineWidth:1.5))
-                    }.accessibilityLabel(match.aiming ? "กลับมุมปกติ" : "เล็งขยาย 1.5 เท่า")
-                    Button(action:reload) { ring("arrow.clockwise",size:52) }
-                        .accessibilityLabel("รีโหลด").disabled(busy || ammo == match.weapon.capacity || !canShoot)
-                    Spacer()
-                    if let text = busy ? "กำลังเติม" : note {
-                        Text(text).padding(10).background(.black.opacity(0.52),in:Capsule())
-                    }
-                    Spacer()
-                    Button(action:fire) {
-                        Text(match.weapon == .grenade ? "ปา" : "ยิง").font(.title2.bold()).frame(width:90,height:90)
-                            .background(.black.opacity(0.26),in:Circle()).overlay(Circle().stroke(color,lineWidth:2))
-                    }.disabled(!canShoot || busy).opacity(busy ? 0.46 : 1)
-                }.opacity(0.5).padding(.horizontal,43).padding(.bottom,26)
-            }
-            if paused {
-                Color.black.opacity(0.8).ignoresSafeArea().contentShape(Rectangle()).onTapGesture {}
-                VStack(spacing:12) {
-                    Text("พักเกม").font(.title.bold())
-                    Button(action:pause) { Action(title:"เล่นต่อ",symbol:"",color:ice) }.disabled(!canShoot && score == nil)
-                    Button { match.sound.toggle() } label: {
-                        Action(title:match.sound ? "ปิดเสียง" : "เปิดเสียง",symbol:match.sound ? "speaker.slash.fill" : "speaker.wave.2.fill",color:.white)
-                    }
-                    Button("ออกจากเกม",action:leave).frame(height:44).foregroundStyle(ember)
-                }.frame(width:240)
+                    HStack(spacing:10) {
+                        Button { match.aiming.toggle() } label: {
+                            Text(match.aiming ? "1.5×" : "เล็ง").font(.title3.bold())
+                                .frame(width:76,height:76)
+                                .foregroundStyle(match.aiming ? ink : .white)
+                                .background(match.aiming ? ice : .black.opacity(0.32),in:Circle())
+                                .overlay(Circle().stroke(.white.opacity(0.9),lineWidth:1.5))
+                        }.accessibilityLabel(match.aiming ? "กลับมุมปกติ" : "เล็งขยาย 1.5 เท่า")
+                        Button(action:reload) { ring("arrow.clockwise",size:52) }
+                            .accessibilityLabel("รีโหลด").disabled(busy || ammo == match.weapon.capacity || !canShoot)
+                        Spacer()
+                        if let text = busy ? "กำลังเติม" : note {
+                            Text(text).padding(10).background(.black.opacity(0.52),in:Capsule())
+                        }
+                        Spacer()
+                        Button(action:fire) {
+                            Text(match.weapon == .grenade ? "ปา" : "ยิง").font(.title2.bold()).frame(width:90,height:90)
+                                .background(.black.opacity(0.26),in:Circle()).overlay(Circle().stroke(color,lineWidth:2))
+                        }.disabled(!canShoot || busy).opacity(busy ? 0.46 : 1)
+                    }.opacity(0.5).padding(.horizontal,43).padding(.bottom,26)
+                }
+            } else {
+                // In pause the weapon returns to the optical axis. Dock the
+                // controls above its sight, with the live camera still visible.
+                Color.black.opacity(0.32).ignoresSafeArea().contentShape(Rectangle()).onTapGesture {}
+                GeometryReader { proxy in
+                    let size=proxy.size
+                    let width=min(size.width-24,390)
+                    VStack(spacing:0) {
+                        VStack(spacing:10) {
+                            HStack {
+                                Text("พักเกม").font(.headline)
+                                Spacer()
+                                Text(match.weapon.title).font(.caption.bold()).foregroundStyle(ice)
+                            }
+                            HStack(spacing:8) {
+                                Button(action:pause) {
+                                    Label("เล่นต่อ",systemImage:"play.fill")
+                                        .font(.headline).frame(maxWidth:.infinity,minHeight:46)
+                                        .background(ice,in:RoundedRectangle(cornerRadius:10))
+                                        .foregroundStyle(ink)
+                                }.disabled(!canShoot && score==nil)
+                                Button { match.sound.toggle() } label: {
+                                    Image(systemName:match.sound ? "speaker.wave.2.fill":"speaker.slash.fill")
+                                        .frame(width:54,height:46)
+                                        .background(.white.opacity(0.13),in:RoundedRectangle(cornerRadius:10))
+                                }.accessibilityLabel(match.sound ? "ปิดเสียง":"เปิดเสียง")
+                                Button("ออกจากเกม",action:leave).font(.subheadline.bold())
+                                    .frame(width:96,height:46).foregroundStyle(ember)
+                            }
+                        }.padding(13).frame(width:width)
+                            .background(ink.opacity(0.94),in:RoundedRectangle(cornerRadius:17))
+                            .overlay(RoundedRectangle(cornerRadius:17).stroke(ice.opacity(0.65)))
+                        Rectangle().fill(ice).frame(width:2,height:15)
+                        Circle().fill(ice).frame(width:6,height:6)
+                    }.position(x:size.width/2,y:max(67,size.height*0.45-64))
+                }.ignoresSafeArea()
             }
         }
     }

@@ -1,4 +1,5 @@
 import ARKit
+import CoreMotion
 import SwiftUI
 import AVFoundation
 import SceneKit
@@ -27,6 +28,8 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         clock.track(tracked && !paused, at:GameClock.now)
     }
     private var running = false
+    private var tilt = TiltPause()
+    private let motion = CMMotionManager()
     @Published private(set) var meters = 0.0
     private var shotStart = SIMD3<Float>.zero
     private var destination = SIMD3<Float>.zero
@@ -88,6 +91,14 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
             }
         }
         #endif
+        motion.accelerometerUpdateInterval = 0.05
+        motion.startAccelerometerUpdates(to:.main) { [weak self] data, _ in
+            guard let self, self.running, let data else { return }
+            let a=data.acceleration
+            let live=self.phase == .playing && !self.paused && self.time>=self.start &&
+                ProcessInfo.processInfo.systemUptime-data.timestamp<0.25
+            if self.tilt.sample(x:a.x,y:a.y,z:a.z,at:data.timestamp,live:live) { self.pause(true) }
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 1.0/30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.update() }
         }
@@ -95,6 +106,8 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
 
     func stop() {
         running = false
+        motion.stopAccelerometerUpdates()
+        tilt = TiltPause()
         timer?.invalidate()
         timer = nil
         #if !targetEnvironment(simulator)
@@ -183,8 +196,6 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     private func makeDrone(_ index: Int) -> SCNNode {
         let bot = SCNNode()
 
-        let dark = UIColor(red:0.04, green:0.09, blue:0.16, alpha:1)
-        let glow = [UIColor.cyan, .systemYellow, .systemPink][index]
         func part(_ shape: SCNGeometry, _ color: UIColor, _ x: Float, _ y: Float, _ z: Float, lit: Bool = false) -> SCNNode {
             let node = SCNNode(geometry: shape)
             node.position = SCNVector3(x,y,z)
@@ -201,9 +212,6 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         alert.name = "alert"
         alert.eulerAngles.x = .pi/2
         alert.isHidden = true
-        _ = part(SCNBox(width:0.32,height:0.032,length:0.009,chamferRadius:0.005),dark,0,0.19,0,lit:true)
-        let bar = part(SCNBox(width:0.30,height:0.018,length:0.01,chamferRadius:0.004),glow,0,0.19,0.008,lit:true)
-        bar.name = "hp"
         return bot
     }
 
@@ -240,12 +248,6 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
                         gun.simdOrientation=simd_quatf(from:SIMD3(-1,0,0),to:simd_normalize(vector))
                     }
                 }
-            }
-            if let bar = node.childNode(withName:"hp",recursively:false) {
-                let fraction = Float(round.health[i])/Float(round.maxHealth)
-                if round.boss { bar.geometry?.firstMaterial?.emission.contents = UIColor.systemOrange }
-                bar.scale.x = fraction
-                bar.position.x = (fraction-1)*0.15
             }
             node.childNode(withName:"alert",recursively:false)?.isHidden = round.attacking != i
         }
@@ -412,7 +414,7 @@ struct Training: View {
                     }.disabled(!deck.canPlace).opacity(deck.canPlace ? 1 : 0.5)
                 }.padding(.vertical, 14)
             case .playing:
-                Blaster(ammo:deck.round.ammo,event:deck.lastEffect,stamp:deck.stamp,side:.host,reducedMotion:reduced,carbine:match.weapon.long,aiming:match.aiming,weapon:match.weapon)
+                Blaster(ammo:deck.round.ammo,event:deck.lastEffect,stamp:deck.stamp,side:.host,reducedMotion:reduced,carbine:match.weapon.long,aiming:match.aiming || deck.paused,weapon:match.weapon)
                     .ignoresSafeArea().allowsHitTesting(false)
                 TimelineView(.animation(minimumInterval:1/30.0)) { _ in controls(deck.time) }
             case .results:
@@ -443,7 +445,7 @@ struct Training: View {
             deck.onHit = { loss, point, time in match.confirmed(loss,point:point,now:time) }
             deck.open(feedback:match.feedback)
         }
-        .overlay { if deck.dark { DarkWarning() } }
+        .overlay { if deck.dark && !deck.paused { DarkWarning() } }
         .onChange(of:deck.paused) { _, paused in
             if paused { match.aiming = false; match.setTorch(false) }
         }

@@ -32,7 +32,7 @@ struct HowToPlay: View {
             Color(red: 0.024, green: 0.086, blue: 0.118).ignoresSafeArea()
             Movie(player: player)
                 .ignoresSafeArea()
-                .accessibilityLabel("ใช้ Wi-Fi เดียวกัน สแกนเข้าห้อง เลือกอาวุธ กดพร้อม รอห้าวินาที ยกมือถือ เล็งผ่านศูนย์ปืน แตะยิงได้พร้อมกัน กระสุนหมดเติมเอง")
+                .accessibilityLabel("ใช้ Wi-Fi เดียวกัน สแกนเข้าห้อง เลือกอาวุธ กดพร้อม รอห้าวินาที ยกมือถือ เล็งผ่านศูนย์ปืน แตะยิงได้พร้อมกัน ดูกระสุนที่ท้ายปืน กระสุนหมดเติมเอง ก้มเครื่องค้างครึ่งวินาทีเพื่อพัก")
             HStack {
                 Button {
                     paused.toggle()

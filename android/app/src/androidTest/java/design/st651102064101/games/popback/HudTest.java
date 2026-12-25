@@ -58,6 +58,22 @@ public class HudTest {
     }
 
     // Inspect the real transparent GL layer over an empty synthetic scene.
+    @Test public void woundsKeepSightClear() {
+        CombatOverlay layer=new CombatOverlay();
+        Bitmap image=Bitmap.createBitmap(720,360,Bitmap.Config.ARGB_8888);
+        Canvas c=new Canvas(image);
+        layer.effects(c,720,360,10,-10,1,500);
+        assertEquals(0,image.getPixel(0,0));
+        layer.effects(c,720,360,10,9.97,1,475);
+        assertTrue((image.getPixel(0,0)>>>24)>50);
+        assertEquals(0,image.getPixel(360,180));
+        image.eraseColor(0);
+        layer.effects(c,720,360,12,9.97,1,100);
+        assertTrue((image.getPixel(0,0)>>>24)>100);
+        assertEquals(0,image.getPixel(360,180));
+        image.recycle();
+    }
+
     @Test public void weaponMeshes() throws Exception {
         try (ActivityScenario<MainActivity> activity=ActivityScenario.launch(MainActivity.class)) {
             Blaster[] rig=new Blaster[1];
@@ -76,7 +92,7 @@ public class HudTest {
                     activity.onActivity(owner -> {
                         rig[0].select(item);
                         rig[0].drone(0,198,110,.96f);
-                        rig[0].draw(720,360,Game.clock(),item==Game.Weapon.M16);
+                        rig[0].draw(720,360,Game.clock(),item==Game.Weapon.M16,item.capacity);
                     });
                     Thread.sleep(350);
                     activity.onActivity(owner -> {
@@ -99,6 +115,38 @@ public class HudTest {
                         pixels.recycle();
                     });
                 }
+                // Read back just the transparent model surface. Check actual
+                // moving geometry, low-ammo colour, empty and refill states.
+                int[] counts={12,3,0,17};
+                int[] white=new int[counts.length];
+                for (int i=0;i<counts.length;i++) {
+                    int step=i, remaining=counts[i];
+                    activity.onActivity(owner -> {
+                        rig[0].select(Game.Weapon.P17);
+                        rig[0].draw(720,360,Game.clock(),true,remaining);
+                    });
+                    Thread.sleep(280);
+                    activity.onActivity(owner -> {
+                        Bitmap frame=texture[0].getBitmap(960,480);
+                        int red=0;
+                        for (int y=279;y<353;y++) for (int x=445;x<515;x++) {
+                            int rgb=frame.getPixel(x,y);
+                            int r=(rgb>>16)&255, g=(rgb>>8)&255, b=rgb&255;
+                            if (r>203 && g<120 && b<100) red++;
+                            if (b>205 && g>190 && r<210) white[step]++;
+                        }
+                        if ("yes".equals(InstrumentationRegistry.getArguments().getString("render"))) {
+                            try (var out=new FileOutputStream(new File(owner.getCacheDir(),"counter-"+remaining+".png"))) {
+                                frame.compress(Bitmap.CompressFormat.PNG,100,out);
+                            } catch(IOException e) { throw new AssertionError(e); }
+                        }
+                        assertTrue("panel "+remaining+" red="+red+" cyan="+white[step],
+                                remaining<=3 ? red>35 && white[step]<10 : white[step]>35 && red<10);
+                        assertEquals("clear window",0,frame.getPixel(472,238)>>>24);
+                        frame.recycle();
+                    });
+                }
+                assertTrue("12 has more lit strokes than 17",white[0]>white[3]);
             } finally { activity.onActivity(owner -> rig[0].close()); }
         }
     }
@@ -126,6 +174,12 @@ public class HudTest {
                     hud.install(state("live"),Game.clock());
                     hud.sight = new Sight(Game.Zone.TORSO,new android.graphics.PointF(.5f,.23f),2f,true,false,Game.clock());
                     render(hud,"live","ยิง",true);
+                    assertTrue(hud.canPause());
+                    for (int i=0;i<hud.getChildCount();i++) {
+                        View child=hud.getChildAt(i);
+                        assertFalse("visible pause button",child.getVisibility()==View.VISIBLE &&
+                                "พักเกม".equals(child.getContentDescription()));
+                    }
                     Button aim = null;
                     for (int i=0;i<hud.getChildCount();i++)
                         if (hud.getChildAt(i) instanceof Button b && "เล็ง".contentEquals(b.getText())) aim=b;
@@ -151,6 +205,7 @@ public class HudTest {
                     aim.performClick();
                     hud.install(new Game(referee.apply(true,Game.Action.PAUSE,Game.Zone.MISS,6.21)),Game.clock());
                     render(hud,"paused","เล่นต่อ",true);
+                    assertFalse(hud.canPause());
                     assertEquals(View.GONE,aim.getVisibility());
                     hud.connection(true);
                     render(hud,"reconnecting","×",true);

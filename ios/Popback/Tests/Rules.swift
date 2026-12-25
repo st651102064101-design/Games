@@ -56,7 +56,33 @@ struct Rules {
         print("PASS: opt-in drill, free aim, rate, dodge, pause and rematch")
     }
 
+    static func tiltGesture() {
+        for z:Double in [-1,1] {
+            var detector=TiltPause()
+            func check(_ t:Double,_ vertical:Double,_ live:Bool=true) -> Bool {
+                detector.sample(x:sqrt(1-vertical*vertical),y:0,z:vertical,at:t,live:live)
+            }
+            for i in 0...15 { precondition(!check(Double(i)/20,z)) } // starts flat
+            precondition(!check(0.8,0))
+            for i in 17...35 { precondition(!check(Double(i)/20,0.88*z)) } // aim down
+            for i in 36...40 { precondition(!check(Double(i)/20,z)) }
+            precondition(!check(2.1,0)) // brief dip
+            for i in 43...48 { precondition(!check(Double(i)/20,z)) }
+            precondition(!check(2.51,z,false)) // countdown or paused
+            for i in 52...66 { precondition(!check(Double(i)/20,z)) }
+            precondition(!check(3.35,0))
+            for i in 68...73 { precondition(!check(Double(i)/20,z)) }
+            precondition(!check(4.1,z)) // stale motion
+            precondition(!check(4.2,0))
+            for i in 43...47 { precondition(!check(Double(i)/10,z)) }
+            precondition(check(4.8,z))
+            for i in 49...61 { precondition(!check(Double(i)/10,z)) } // stays down
+        }
+        print("PASS: pause on sustained tilt in both directions")
+    }
+
     static func main() throws {
+        tiltGesture()
         dodgeDrill()
         var team=Squad(count:4)
         precondition(!team.apply(.ready,from:0,at:0))

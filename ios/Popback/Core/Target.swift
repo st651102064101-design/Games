@@ -157,6 +157,36 @@ struct AimWarmup {
     }
 }
 
+// Arm only after the phone is raised. Both signs of gravity along the
+// screen normal count, but a flip, brief dip or stale reading cannot pause.
+struct TiltPause {
+    private var last = -Double.infinity
+    private var armed = false
+    private var since: Double?
+    private var direction = false
+
+    mutating func sample(x:Double, y:Double, z:Double, at time:Double, live:Bool) -> Bool {
+        defer { last=time }
+        if !live || time<=last || time-last>0.25 {
+            armed=false
+            since=nil
+        }
+        let magnitude=sqrt(x*x+y*y+z*z)
+        guard live, (0.8...1.2).contains(magnitude) else { since=nil; return false }
+        let vertical=abs(z)/magnitude
+        if vertical < 0.72 { armed=true }
+        guard armed, vertical>=0.965 else { since=nil; return false }
+        if since == nil || direction != (z>0) {
+            since=time
+            direction=z>0
+        }
+        guard let begin=since, time-begin>=0.45 else { return false }
+        armed=false
+        since=nil
+        return true
+    }
+}
+
 // A horizontal phone (either face), stale sensor or violent movement disarms immediately.
 struct Grip {
     private var last = -Double.infinity

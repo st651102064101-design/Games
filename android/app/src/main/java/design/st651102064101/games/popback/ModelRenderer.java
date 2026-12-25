@@ -20,6 +20,9 @@ final class ModelRenderer {
         attribute vec2 uv;
         uniform mat4 projection, model, joint;
         uniform vec4 pose;
+        uniform float segments[14];
+        uniform float aimed;
+        uniform vec3 led;
         uniform int kind;
         varying vec3 N,V,C,L;
         varying highp vec2 texCoord;
@@ -31,7 +34,7 @@ final class ModelRenderer {
             texCoord=uv;
             surface=finish;
             if (kind==0) {
-                if (part==1.0) p.z+=0.088*pose.x;
+                if (part==1.0 || part==34.0 || (part>=6.0 && part<20.0)) p.z+=0.088*pose.x;
                 if (part==2.0) {
                     p=(joint*vec4(p,1.0)).xyz;
                     n=mat3(joint)*n;
@@ -57,6 +60,12 @@ final class ModelRenderer {
             N=normalize(mat3(model)*n);
             V=-eye.xyz;
             C=color;
+            if (kind==0 && part>=34.0 && aimed<0.94) gl_Position=vec4(0.,0.,2.,1.);
+            if (kind==0 && part>=6.0 && part<34.0) {
+                int i=int(part)-(part<20.0 ? 6 : 20);
+                if (segments[i]<0.5) gl_Position=vec4(0.,0.,2.,1.);
+                C=led;
+            }
         }
         """;
     private static final String FRAGMENT="""
@@ -94,7 +103,21 @@ final class ModelRenderer {
     private final AssetManager assets;
     private final float[] projection=new float[16],model=new float[16],joint=new float[16],inverse=new float[16];
     private final float[] from=new float[4], origin=new float[4];
-    private final int uProjection,uModel,uJoint,uPose,uKind;
+    private final int uProjection,uModel,uJoint,uPose,uKind,uSegments,uLed,uAimed;
+    private static final int[] MASK={0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f};
+    private final float[] segments=new float[14];
+    private int displayed=-1;
+
+    private void counter(int ammo) {
+        if (ammo==displayed) return;
+        displayed=ammo;
+        int value=Math.max(0,Math.min(99,ammo));
+        int mask=MASK[value/10] | (MASK[value%10]<<7);
+        for (int i=0;i<14;i++) segments[i]=(mask>>i)&1;
+        glUniform1fv(uSegments,14,segments,0);
+        if (value<=3) glUniform3f(uLed,1,.29f,.12f);
+        else glUniform3f(uLed,.68f,.94f,1);
+    }
     private final Mesh[] models=new Mesh[Game.Weapon.values().length];
     private Mesh drone,bullet;
 
@@ -126,6 +149,9 @@ final class ModelRenderer {
         uJoint=glGetUniformLocation(program,"joint");
         uPose=glGetUniformLocation(program,"pose");
         uKind=glGetUniformLocation(program,"kind");
+        uSegments=glGetUniformLocation(program,"segments[0]");
+        uLed=glGetUniformLocation(program,"led");
+        uAimed=glGetUniformLocation(program,"aimed");
         // The image is NPOT. GLES 2 requires clamp + non-mipmapped filtering.
         try (var stream=assets.open("FieldKit.png")) {
             var kit=BitmapFactory.decodeStream(stream);
@@ -234,10 +260,11 @@ final class ModelRenderer {
             rotate(model,.36f*wind-.46f*reach,.18f,-.22f-.22f*reach);
         } else {
             if (rifle) {
-                Matrix.translateM(model,0,.247f*hip,-.222f-.068f*hip,-1.60f-.16f*hip);
-                rotate(model,.061f*hip,.239f*hip,.016f*hip);
+                Matrix.translateM(model,0,.45f*hip,-.222f-.051f*hip,-1.60f+.10f*hip);
+                rotate(model,.074f*hip,.265f*hip,.049f*hip);
             } else {
-                Matrix.translateM(model,0,0,-.17f,-1.36f-.13f*hip);
+                Matrix.translateM(model,0,.302f*hip,-.17f-.03f*hip,-1.36f-.045f*hip);
+                rotate(model,.077f*hip,.337f*hip,.055f*hip);
             }
             float snap=smooth(r,.55,.60)-smooth(r,.60,.67);
             Matrix.translateM(model,0,.139f*tilt,.142f*tilt+.022f*snap+.017f*kick,.058f*kick-.233f*tilt);
@@ -247,11 +274,13 @@ final class ModelRenderer {
         Matrix.translateM(joint,0,-.056f*hand,-.247f*hand-.352f*drop,(rifle?.598f:.139f)*hand+.11f*drop);
         rotate(joint,.04f*hand,-.21f*hand,.18f*hand);
         glUniform4f(uPose,slide,drop,t>=.21 && t<.72 ? 1:0,0);
+        glUniform1f(uAimed,aim);
+        counter(f.ammo());
         models[id].draw(0);
         float flight=(float)(lob ? (t-.21)/.44:t/.14);
         if (flight<0 || flight>1) { previousKick=-1; return; }
         from[1]=lob?-.08f:.03f;
-        from[2]=lob?.13f:rifle?-1.16f:-.45f;
+        from[2]=lob?.13f:rifle?-1.338f:-.45f;
         from[3]=1;
         if (t<previousKick || previousKick<0 || previousItem!=item) {
             Matrix.multiplyMV(origin,0,model,0,from,0);

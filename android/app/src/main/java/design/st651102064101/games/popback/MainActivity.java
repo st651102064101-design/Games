@@ -115,6 +115,16 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         sample(sight);
     }
     private SensorManager sensors;
+    private Sight.TiltPause tilt=new Sight.TiltPause();
+
+    private void startMotion() {
+        sensors=getSystemService(SensorManager.class);
+        if (sensors!=null) {
+            sensors.registerListener(this,sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER),50_000);
+            if (declination!=null)
+                sensors.registerListener(this,sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR),75_000);
+        }
+    }
     private Sight.Grip grip = new Sight.Grip();
     private final DodgeDrill drill = new DodgeDrill();
     private final Sight.ShotQueue shots = new Sight.ShotQueue();
@@ -230,6 +240,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
             layout.addView(floor,0);
             floor.onResume();
             hud.practice(floor);
+            startMotion();
         } catch (Exception | LinkageError unavailable) {
             if (floor == null && session != null) session.close();
             trainingFailed(floor);
@@ -336,12 +347,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
             if(!state.teams()) hud.badge=null;
             if (state.drill) lens.aim(true);
             else { calibrateCompass(); duelCamera(); }
-            sensors = getSystemService(SensorManager.class);
-            if (sensors != null) {
-                sensors.registerListener(this,sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER),50_000);
-                if (declination!=null)
-                    sensors.registerListener(this,sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR),75_000);
-            }
+            startMotion();
             hud.post(checkGrip);
         }
         if (state.drill && !state.active) {
@@ -487,7 +493,12 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
             return;
         }
         float g = SensorManager.GRAVITY_EARTH;
-        grip.sample(event.values[0]/g,event.values[1]/g,event.values[2]/g,event.timestamp/1e9);
+        double x=event.values[0]/g, y=event.values[1]/g, z=event.values[2]/g;
+        double stamp=event.timestamp/1e9;
+        boolean fresh=(android.os.SystemClock.elapsedRealtimeNanos()-event.timestamp)<250_000_000L;
+        if (tilt.sample(x,y,z,stamp,fresh && hud.canPause())) hud.requestPause();
+        if (hud.practice!=null) return;
+        grip.sample(x,y,z,stamp);
         updateGrip();
     }
 
@@ -558,6 +569,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         drill.reset();
         if (sensors != null) sensors.unregisterListener(this);
         sensors = null;
+        tilt=new Sight.TiltPause();
         shots.clear();
         held = false;
         grip = new Sight.Grip();

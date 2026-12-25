@@ -11,6 +11,27 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class SightTest {
+    @Test public void tiltRequiresRaisedPhoneThenOneSteadyHold() {
+        for (double sign:new double[]{-1,1}) {
+            Sight.TiltPause tilt=new Sight.TiltPause();
+            for (int i=0;i<=15;i++) assertFalse(tilt.sample(0,0,sign,i/20.,true));
+            assertFalse(tilt.sample(1,0,0,.8,true));
+            for (int i=17;i<=35;i++) assertFalse(tilt.sample(.475,0,.88*sign,i/20.,true));
+            for (int i=36;i<=40;i++) assertFalse(tilt.sample(0,0,sign,i/20.,true));
+            assertFalse(tilt.sample(1,0,0,2.1,true));
+            for (int i=43;i<=48;i++) assertFalse(tilt.sample(0,0,sign,i/20.,true));
+            assertFalse(tilt.sample(0,0,sign,2.51,false));
+            for (int i=52;i<=66;i++) assertFalse(tilt.sample(0,0,sign,i/20.,true));
+            assertFalse(tilt.sample(1,0,0,3.35,true));
+            for (int i=68;i<=73;i++) assertFalse(tilt.sample(0,0,sign,i/20.,true));
+            assertFalse(tilt.sample(0,0,sign,4.1,true));
+            assertFalse(tilt.sample(1,0,0,4.2,true));
+            for (int i=43;i<=47;i++) assertFalse(tilt.sample(0,0,sign,i/10.,true));
+            assertTrue(tilt.sample(0,0,sign,4.8,true));
+            for (int i=49;i<=61;i++) assertFalse(tilt.sample(0,0,sign,i/10.,true));
+        }
+    }
+
     @Test public void hitZonesAndTracking() {
         PointF[] points = new PointF[33];
         points[0] = new PointF(.5f,.22f);

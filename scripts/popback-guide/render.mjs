@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 process.chdir(fileURLToPath(new URL('.', import.meta.url)))
 const sheet = await loadImage('blaster.webp')
 const out = '../../ios/Popback/Resources/tutorial.mp4'
-const fps = 30, seconds = 15.5
+const fps = 30, seconds = 17
 const surface = createCanvas(1440,720), c = surface.getContext('2d')
 const mint = '#62ffdf', cyan = '#55dffa', white = '#f5fffe', orange = '#ff925c'
 const ink = '#06161e', sky = '#102c3c', deep = '#071c29', dim = '#99bfca'
@@ -259,20 +259,44 @@ function burst(x,y,t,col) {
     })
   })
 }
-function gun(kick,reload) {
-  const n=reload>=0 && reload<.9 ? Math.min(35,9+Math.floor(30*reload)):
-    kick>=0 && kick<.27 ? Math.min(8,1+Math.floor(30*kick)):0
-  group(360-224*.81,326-336*.81,()=>{
-    c.drawImage(sheet,n%6*672,Math.floor(n/6)*336,672,336,0,0,672,336)
-  },.81)
+function gun(kick,reload,shots,hip=false) {
+  const n=hip ? 82 : reload>=0 && reload<.9 ? 54+Math.floor(30*reload) :
+    !shots || reload>=.9 ? 81 : (shots-1)*9+(kick>=0 && kick<.27 ? Math.min(8,1+Math.floor(30*kick)):0)
+  group(360-224*.74,180-112*.74,()=>{
+    c.drawImage(sheet,n%6*672+1,Math.floor(n/6)*336+1,670,334,1,1,670,334)
+  },.74)
 }
-function health(x,hp,lift) {
-  group(x,66+lift,()=>{
-    box(-63,-11,126,22,11,'#03131bea')
-    box(-54,-3.5,69,7,3,'#345064')
-    box(-54,-3.5,69*hp/500,7,3,hp>25?mint:orange)
-    text(String(hp),37,5,14,white,'Arial')
+function lowerPhone(t) {
+  const down=ease((t-14.32)/.65)-ease((t-15.5)/.48)
+  const menu=ease((t-15.38)/.22)
+  backdrop(t,0)
+  group(360,188,()=>{
+    const h=78-68*down
+    box(-150,-h,300,2*h+7,14,ink,dim,2)
+    box(-143,-h+4,286,2*h-4,12,gradient(0,-h,0,h,'#277a87','#0b2632'))
+    if (down<.6) {
+      alpha(1-down/.6,()=>{
+        group(0,1,()=>{
+          disc(0,0,20,ink,white,2)
+          disc(0,0,2,mint)
+          box(-24,20,48,55,4,ink)
+          text('17',0,56,24,white,'Arial')
+        })
+      })
+    }
+    if (menu>0) alpha(menu,()=>{
+      box(-98,-57,196,56,12,ink,mint,1.5)
+      box(-86,-47,120,36,8,mint)
+      text('เล่นต่อ',-26,-23,20,ink)
+      text('•••',66,-22,19,white)
+      line(0,-1,0,12,mint,2)
+    })
   })
+  for(const s of [-1,1]) group(360+s*189,145+down*39,()=>{
+    line(0,-15,0,40,mint,4)
+    line(-10,30,0,40,mint,4); line(10,30,0,40,mint,4)
+  })
+  caption(t,menu>0?'ยกเครื่องแล้วแตะ เล่นต่อ':'ก้มเครื่องค้างครึ่งวินาทีเพื่อพัก')
 }
 function trigger(label,col,age,active) {
   const x=600,y=225
@@ -284,7 +308,7 @@ function trigger(label,col,age,active) {
   },1-.07*Math.exp(-age*age/.008))
   hand(x-2,y+9,age)
 }
-function reloadButton(ammo,age,focus) {
+function reloadButton(age,focus) {
   const x=163,y=231,busy=age>=0 && age<.90
   disc(86,y,38,'#071920ea',white,1.5)
   text('เล็ง',86,y+6,20,white)
@@ -326,16 +350,13 @@ function demo(t) {
   const shots=times.filter(stamp=>stamp<=t).length
   const shot=t-(times[shots-1]??times[0]), hit=shot-.14
   const reload=t-times[5]
-  const hp=500-impacts.reduce((sum,n,i)=>sum+(t>=times[i]+.14?n:0),0)
-  const ammo=reload>=.9?17:17-shots
   const pan=-128*(1-ease((t-6.85)/.98))-45*ease((t-8.58)/.4)-110*ease((t-11.03)/.6)
           +45*ease((t-9.55)/.55)+110*ease((t-13.45)/.72)
   const lift=76*(ease((t-9.6)/.6)-ease((t-11)/.55))
   const incoming=t-9.08, locked=Math.abs(pan)<54
   backdrop(t,pan*.6)
   group(0,lift,()=>friend(360+pan,t,-1,Math.exp(-incoming*incoming/.02),false))
-  health(360+pan, hp,lift)
-  gun(shot,reload)
+  gun(shot,reload,shots,t<7.36)
   if (locked && shots>0 && hit>=0 && hit<.52 && impacts[shots-1]) {
     burst(360,180,hit,mint)
     group(412,147-74*hit,()=>{
@@ -350,14 +371,7 @@ function demo(t) {
       box(0,0,720,360,0,red)
     })
   }
-  const hpLeft=incoming>.13?475:500
-  for(const [x,col,value,unit] of [[38,mint,hpLeft/500,String(hpLeft)],[682,white,ammo/17,ammo+'/17']]){
-    disc(x,81,18,'#06161e99',white,1.2)
-    text(unit,x,125,16,white,'Arial')
-    box(x-5,134,10,82,5,ink,white,1)
-    if(value) box(x-3,214-78*value,6,78*value,3,col)
-  }
-  for(const x of [32,40]) box(x,74,4,14,1,white)
+  disc(682,81,18,'#06161e99',white,1.2)
   draw('M675 72 H689 V77 L685 82 V91 H679 V82 L675 77 Z',white)
   line(676,76,688,76,ink,1.5)
   box(0,312,720,18,0,gradient(0,312,0,326,'#06161e00',ink))
@@ -368,8 +382,8 @@ function demo(t) {
   const closest=times.reduce((a,b)=>Math.abs(t-a)<Math.abs(t-b)?a:b)
   const busy=reload>=0&&reload<.9
   trigger(busy?'…':'ยิง',busy?dim:accent,t-closest,!busy && t>7.6 && t<12.61)
-  reloadButton(ammo,reload,t>=12.4&&reload<1.2)
-  const title=t<8.5?'เล็งผ่านศูนย์ปืน • แตะยิง':t<9.95?'ยิงพร้อมกันได้':t<11.55?'โดนหัว ลด 50':t<12.61?'แตะถี่ ยิงถี่':reload<1.35?'แตะ ↻ เพื่อเติมกระสุน':'พร้อมลุย!'
+  reloadButton(reload,t>=12.4&&reload<1.2)
+  const title=t<8.5?'เล็งผ่านศูนย์ปืน • แตะยิง':t<9.95?'ดูกระสุนที่ท้ายปืน':t<11.55?'โดนหัว ลด 50':t<12.61?'แตะถี่ ยิงถี่':reload<1.35?'แตะ ↻ เพื่อเติมกระสุน':'พร้อมลุย!'
   caption(t,title,busy?mint:white)
 }
 function render(t) {
@@ -378,7 +392,8 @@ function render(t) {
   if (t<2.94) link(t)
   else if(t<5.45) readyTeams(t)
   else if(t<6.8) link(t-2.5)
-  else demo(t)
+  else if(t<14.18) demo(t)
+  else lowerPhone(t)
 }
 if (process.argv[2]) {
   for (const time of process.argv.slice(2)) {

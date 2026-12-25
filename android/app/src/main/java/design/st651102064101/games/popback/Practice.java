@@ -9,7 +9,6 @@ import java.util.Locale;
 
 // Camera-relative projection of three independent world-space targets, anchored to the floor.
 final class Practice {
-    private static final int[] COLORS = {0xff5bffff,0xffffd336,0xffff568b};
     private final java.util.function.Supplier<FloorView.Sample> samples;
     private final Runnable placeAnchor;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -110,16 +109,11 @@ final class Practice {
         c.save();
         c.translate(x,y);
         c.scale(scale,scale);
-        int color = round.boss() ? Hud.ORANGE : COLORS[index];
         if (round.boss()) {
             ring(c,0,0,54,2,0x99ff623a);
             ring(c,0,0,58,1,0x77ff924c);
         }
         if (round.attacking == index) ring(c,0,0,64,3,Hud.ORANGE);
-        fill(0xda03141c);
-        c.drawRoundRect(-34,-45,34,-37,4,4,paint);
-        fill(color);
-        c.drawRoundRect(-32,-43,-32+64*round.health[index]/round.maxHealth(),-39,2,2,paint);
         blaster.drone(index,x,y,scale);
         c.restore();
     }
@@ -163,7 +157,7 @@ final class Practice {
             return;
         }
         if (round.finished()) {
-            overlay.effects(c,w,h,now,hurt,zoom);
+            overlay.effects(c,w,h,now,hurt,zoom,round.hp);
             label(c,round.cleared() ? "ชนะบอส!" : round.score+" คะแนน",x,y-12,24,Hud.MINT);
             return;
         }
@@ -225,14 +219,13 @@ final class Practice {
             } else start=end=null;
         }
         last = now;
-        blaster.draw(w,h,now,zoom>1);
-        overlay.effects(c,w,h,now,hurt,zoom);
-        overlay.bars(c,w,h,round.hp,round.ammo,(int)Math.ceil(TrainingRound.LENGTH-round.elapsed),round.score,round.weapon);
-        if (!paused) {
-            String stage = round.intermission() ? (round.wave == 2 ? "บอสกำลังมา" : "ระลอก 2") :
+        blaster.draw(w,h,now,zoom>1 || paused,round.ammo);
+        if (paused) return;
+        overlay.effects(c,w,h,now,hurt,zoom,round.hp);
+        overlay.clock(c,(int)Math.ceil(TrainingRound.LENGTH-round.elapsed),round.score,round.weapon);
+        String stage = round.intermission() ? (round.wave == 2 ? "บอสกำลังมา" : "ระลอก 2") :
                     round.boss() ? "BOSS" : round.wave+" / 3";
-            label(c,stage,x,35,16,round.boss() ? Hud.ORANGE : Color.WHITE);
-        }
+        label(c,stage,x,35,16,round.boss() ? Hud.ORANGE : Color.WHITE);
         if (!tracked) label(c,"ส่องพื้นเดิม",x,h-50,16,Hud.MINT);
         else if (round.refill > 0) label(c,"กำลังเติม",x,y+66,16,Hud.MINT);
     }

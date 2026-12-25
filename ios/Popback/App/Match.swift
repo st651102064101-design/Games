@@ -107,6 +107,7 @@ final class Match: ObservableObject {
     private var timer: Timer?
     private let motion = CMMotionManager()
     private var grip = Grip()
+    private var tilt = TiltPause()
     private let compass = CompassAccess()
     private var space = RoomSpace()
     @Published var explainCompass = false
@@ -173,6 +174,11 @@ final class Match: ObservableObject {
                 let age = max(0,ProcessInfo.processInfo.systemUptime-data.timestamp)
                 self.grip.sample(x:a.x,y:a.y,z:a.z,at:self.clock-age)
                 self.updateGrip()
+                let live=self.game.phase == .live && self.game.scanning == nil &&
+                    !self.game.paused && !self.recovering && self.cameraReady && age<0.25
+                if self.tilt.sample(x:a.x,y:a.y,z:a.z,at:data.timestamp,live:live) {
+                    self.submit(.pause)
+                }
             }
             self.timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 40, repeats: true) { [weak self] _ in
                 self?.tick()
@@ -330,6 +336,7 @@ final class Match: ObservableObject {
         motion.stopDeviceMotionUpdates()
         space = RoomSpace()
         grip = Grip()
+        tilt = TiltPause()
         warmup = AimWarmup()
         held = false
         lastSent = -Double.infinity

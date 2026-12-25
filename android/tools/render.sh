@@ -17,5 +17,5 @@ trap 'rm -rf "$dir"' EXIT
 } > "$dir/main.swift"
 swiftc -swift-version 5 "$dir/main.swift" -o "$dir/render"
 "$dir/render" "$dir"
-ffmpeg -loglevel error -y -i "$dir/blaster%02d.png" -vf "crop=672:336:224:112,tile=6x6" -frames:v 1 "$dir/blaster.png"
+ffmpeg -loglevel error -y -i "$dir/blaster%02d.png" -vf "crop=672:336:224:112,tile=6x14" -frames:v 1 "$dir/blaster.png"
 cwebp -quiet -q 94 -alpha_q 95 "$dir/blaster.png" -o ../scripts/popback-guide/blaster.webp

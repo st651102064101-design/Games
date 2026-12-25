@@ -29,7 +29,7 @@ final class Blaster implements TextureView.SurfaceTextureListener {
     private final float[] bots=new float[9];
     private boolean queued;
     private Frame newest;
-    record Frame(Game.Weapon weapon, double now, double kick, double reload, float aim,
+    record Frame(Game.Weapon weapon, int ammo, double now, double kick, double reload, float aim,
                  float width, float height, float[] bots, int pixelsX, int pixelsY) {}
 
     Blaster(Resources res) { resources=res; }
@@ -64,12 +64,12 @@ final class Blaster implements TextureView.SurfaceTextureListener {
     }
 
     // Keep only the latest pose if the GPU falls behind.
-    synchronized void draw(float w,float h,double now,boolean aimed) {
+    synchronized void draw(float w,float h,double now,boolean aimed,int ammo) {
         float step=(float)Math.min(1,Math.max(0,(now-last)*7));
         aim=aimed ? Math.min(1,aim+step):Math.max(0,aim-step);
         last=now;
         if (worker!=null && layer.isAvailable()) {
-            newest=new Frame(weapon,now,now-kick,now-reload,aim,w,h,bots.clone(),layer.getWidth(),layer.getHeight());
+            newest=new Frame(weapon,ammo,now,now-kick,now-reload,aim,w,h,bots.clone(),layer.getWidth(),layer.getHeight());
             if (!queued) {
                 queued=true;
                 worker.post(this::render);

@@ -19,16 +19,39 @@ final class CombatOverlay {
     }
     void clear() { numbers.clear(); }
 
-    void effects(Canvas c,float w,float h,double now,double hurtAt,float zoom) {
-        double age = now-hurtAt;
-        if (age >= 0 && age < .68) {
+    private final Shader wound=new RadialGradient(.5f,.5f,.6f,
+            new int[]{0x00a30206,0x2ea30206,0xffa30206,0xff380103},
+            new float[]{.38f,.60f,.84f,1f},Shader.TileMode.CLAMP);
+
+    void effects(Canvas c,float w,float h,double now,double hurtAt,float zoom,int hp) {
+        double age=now-hurtAt;
+        double shock=age>=0 && age<.72 ? Math.pow(1-age/.72,2):0;
+        double loss=1-Math.min(1,Math.max(0,(double)hp/Game.HEALTH));
+        boolean motion=android.animation.ValueAnimator.areAnimatorsEnabled();
+        double pulse=hp<=125 && motion ? .055*(1+Math.sin(now*6.4)) : 0;
+        double opacity=Math.min(.94,.65*loss*loss+.12*loss+pulse+shock*(motion?.85:.45));
+        if (opacity>.001) {
+            c.save();
+            c.scale(w,h);
             p.setStyle(Paint.Style.FILL);
-            p.setShader(new RadialGradient(w/2,h/2,h*.66f,new int[]{0x20ff0000,0x44ff0000,0xd6ff0000},
-                    new float[]{0,.5f,1},Shader.TileMode.CLAMP));
-            p.setAlpha((int)(255*(1-age/.68)));
-            c.drawRect(0,0,w,h,p);
+            p.setShader(wound);
+            p.setAlpha((int)(255*opacity));
+            c.drawRect(0,0,1,1,p);
             p.setShader(null);
+            c.restore();
+            // Stable positions keep the droplets still as the vignette fades.
+            int count=(int)(54*Math.min(1,loss*loss+shock));
+            p.setColor(0xffa30206);
+            p.setAlpha((int)(163*opacity));
+            for (int i=0;i<count;i++) {
+                float t=((i*73+11)%101)/100f, depth=((i*41+13)%97)/96f*.095f;
+                float dx=i%2==0 ? depth:t, dy=i%2==0 ? t:depth;
+                float x=(i%4<2 ? dx:1-dx)*w, y=(i%4<2 ? dy:1-dy)*h;
+                float r=(i%7==0 ? .023f:.003f+(i%5)*.0015f)*h;
+                c.drawOval(x-r,y-r,x+r,y+1.6f*r,p);
+            }
         }
+        p.setAlpha(255);
         p.setTypeface(heavy);
         for (Number n:numbers) {
             float elapsed = (float)(now-n.at);
@@ -60,29 +83,17 @@ final class CombatOverlay {
         c.drawText(""+Math.min(5,Math.max(1,(int)Math.ceil(seconds))),x,y+22,p);
     }
 
-    private void gauge(Canvas c,float x,float value,int color) {
-        p.setStyle(Paint.Style.FILL); p.setColor(0x88000000);
-        c.drawRoundRect(x-5,91,x+5,181,5,5,p);
-        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1); p.setColor(0xbaffffff);
-        c.drawRoundRect(x-5,91,x+5,181,5,5,p);
-        p.setStyle(Paint.Style.FILL); p.setColor(color);
-        if (value>0) c.drawRoundRect(x-3,179-value*86,x+3,179,3,3,p);
-    }
-
-    void bars(Canvas c,float w,float h,int hp,int ammo,int seconds,int score,Game.Weapon weapon) {
-        gauge(c,36,hp/500f,hp>125 ? Hud.MINT : Color.RED);
-        gauge(c,w-36,(float)ammo/weapon.capacity,ammo==0 ? Hud.ORANGE : Color.WHITE);
+    void clock(Canvas c,int seconds,int score,Game.Weapon weapon) {
+        p.setStyle(Paint.Style.FILL);
         p.setColor(Color.WHITE); p.setTextSize(16); p.setTypeface(Typeface.DEFAULT_BOLD);
         p.setShadowLayer(3,0,1,Color.BLACK);
-        c.drawText(""+hp,36,82,p);
-        c.drawText(ammo+"/"+weapon.capacity,w-36,82,p);
         if (tick!=seconds) {
             tick=seconds;
             time=String.format(Locale.ROOT,"%02d:%02d",seconds/60,seconds%60);
         }
-        c.drawText(time,93,40,p);
-        if(score<0) c.drawText(weapon.title,158,40,p);
-        if (score >= 0) { p.setColor(Hud.MINT); c.drawText("★ "+score,151,40,p); }
+        c.drawText(time,49,40,p);
+        if(score<0) c.drawText(weapon.title,115,40,p);
+        if (score >= 0) { p.setColor(Hud.MINT); c.drawText("★ "+score,113,40,p); }
         p.clearShadowLayer();
     }
 }

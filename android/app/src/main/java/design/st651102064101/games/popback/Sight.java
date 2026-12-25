@@ -57,6 +57,36 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
         }
     }
 
+    // Mirror Core/Target.swift. Trigger once per raised-to-flat gesture.
+    static final class TiltPause {
+        private double last=Double.NEGATIVE_INFINITY, since=Double.NaN;
+        private boolean armed, positive;
+
+        boolean sample(double x,double y,double z,double time,boolean live) {
+            if (!live || time<=last || time-last>.25) {
+                armed=false;
+                since=Double.NaN;
+            }
+            last=time;
+            double magnitude=Math.sqrt(x*x+y*y+z*z);
+            if (!live || !(magnitude>=.8 && magnitude<=1.2)) {
+                since=Double.NaN;
+                return false;
+            }
+            double vertical=Math.abs(z)/magnitude;
+            if (vertical<.72) armed=true;
+            if (!armed || vertical<.965) { since=Double.NaN; return false; }
+            if (Double.isNaN(since) || positive!=(z>0)) {
+                since=time;
+                positive=z>0;
+            }
+            if (time-since<.45) return false;
+            armed=false;
+            since=Double.NaN;
+            return true;
+        }
+    }
+
     static final class Grip {
         private double last = Double.NEGATIVE_INFINITY;
         private int count;

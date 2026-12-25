@@ -34,7 +34,8 @@ final class Hud extends FrameLayout {
     private final MainActivity owner;
     final Blaster blaster;
     private final Button primary, close, mute, fire, refill, guide, credits, training;
-    private final Button create, pause, torch, resume, quit, aim, loadout;
+    private final View clockTouch;
+    private final Button create, torch, resume, quit, aim, loadout;
     private float zoom = 1;
     private final CombatOverlay overlay = new CombatOverlay();
     boolean lit, recovering;
@@ -98,7 +99,14 @@ final class Hud extends FrameLayout {
         training = button("เล่นคนเดียว", () -> {
             if (screen == Screen.HOME) show(Screen.SOLO); else owner.train();
         });
-        pause = button("พักเกม",this::togglePause);
+        clockTouch=new View(owner);
+        clockTouch.setContentDescription("เวลาเกม กดค้างเพื่อพัก");
+        clockTouch.setOnLongClickListener(v -> {
+            if (!canPause()) return false;
+            requestPause();
+            return true;
+        });
+        addView(clockTouch);
         torch = button("เปิดไฟฉาย",() -> owner.torch(!lit));
         resume = button("เล่นต่อ",this::togglePause);
         quit = button("ออกจากเกม",owner::back);
@@ -146,6 +154,16 @@ final class Hud extends FrameLayout {
         invalidate();
     }
 
+    boolean canPause() {
+        if (practice!=null) return practice.playing() && !practice.counting() && !practice.paused;
+        return game!=null && !game.drill && !recovering && cameraReady &&
+                game.phase==Game.Phase.LIVE && !game.scanning() && !game.paused;
+    }
+
+    void requestPause() {
+        if (canPause()) togglePause();
+    }
+
     private void togglePause() {
         owner.torch(false);
         if (practice != null) practice.paused = !practice.paused;
@@ -188,13 +206,13 @@ final class Hud extends FrameLayout {
         shape.setCornerRadius((button == primary || button == create || button == training || button == resume || button == mute ? 15 : 60) * unit);
         shape.setColor(fill);
         shape.setStroke(Math.round((button == fire ? 2.5f : 1)*unit),
-                button == fire || button == pause || button == torch || button == aim || button == refill ? color : 0x44ffffff);
+                button == fire || button == torch || button == aim || button == refill ? color : 0x44ffffff);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x558acaff), shape, null));
         button.setText(label);
         if (button == primary || button == fire || button == training || button == mute) button.setContentDescription(label);
         button.setTextColor(color);
         button.setEnabled(enabled);
-        boolean control=button==aim || button==fire || button==pause || button==torch || button==refill;
+        boolean control=button==aim || button==fire || button==torch || button==refill;
         button.setAlpha((control?.5f:1f)*(enabled?1f:.66f));
     }
 
@@ -313,12 +331,17 @@ final class Hud extends FrameLayout {
         refreshWeapon();
         primary.setVisibility(home || solo || screen == Screen.ERROR || card ? VISIBLE : GONE);
         close.setVisibility(screen == Screen.HOME ? GONE : VISIBLE);
-        for (Button b : new Button[]{pause,torch,resume,quit,mute}) b.setVisibility(GONE);
-        place(pause,36,34,45,45,18);
+        for (Button b : new Button[]{torch,resume,quit,mute}) b.setVisibility(GONE);
+        clockTouch.setVisibility(GONE);
+        LayoutParams clockBounds=new LayoutParams(Math.round(78*unit),Math.round(55*unit));
+        clockBounds.leftMargin=Math.round(10*unit);
+        clockBounds.topMargin=Math.round(6*unit);
+        clockTouch.setLayoutParams(clockBounds);
         place(torch,w-36,34,45,45,22);
-        place(resume,w/2,h/2-22,228,49,17);
-        place(mute,w/2,h/2+36,228,49,17);
-        place(quit,w/2,h/2+94,228,46,17);
+        float row=menuTop()+67;
+        place(resume,w/2-101,row,144,46,17);
+        place(mute,w/2+20,row,86,46,14);
+        place(quit,w/2+122,row,100,46,15);
         aim.setVisibility(live ? VISIBLE : GONE);
         fire.setVisibility(live ? VISIBLE : GONE);
         refill.setVisibility(live ? VISIBLE : GONE);
@@ -330,6 +353,8 @@ final class Hud extends FrameLayout {
         place(refill, 163, h-71, 52, 52, 24);
         style(close, "×", GLASS, WHITE, true);
     }
+
+    private float menuTop() { return Math.max(8,h*.45f-124); }
 
     @Override protected void onDraw(Canvas c) {
         if (unit == 0) return;
@@ -381,18 +406,17 @@ final class Hud extends FrameLayout {
         boolean paused = live && (solo ? practice.paused : game.paused);
         boolean drill = !solo && game != null && game.drill;
         boolean play = live && !paused && !recovering && !drill;
-        blaster.visible(play);
+        blaster.visible(play || (paused && !drill && !recovering));
+        clockTouch.setVisibility(play ? VISIBLE:GONE);
         if (!play) resetAim();
         aim.setVisibility(play ? VISIBLE : GONE);
         if ((live && !drill) || recovering || solo) {
             close.setVisibility(recovering || (solo && !practice.playing()) ? VISIBLE : GONE);
             fire.setVisibility(play ? VISIBLE : GONE);
             refill.setVisibility(play ? VISIBLE : GONE);
-            pause.setVisibility(play ? VISIBLE : GONE);
             torch.setVisibility(play ? VISIBLE : GONE);
             if (play) {
                 style(aim,zoom > 1 ? "1.5×" : "เล็ง",zoom > 1 ? MINT : 0x55000000,zoom > 1 ? INK : WHITE,true);
-                style(pause,"Ⅱ",0x55000000,WHITE,true);
                 style(torch,"",0x55000000,lit ? MINT : WHITE,owner.hasTorch());
                 torch.setContentDescription(lit ? "ปิดไฟฉาย" : "เปิดไฟฉาย");
                 flashlight(c,w-36,34,lit ? MINT : WHITE);
@@ -403,8 +427,22 @@ final class Hud extends FrameLayout {
             quit.setVisibility(menu ? VISIBLE : GONE);
             mute.setVisibility(menu ? VISIBLE : GONE);
             if (recovering || menu) {
-                c.drawColor(0xcc02090f);
-                label(c,recovering ? "กำลังเชื่อมต่ออีกครั้ง" : "พักเกม",w/2,h/2-(menu ? 72 : 0),25,WHITE);
+                if (recovering) {
+                    c.drawColor(0xcc02090f);
+                    label(c,"กำลังเชื่อมต่ออีกครั้ง",w/2,h/2,25,WHITE);
+                } else {
+                    float x=w/2, top=menuTop();
+                    c.drawColor(0x5202090f);
+                    rect(c,x-188,top,376,104,17,0xf006151c);
+                    ink(0xa664ffe3,1.2f);
+                    c.drawRoundRect(x-188,top,x+188,top+104,17,17,p);
+                    ink(MINT,2);
+                    c.drawLine(x,top+104,x,top+120,p);
+                    ink(MINT,0);
+                    c.drawCircle(x,top+121,3,p);
+                    label(c,"พักเกม",x-144,top+30,19,WHITE);
+                    label(c,owner.weapon.title,x+133,top+28,14,MINT);
+                }
                 style(resume,"เล่นต่อ",MINT,INK,solo || cameraReady);
                 style(mute,muted ? "เปิดเสียง" : "ปิดเสียง",WHITE,INK,true);
                 style(quit,"ออกจากเกม",GLASS,ORANGE,true);
@@ -556,7 +594,7 @@ final class Hud extends FrameLayout {
                 return;
             }
             label(c,ended?(game.draw?"เสมอ":game.won?"ชนะ":"แพ้"):"พร้อมเล่น",mid,y-79,25,MINT);
-            label(c,ended?game.me.hp()+" HP":"500 HP    •    03:00",mid,y-43,17,PALE);
+            label(c,"03:00  •  ก้มเครื่องเพื่อพัก",mid,y-43,15,PALE);
             style(primary,!cameraReady?"เปิดกล้อง…":game.me.ready()?"รอเพื่อน":ended?"เล่นอีก":"พร้อม",
                     MINT,INK,cameraReady && !game.me.ready());
         }
@@ -567,32 +605,17 @@ final class Hud extends FrameLayout {
         boolean locked = game.active && !syncingAim() && sight.damageZone(now) != Game.Zone.MISS;
         boolean busy = game.me.reloading();
         int accent = locked ? MINT : WHITE;
-        if (!game.drill) blaster.draw(w,h,now,zoom>1);
-        overlay.effects(c,w,h,now,hurtAt,zoom);
-        if (!game.drill) overlay.bars(c,w,h,game.me.hp(),game.me.ammo(),
-                (int)Math.max(0,Math.ceil(Game.DURATION-((game.paused ? game.pausedAt : now+offset)-game.beginAt))),-1,game.me.weapon());
-        if (game.active && sight.fresh(now)) {
-            float height = zoom*Math.max(h,w/sight.aspect());
-            float left = x+(sight.label().x-.5f)*height*sight.aspect();
-            float top = y+(sight.label().y-.5f)*height;
-            if (left >= 0 && left <= w && top <= h) {
-                left = Math.max(76,Math.min(w-76,left));
-                top = Math.max(23,top-15);
-                int hp = game.enemy(sight.color())?game.roster[sight.color()].hp():game.friend.hp();
-                rect(c,left-73,top-14,146,28,14,GLASS);
-                rect(c,left-63,top-4,80,8,4,0x55ffffff);
-                rect(c,left-63,top-4,.16f*hp,8,4,hp>125 ? MINT : ORANGE);
-                label(c,""+hp,left+42,top+5,14,WHITE);
-            }
-        }
+        if (!game.drill) blaster.draw(w,h,now,zoom>1 || game.paused,game.me.ammo());
+        if (game.paused && !game.drill) return;
+        overlay.effects(c,w,h,now,hurtAt,zoom,game.me.hp());
+        if (!game.drill) overlay.clock(c,
+                (int)Math.max(0,Math.ceil(Game.DURATION-(now+offset-game.beginAt))),-1,game.me.weapon());
         if (game.drill) {
             String status = game.paused ? "พักการฝึก" : !game.active ? "ตั้งเครื่องขึ้นทั้งคู่" :
                     sight.crowded() ? "มีหลายคนในภาพ" : locked ? "อยู่ในเป้า" :
                     sight.fresh(now) ? "หลบพ้นแล้ว" : "กำลังหาผู้เล่น";
             rect(c,x-121,h-62,242,38,19,GLASS);
             label(c,"อัตโนมัติ  •  "+status,x,h-38,16,locked ? ORANGE : WHITE);
-            rect(c,24,h-62,76,38,19,GLASS);
-            label(c,game.me.ammo()+" / 17",62,h-38,17,WHITE);
             return;
         }
 
