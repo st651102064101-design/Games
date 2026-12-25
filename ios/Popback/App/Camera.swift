@@ -12,7 +12,26 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     var onScan: (Room) -> Void = { _ in }
     var onInterrupted: () -> Void = {}
     var onReady: () -> Void = {}
+    var onLight: (Bool) -> Void = { _ in }
+    private var light = LowLight()
+    private func checkLight(_ pixels:CVPixelBuffer,_ now:Double) {
+        guard CVPixelBufferLockBaseAddress(pixels,.readOnly) == kCVReturnSuccess else { return }
+        defer { CVPixelBufferUnlockBaseAddress(pixels,.readOnly) }
+        guard let base=CVPixelBufferGetBaseAddress(pixels)?.assumingMemoryBound(to:UInt8.self) else { return }
+        let w=CVPixelBufferGetWidth(pixels), h=CVPixelBufferGetHeight(pixels)
+        var sum=0
+        for row in 1...6 {
+            for col in 1...8 {
+                let p=base.advanced(by:row*h/7*CVPixelBufferGetBytesPerRow(pixels)+col*w/9*4)
+                sum += Int(p[2])*3 + Int(p[1])*6 + Int(p[0])
+            }
+        }
+        light.sample(Double(sum)/(255*480),at:now)
+        let value=light.dark
+        DispatchQueue.main.async { if self.requested { self.onLight(value) } }
+    }
 
+    weak var renderView: SCNView?
     let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "popback.frames", qos: .userInitiated)
     private let output = AVCaptureVideoDataOutput()
@@ -36,8 +55,6 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private var orientation: CGFloat = 0
     private var requested = false
 
-    private var tracker = RivalTracker()
-    private var pairing = false
     private var scanID = 0
     private var frameScanID = 0
 
@@ -48,17 +65,6 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         queue.async {
             self.frameScanID = id
             self.acceptAfter = start
-            self.tracker.resume(at:start)
-        }
-    }
-
-    func identify() {
-        scanID += 1
-        let id = scanID
-        queue.async {
-            self.frameScanID = id
-            self.tracker = RivalTracker()
-            self.pairing = true
         }
     }
 
@@ -137,8 +143,6 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             self.world.delegate = nil
             self.converted = nil
             #endif
-            self.tracker = RivalTracker()
-            self.pairing = false
             if self.session.isRunning { self.session.stopRunning() }
         }
     }
@@ -216,11 +220,12 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                 }
                 return
             }
+            checkLight(pixels,now)
             var pose = room
             let id = frameScanID
             var result: Sight?
             defer {
-                let current = result ?? tracker.sample([],pairing:pairing,at:captured)
+                let current = result ?? Sight(capturedAt:captured)
                 let geometry = pose
                 DispatchQueue.main.async {
                     if id == self.scanID && self.requested { self.onSight(current,geometry) }
@@ -250,12 +255,10 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                 return Candidate(pose:pose,clothing:clothing,onPerson:onPerson)
             }
             if people.count < observations.count && observations.count > 1 {
-                _ = tracker.sample([],pairing:pairing,at:captured)
                 result = Sight(crowded:true, capturedAt:captured)
             } else {
-                result = tracker.sample(people, pairing:pairing, at:captured)
+                result = FreeAim.sample(people,at:captured)
             }
-            if result?.verified == true { pairing = false }
             #if !targetEnvironment(simulator)
             if let s = result, let point = s.shoulder, let depth {
                 pose?.torso = DepthMap.read(depth,x:point.x,y:point.y+s.span*s.aspect*0.18,flip:flip)
@@ -311,6 +314,7 @@ struct CameraFeed: UIViewRepresentable {
         #if !targetEnvironment(simulator)
         if duel && ARWorldTrackingConfiguration.isSupported {
             let view = WorldFeed(frame:.zero)
+            lens.renderView = view
             view.session = lens.world
             view.lens = lens
             view.automaticallyUpdatesLighting = false
@@ -415,3 +419,103 @@ extension Lens: ARSessionDelegate {
     }
 }
 #endif
+
+
+// Only an accepted miss can leave a mark. Capture the world transform at the
+// trigger, before network latency or recoil changes the camera direction.
+final class SurfaceMarks {
+    struct Sample {
+        var transform: simd_float4x4?
+        var time: Double
+    }
+    private var pending=[Sample]()
+    private var decals=[SCNNode]()
+
+    func clear() {
+        pending.removeAll()
+        decals.forEach { $0.removeFromParentNode() }
+        decals.removeAll()
+    }
+
+    func aim(_ view:SCNView?, clearSight:Bool, weapon:Weapon, remaining:Int) {
+        let now=CACurrentMediaTime()
+        pending.removeAll { now-$0.time>1 }
+        guard pending.count<remaining else { return }
+        var hit:simd_float4x4?
+        #if !targetEnvironment(simulator)
+        if let view=view as? ARSCNView, clearSight, weapon != .grenade, let frame=view.session.currentFrame,
+           case .normal=frame.camera.trackingState, CACurrentMediaTime()-frame.timestamp<0.25 {
+            let transform=frame.camera.transform
+            let eye=transform.columns.3
+            let center=CGPoint(x:view.bounds.midX,y:view.bounds.midY)
+            if let ray=view.raycastQuery(from:center,allowing:.existingPlaneGeometry,alignment:.any),
+               let surface=view.session.raycast(ray).first {
+                hit=surface.worldTransform
+            }
+            if let distance=DepthMap.read(frame.sceneDepth?.depthMap), (0.22...12).contains(distance) {
+                let depth=Float(distance)
+                if hit == nil || simd_distance(hit!.columns.3,eye)>depth+0.06 {
+                    // A nearer depth sample can be furniture or a small object.
+                    var object=transform
+                    object.columns.3=eye-transform.columns.2*depth
+                    object.columns.1=transform.columns.2
+                    object.columns.2 = -transform.columns.1
+                    hit=object
+                }
+            }
+            if let surface=hit {
+                let range=simd_distance(surface.columns.3,eye)
+                if !(0.22...12).contains(range) { hit=nil }
+            }
+        }
+        #endif
+        pending.append(Sample(transform:hit,time:now))
+    }
+
+    func confirm(_ view:SCNView?, miss:Bool, weapon:Weapon) {
+        guard !pending.isEmpty else { return }
+        let sample=pending.removeFirst()
+        guard miss, weapon != .grenade, CACurrentMediaTime()-sample.time<1,
+              let view, let pose=sample.transform else { return }
+        let size:CGFloat = weapon == .shotgun ? 0.104 : weapon.long ? 0.069 : 0.054
+        let quad=SCNPlane(width:size,height:size)
+        let mat=SCNMaterial()
+        mat.diffuse.contents=Self.texture
+        mat.isDoubleSided=true
+        mat.lightingModel = .constant
+        mat.writesToDepthBuffer=false
+        quad.materials=[mat]
+        let mount=SCNNode()
+        mount.simdTransform=pose
+        let scar=SCNNode(geometry:quad)
+        scar.eulerAngles.x = -.pi/2
+        scar.eulerAngles.z = Float.random(in:0...(2 * .pi))
+        mount.addChildNode(scar)
+        mount.isHidden=true
+        view.scene?.rootNode.addChildNode(mount)
+        decals.removeAll { $0.parent == nil }
+        if decals.count>=40 { decals.removeFirst().removeFromParentNode() }
+        decals.append(mount)
+        let spark=SCNNode(geometry:SCNSphere(radius:0.012))
+        spark.geometry?.firstMaterial?.emission.contents=UIColor.orange
+        mount.addChildNode(spark)
+        mount.runAction(.sequence([.wait(duration:weapon.flight),.unhide(),.wait(duration:0.055),
+            .run { _ in spark.removeFromParentNode() },.wait(duration:26),.fadeOut(duration:2),.removeFromParentNode()]))
+    }
+
+    private static let texture:UIImage = UIGraphicsImageRenderer(size:CGSize(width:96,height:96)).image { renderer in
+        let ctx=renderer.cgContext
+        ctx.translateBy(x:48,y:48)
+        for (radius,shade,alpha) in [(40.0,0.04,0.14),(31,0.15,0.36),(24,0.72,0.65),(19,0.08,0.97),(12,0.02,1)] {
+            ctx.setFillColor(UIColor(white:shade,alpha:alpha).cgColor)
+            ctx.beginPath()
+            for i in 0...36 {
+                let angle=Double(i)*Double.pi/18
+                let r=radius*(0.91+0.10*sin(angle*13)+0.08*cos(angle*7))
+                let pt=CGPoint(x:cos(angle)*r,y:sin(angle)*r)
+                if i==0 { ctx.move(to:pt) } else { ctx.addLine(to:pt) }
+            }
+            ctx.fillPath()
+        }
+    }
+}

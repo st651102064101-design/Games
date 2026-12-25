@@ -22,9 +22,10 @@ public class DodgeDrillTest {
 
     @Test public void separateRoom() {
         String secret = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
-        assertFalse(Room.parse("popback/4/"+secret).drill);
+        assertNull(Room.parse("popback/4/"+secret));
+        assertFalse(Room.parse("popback/5/"+secret).drill);
         assertNull(Room.parse("popback/drill/0/"+secret));
-        Bitmap image = Scanner.badge("popback/drill/2/"+secret);
+        Bitmap image = Scanner.badge("popback/drill/3/"+secret);
         assertTrue(new Scanner().scan(image).drill);
         image.recycle();
     }

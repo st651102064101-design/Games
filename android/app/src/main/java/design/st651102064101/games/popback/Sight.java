@@ -16,11 +16,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boolean crowded, double capturedAt,
-             PointF shoulder, float span) {
+             PointF shoulder, float span,int color) {
+    Sight(Game.Zone zone, PointF label,float aspect,boolean verified,boolean crowded,double capturedAt,PointF shoulder,float span) {
+        this(zone,label,aspect,verified,crowded,capturedAt,shoulder,span,-1);
+    }
     Sight(Game.Zone zone,PointF label,float aspect,boolean verified,boolean crowded,double capturedAt) {
         this(zone,label,aspect,verified,crowded,capturedAt,null,0);
     }
-    Sight miss() { return new Sight(Game.Zone.MISS,label,aspect,verified,crowded,capturedAt,shoulder,span); }
+    Sight miss() { return new Sight(Game.Zone.MISS,label,aspect,verified,crowded,capturedAt,shoulder,span,color); }
     // Include CameraX exposure and MediaPipe latency. A newer exposure must still
     // confirm the exact zone before the tap can become a hit.
     static final double FRAME_LIMIT = .25;
@@ -35,7 +38,7 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
 
     Game.Zone damageZone(double now) { return fresh(now) ? zone : Game.Zone.MISS; }
 
-    // Match the tracker's three-frame reacquisition. Count exposures, not UI ticks.
+    // Require three fresh frames after resume. Count exposures, not UI ticks.
     // Empty scenes must also unlock the trigger so a real miss can still be fired.
     static final class Warmup {
         private double last;
@@ -68,10 +71,13 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
 
     // Preserve tap order while the next camera frame confirms or rejects each hit.
     static final class ShotQueue {
-        private record Tap(double time, Game.Zone zone) {}
+        private record Tap(double time, Game.Zone zone,int target) {}
         private final java.util.ArrayDeque<Tap> pending = new java.util.ArrayDeque<>();
         void tap(Game.Zone zone, double now) {
-            if (pending.size() < 6) pending.add(new Tap(now,zone));
+            tap(zone,now,-1);
+        }
+        void tap(Game.Zone zone,double now,int target) {
+            if (pending.size()<32) pending.add(new Tap(now,zone,target));
         }
         void clear() { pending.clear(); }
         Game.Zone poll(Sight sight, boolean active, double now) {
@@ -80,7 +86,7 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
             boolean eligible = active && shot.zone != Game.Zone.MISS && now-shot.time <= CONFIRM_LIMIT;
             if (eligible && sight.capturedAt <= shot.time) return null;
             pending.remove();
-            return eligible && sight.capturedAt-shot.time <= NEXT_EXPOSURE_LIMIT &&
+            return eligible && (shot.target==-1 || shot.target==sight.color) && sight.capturedAt-shot.time <= NEXT_EXPOSURE_LIMIT &&
                     sight.damageZone(now) == shot.zone ? shot.zone : Game.Zone.MISS;
         }
     }
@@ -157,156 +163,45 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
                 }
             }
             if (count < 8) return null;
-            int[] legs = new int[12];
-            int n = 0;
-            if (points[25] != null && points[26] != null) {
-                for (int i=0;i<2;i++) {
-                    PointF hip = points[23+i], knee = points[25+i];
-                    for (float f : new float[]{.16f,.25f,.34f}) {
-                        for (float offset : new float[]{-.04f,.04f}) {
-                            float x = hip.x+f*(knee.x-hip.x)+offset*width;
-                            float y = hip.y+f*(knee.y-hip.y);
-                            if (x < 0 || x >= 1 || y < 0 || y >= 1) continue;
-                            legs[n++] = frame.getPixel((int)(x*frame.getWidth()),(int)(y*frame.getHeight()));
-                        }
-                    }
-                }
-            }
-            return new Clothing(java.util.Arrays.copyOf(shirt,count),n>=10 ? java.util.Arrays.copyOf(legs,n) : null);
+            return new Clothing(java.util.Arrays.copyOf(shirt,count));
         }
     }
 
-    // Keep the mean and spread per RGB channel, never the pixels.
     static final class Clothing {
-        private final float[] shirt, legs;
-        Clothing(int[] shirt, int[] legs) {
-            this.shirt = region(shirt);
-            this.legs = legs == null ? null : region(legs);
+        private final float[] shirt=new float[3];
+        Clothing(int[] pixels) {
+            for (int pixel:pixels) for (int i=0;i<3;i++)
+                shirt[i]+=((pixel>>(16-8*i))&255)/(255f*pixels.length);
         }
-        private static float[] region(int[] pixels) {
-            float[] result = new float[6];
-            for (int i=0;i<3;i++) {
-                double sum=0, squares=0;
-                for (int pixel : pixels) {
-                    double value = ((pixel >> (16-8*i)) & 255)/255.0;
-                    sum += value;
-                    squares += value*value;
-                }
-                double mean = sum/pixels.length;
-                result[i] = (float)mean;
-                result[3+i] = (float)Math.sqrt(Math.max(0,squares/pixels.length-mean*mean));
-            }
-            return result;
-        }
-        private static boolean close(float[] a,float[] b,double limit) {
-            double color=0, spread=0;
-            for (int i=0;i<3;i++) {
-                color += Math.pow(a[i]-b[i],2);
-                spread += Math.pow(a[i+3]-b[i+3],2);
-            }
-            return color < limit*limit && spread < .28*.28;
-        }
-        boolean matches(Clothing other, double limit) {
-            return close(shirt,other.shirt,limit) &&
-                    (legs == null || other.legs == null || close(legs,other.legs,.30));
+        int color() {
+            float r=shirt[0],g=shirt[1],b=shirt[2];
+            double max=Math.max(r,Math.max(g,b));
+            if(max<=.19 || max-Math.min(r,Math.min(g,b))<=.12) return -1;
+            if(Math.min(r,g)>b*1.45 && Math.abs(r-g)<Math.max(r,g)*.32) return 2;
+            if(r>Math.max(g,b)*1.32) return 0;
+            if(b>Math.max(r,g)*1.18) return 1;
+            if(g>Math.max(r,b)*1.18) return 3;
+            return -1;
         }
     }
 
     record Candidate(Pose pose, Clothing clothing, boolean onPerson) {}
 
-    static final class Tracker {
-        private Clothing outfit;
-        private Pose last;
-        private double seen;
-        private int streak;
-        private boolean reacquiring;
-        private Candidate pending;
-        private double previous, since;
-        private int count;
-
-        private boolean enroll(List<Candidate> people,double now) {
-            if (people.size()!=1 || !people.get(0).onPerson || people.get(0).pose.hit(.5f,.5f)!=Game.Zone.TORSO) {
-                pending = null;
-                return false;
-            }
-            Candidate current = people.get(0);
-            Pose p = current.pose;
-            double gap = now-previous;
-            previous = now;
-            if (pending==null || gap<=0 || gap>.36 ||
-                    Math.abs(p.shoulder.x-pending.pose.shoulder.x)>=.075 ||
-                    Math.abs(p.shoulder.y-pending.pose.shoulder.y)>=.10 ||
-                    p.width/pending.pose.width < .70 || p.width/pending.pose.width > 1.35 ||
-                    !pending.clothing.matches(current.clothing,.16)) {
-                pending = current;
-                since = now;
-                count = 1;
-                return false;
-            }
-            return ++count>=4 && now-since>=.45;
+    static Sight freeAim(List<Candidate> people,double time) {
+        Candidate target=null;
+        for(Candidate person:people) {
+            if(!person.pose.valid() || person.pose.hit(.5f,.5f)==Game.Zone.MISS) continue;
+            if(target!=null) return new Sight(Game.Zone.MISS,null,1,false,true,time);
+            target=person;
         }
-        void resume(double time) {
-            if (outfit == null) return;
-            seen = time;
-            reacquiring = true;
-            streak = 0;
-        }
-
-        Sight sample(List<Candidate> people, boolean pairing, double time) {
-            boolean joining = pairing && outfit==null;
-            if (joining && !enroll(people,time)) return new Sight(Game.Zone.MISS,null,1,false,people.size()>1,time);
-            double age = time-seen;
-            Candidate best = null;
-            int matches = 0;
-            for (Candidate candidate : people) {
-                Pose p = candidate.pose;
-                if (!p.valid()) continue;
-                if (!joining) {
-                    if (last == null || age > (reacquiring ? 5 : 2)) continue;
-                    double limit = reacquiring ? .18 : (age < .48 ? .21 : .105);
-                    if (!outfit.matches(candidate.clothing,limit)) continue;
-                    double travel = Math.hypot(p.shoulder.x-last.shoulder.x,(p.shoulder.y-last.shoulder.y)/p.aspect);
-                    boolean recent = age < .48;
-                    if (reacquiring) {
-                        if (people.size() != 1) continue;
-                    } else if (p.width/last.width < .52 ||
-                            p.width/last.width > 1.90 ||
-                            travel >= Math.max(recent ? .13 : .24,last.width*(recent ? 1.1 : 1.5))) continue;
-                }
-                best = candidate;
-                matches++;
-            }
-            boolean crowded = people.size() > 1;
-            if (matches != 1) {
-                streak = 0;
-                return new Sight(Game.Zone.MISS,null,1,outfit!=null,crowded,time);
-            }
-            for (Candidate other : people) {
-                Pose p = other.pose;
-                if (other != best && (p.hit(.5f,.5f) != Game.Zone.MISS ||
-                        Math.abs(p.shoulder.x-best.pose.shoulder.x) < Math.max(p.width,best.pose.width)*.95)) {
-                    streak = 0;
-                    return new Sight(Game.Zone.MISS,null,1,outfit!=null,true,time);
-                }
-            }
-            if (joining) { pending=null; outfit = best.clothing; streak = 3; }
-            else if (age > .48) streak = 0;
-            seen = time;
-            streak++;
-            last = best.pose;
-            if (streak < 3) return new Sight(Game.Zone.MISS,null,1,true,crowded,time);
-            reacquiring = false;
-            return new Sight(best.onPerson ? last.hit(.5f,.5f) : Game.Zone.MISS,last.label(),last.aspect,true,false,time,last.shoulder,last.width);
-        }
+        if(target==null || !target.onPerson) return new Sight(Game.Zone.MISS,null,1,false,false,time);
+        Pose p=target.pose;
+        return new Sight(p.hit(.5f,.5f),p.label(),p.aspect,true,false,time,p.shoulder,p.width,target.clothing.color());
     }
 
     static final class Detector implements AutoCloseable {
         private final PoseLandmarker model;
         private long lastTime;
-        private Tracker tracker = new Tracker();
-        void reset() { tracker = new Tracker(); }
-        void resume() { tracker.resume(Game.clock()); }
-
         Detector(Context context) {
             BaseOptions base = BaseOptions.builder().setModelAssetPath("pose.task").build();
             model = PoseLandmarker.createFromOptions(context, PoseLandmarker.PoseLandmarkerOptions.builder()
@@ -314,13 +209,13 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
                     .setOutputSegmentationMasks(true).build());
         }
 
-        Sight detect(Bitmap frame, double capturedAt, boolean pairing, boolean singlePlayer) {
+        Sight detect(Bitmap frame, double capturedAt, boolean singlePlayer) {
             lastTime = Math.max(lastTime + 1, (long)(capturedAt * 1000));
             try (MPImage image = new BitmapImageBuilder(frame).build()) {
                 var result = model.detectForVideo(image,lastTime);
                 var masks = result.segmentationMasks().orElse(List.of());
                 try {
-                    return track(frame,capturedAt,pairing,singlePlayer,result.landmarks(),masks);
+                    return track(frame,capturedAt,singlePlayer,result.landmarks(),masks);
                 } finally {
                     for (MPImage mask:masks) mask.close();
                 }
@@ -348,10 +243,9 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
             return coversCenter(values,mask.getWidth(),mask.getHeight());
         }
 
-        private Sight track(Bitmap frame,double capturedAt,boolean pairing,boolean singlePlayer,
+        private Sight track(Bitmap frame,double capturedAt,boolean singlePlayer,
                             List<List<NormalizedLandmark>> people,List<MPImage> masks) {
             if (singlePlayer && people.size() > 1) {
-                tracker.sample(List.of(),pairing,capturedAt);
                 return new Sight(Game.Zone.MISS,null,1,false,true,capturedAt);
             }
             List<Candidate> candidates = new ArrayList<>();
@@ -372,10 +266,9 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
                 candidates.add(new Candidate(pose,outfit,onPerson));
             }
             if (people.size() > 1 && people.size() != candidates.size()) {
-                tracker.sample(List.of(),pairing,capturedAt);
                 return new Sight(Game.Zone.MISS,null,1,false,true,capturedAt);
             }
-            return tracker.sample(candidates,pairing,capturedAt);
+            return freeAim(candidates,capturedAt);
         }
 
         @Override public void close() { model.close(); }

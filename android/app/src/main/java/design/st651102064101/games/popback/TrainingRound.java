@@ -3,7 +3,10 @@ package design.st651102064101.games.popback;
 // All times use active play seconds. Tracking loss freezes both combat and movement.
 final class TrainingRound {
     static final double FLIGHT = .65, LENGTH = 45;
-    int hp = 100, ammo = 6, score, attacking = -1;
+    final Game.Weapon weapon;
+    TrainingRound() { this(Game.Weapon.P17); }
+    TrainingRound(Game.Weapon weapon) { this.weapon=weapon; ammo=weapon.capacity; }
+    int hp = Game.HEALTH, ammo, score, attacking = -1;
     final int[] health = {50,50,50};
     private double nextWave;
     int wave = 1;
@@ -36,7 +39,7 @@ final class TrainingRound {
         elapsed += dt;
         if (elapsed < 0) return;
         if (finished()) return;
-        if (refill > 0 && elapsed >= refill) { ammo = 6; refill = 0; }
+        if (refill > 0 && elapsed >= refill) { ammo = weapon.capacity; refill = 0; }
         if (nextWave > 0 && elapsed >= nextWave && impact == 0) {
             nextWave = 0;
             wave++;
@@ -63,8 +66,8 @@ final class TrainingRound {
     }
 
     boolean reload() {
-        if (elapsed < 0 || finished() || ammo == 6 || refill > 0) return false;
-        refill = elapsed+.9;
+        if (elapsed < 0 || finished() || ammo == weapon.capacity || refill > 0) return false;
+        refill = elapsed+weapon.reload;
         return true;
     }
 
@@ -72,7 +75,7 @@ final class TrainingRound {
         if (elapsed < 0 || finished() || refill > 0 || ammo == 0) return false;
         if (--ammo == 0) reload();
         if (target >= 0 && target < health.length && health[target] > 0) {
-            health[target] -= Game.Zone.TORSO.damage;
+            health[target] = Math.max(0,health[target]-weapon.damage(Game.Zone.TORSO));
             if (health[target] == 0) {
                 if (!boss() && health[0]+health[1]+health[2] == 0) nextWave = elapsed+1.2;
                 score++;

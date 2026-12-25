@@ -7,6 +7,10 @@ import SceneKit
 @MainActor
 private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     enum Phase: Equatable { case scanning, playing, results, error(String) }
+    var weapon = Weapon.pistol
+    private var light = LowLight()
+    private let marks=SurfaceMarks()
+    @Published var dark = false
     @Published var phase = Phase.scanning
     @Published var canPlace = false
     @Published var round = TrainingRound(start: 0)
@@ -146,6 +150,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         let delta = eye - floorPoint
         orb?.removeFromParentNode()
         orb = nil
+        marks.clear()
         arena.removeFromParentNode()
         arena = SCNNode()
         arena.simdPosition = floorPoint
@@ -165,7 +170,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         paused = false
         hurtAt = -10
         start = time + Duel.countdown
-        round = TrainingRound(start: start)
+        round = TrainingRound(start:start,weapon:weapon)
         stamp = -10
         lastEffect = nil
         lock = nil
@@ -177,9 +182,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
 
     private func makeDrone(_ index: Int) -> SCNNode {
         let bot = SCNNode()
-        let look = SCNBillboardConstraint()
-        look.freeAxes = .Y
-        bot.constraints = [look]
+
         let dark = UIColor(red:0.04, green:0.09, blue:0.16, alpha:1)
         let glow = [UIColor.cyan, .systemYellow, .systemPink][index]
         func part(_ shape: SCNGeometry, _ color: UIColor, _ x: Float, _ y: Float, _ z: Float, lit: Bool = false) -> SCNNode {
@@ -222,10 +225,21 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
                 }
             }
             node.simdPosition = point
+            if let camera = view.pointOfView {
+                let eye=arena.simdConvertPosition(camera.simdWorldPosition,from:nil)
+                node.simdEulerAngles.y = atan2(eye.x-point.x,eye.z-point.z)
+            }
             if let hull = node.childNode(withName:"aircraft",recursively:false) {
                 hull.eulerAngles.y = 0.43 + 0.16*sin(t*speed+offset)
                 hull.eulerAngles.z = 0.07 + 0.075*cos(t*speed+offset)
                 DroneModel.spin(hull,t*29+offset)
+                if let gun=hull.childNode(withName:"turret",recursively:false), let eye=view.pointOfView?.simdWorldPosition {
+                    let goal=round.attacking==i && orb != nil ? destination:eye
+                    let vector=hull.simdConvertPosition(goal,from:nil)-gun.simdPosition
+                    if simd_length(vector)>0.001 {
+                        gun.simdOrientation=simd_quatf(from:SIMD3(-1,0,0),to:simd_normalize(vector))
+                    }
+                }
             }
             if let bar = node.childNode(withName:"hp",recursively:false) {
                 let fraction = Float(round.health[i])/Float(round.maxHealth)
@@ -276,6 +290,10 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
 
     private func update() {
         #if !targetEnvironment(simulator)
+        if let estimate=view.session.currentFrame?.lightEstimate {
+            light.sample(estimate.ambientIntensity/1000,at:GameClock.now)
+            if dark != light.dark { dark=light.dark }
+        }
         let normal: Bool
         if case .normal = view.session.currentFrame?.camera.trackingState { normal = true } else { normal = false }
         if tracked != normal { tracked = normal }
@@ -298,7 +316,9 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
                 let ball = SCNNode(geometry:SCNSphere(radius:0.027))
                 ball.geometry?.firstMaterial?.lightingModel = .constant
                 ball.geometry?.firstMaterial?.diffuse.contents = UIColor.systemOrange
-                shotStart = sentries[attacker].simdWorldPosition
+                let muzzle=sentries[attacker].childNode(withName:"muzzle",recursively:true)
+                shotStart = (muzzle ?? sentries[attacker]).simdWorldPosition
+                feedback(.fire(.guest,.miss))
                 destination = eye
                 scene.rootNode.addChildNode(ball)
                 orb = ball
@@ -322,11 +342,18 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         guard phase == .playing, !paused, time >= start, tracked else { return }
         let now = time
         let index = target()
+        let before = index.map { round.health[$0] } ?? 0
         let action = reload ? round.reload(now) : round.fire(at:index, now:now)
         guard let action else { return }
+        #if !targetEnvironment(simulator)
+        if !reload && index == nil {
+            marks.aim(view,clearSight:true,weapon:weapon,remaining:1)
+            marks.confirm(view,miss:true,weapon:weapon)
+        }
+        #endif
         if let index, case .fire(_, .torso) = action {
             let p = view.projectPoint(SCNVector3(sentries[index].simdWorldPosition))
-            onHit(25,CGPoint(x:CGFloat(p.x)/max(1,view.bounds.width),y:CGFloat(p.y)/max(1,view.bounds.height)),now)
+            onHit(before-round.health[index],CGPoint(x:CGFloat(p.x)/max(1,view.bounds.width),y:CGFloat(p.y)/max(1,view.bounds.height)),now)
         }
         if let index, round.health[index] <= 0 {
             let center = sentries[index].position
@@ -345,7 +372,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
             }
         }
         emit(action)
-        if round.ammo == 0 { feedback(.reload(.host)) }
+        if round.ammo == 0 && weapon != .grenade { feedback(.reload(.host)) }
     }
 
     private func emit(_ effect: Effect) {
@@ -385,7 +412,7 @@ struct Training: View {
                     }.disabled(!deck.canPlace).opacity(deck.canPlace ? 1 : 0.5)
                 }.padding(.vertical, 14)
             case .playing:
-                Blaster(ammo:deck.round.ammo,event:deck.lastEffect,stamp:deck.stamp,side:.host,reducedMotion:reduced,carbine:true,aiming:match.aiming)
+                Blaster(ammo:deck.round.ammo,event:deck.lastEffect,stamp:deck.stamp,side:.host,reducedMotion:reduced,carbine:match.weapon.long,aiming:match.aiming,weapon:match.weapon)
                     .ignoresSafeArea().allowsHitTesting(false)
                 TimelineView(.animation(minimumInterval:1/30.0)) { _ in controls(deck.time) }
             case .results:
@@ -411,10 +438,12 @@ struct Training: View {
         }
         .onAppear {
             match.solo = true
+            deck.weapon=match.weapon
             match.numbers = []
             deck.onHit = { loss, point, time in match.confirmed(loss,point:point,now:time) }
             deck.open(feedback:match.feedback)
         }
+        .overlay { if deck.dark { DarkWarning() } }
         .onChange(of:deck.paused) { _, paused in
             if paused { match.aiming = false; match.setTorch(false) }
         }

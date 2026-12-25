@@ -104,7 +104,12 @@ private struct Root: View {
         } message: {
             Text("ใช้ตำแหน่งช่วยเทียบทิศกับเพื่อน ส่งเฉพาะข้อมูลเกมและการเคลื่อนที่ในห้อง ภาพและวิดีโออยู่ในเครื่อง ไม่ส่งพิกัด GPS")
         }
-        .confirmationDialog("ออกจากห้องทั้งสองเครื่อง?", isPresented:$match.confirmLeave, titleVisibility:.visible) {
+        .confirmationDialog("จำนวนผู้เล่น",isPresented:$match.chooseSize,titleVisibility:.visible) {
+            Button("2 คน  •  ดวล") { match.create(2) }
+            Button("3 คน  •  2 ต่อ 1") { match.create(3) }
+            Button("4 คน  •  2 ต่อ 2") { match.create(4) }
+        }
+        .confirmationDialog("ออกจากห้อง?", isPresented:$match.confirmLeave, titleVisibility:.visible) {
             Button("ออกจากห้อง", role:.destructive) { match.leave() }
             Button("เล่นต่อ", role:.cancel) {}
         }
@@ -120,7 +125,7 @@ private struct Root: View {
                 Text("ต่อ Wi-Fi เดียวกันเพื่อเล่นกับเพื่อน").font(.subheadline).foregroundStyle(.white.opacity(0.76))
             }.frame(maxWidth:.infinity,alignment:.leading)
             VStack(spacing:13) {
-                Button(action:match.host) { Action(title:"สร้างห้อง",symbol:"",color:ice) }
+                Button { match.chooseSize = true } label: { Action(title:"สร้างห้อง",symbol:"",color:ice) }
                 Button(action:match.scan) { Action(title:"สแกนเข้าห้อง",symbol:"",color:.white) }
                 Button { panel = .solo } label: { Action(title:"เล่นคนเดียว",symbol:"",color:ember) }
             }.frame(maxWidth:268)
@@ -130,6 +135,7 @@ private struct Root: View {
     private var solo: some View {
         VStack(spacing:12) {
             Text("เล่นคนเดียว").font(.title.bold())
+            WeaponPicker(match:match)
             Button { panel = .training } label: { Action(title:"ฝึกยิงโดรน",symbol:"",color:ice) }
             Button { panel = .menu; match.hostDrill() } label: {
                 Action(title:"ฝึกหลบกับ TC27",symbol:"",color:ember)
@@ -218,6 +224,36 @@ private struct Action: View {
     }
 }
 
+private struct WeaponPicker: View {
+    @ObservedObject var match:Match
+    var body: some View {
+        Menu {
+            ForEach(Weapon.allCases,id:\.rawValue) { item in
+                Button("\(item.title)   ·   \(item.capacity) นัด") {
+                    if match.page == .arena { match.submit(.equip(weapon:item)) }
+                    else { match.weapon = item }
+                }
+            }
+        } label: {
+            HStack {
+                Image(systemName:"shippingbox.fill")
+                Text("\(match.weapon.title)   ·   \(match.weapon.capacity) นัด")
+                Image(systemName:"chevron.down")
+            }.font(.headline).frame(maxWidth:.infinity,minHeight:42)
+                .foregroundStyle(.white).background(.white.opacity(0.14),in:RoundedRectangle(cornerRadius:14))
+        }
+    }
+}
+
+struct DarkWarning: View {
+    var body: some View {
+        Label("มืดเกินไป อย่าเล่นในที่มืด",systemImage:"moon.fill")
+            .font(.headline).foregroundStyle(.black).padding(.horizontal,16).padding(.vertical,9)
+            .background(.yellow,in:Capsule()).frame(maxHeight:.infinity,alignment:.top).padding(.top,56)
+            .allowsHitTesting(false)
+    }
+}
+
 private struct Arena: View {
     @ObservedObject var match: Match
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -234,10 +270,8 @@ private struct Arena: View {
                         DamageLayer(match:match,now:match.clock,hurt:match.clock-match.hurtTime)
                     }.allowsHitTesting(false)
                 }
-            } else if let scanner = game.scanning {
-                pairing(scanner == match.side)
             } else if game.phase == .live || game.phase == .countdown {
-                Blaster(ammo:me.ammo,event:match.effect,stamp:match.effectTime,side:match.side,reducedMotion:reduced,aiming:match.aiming)
+                Blaster(ammo:me.ammo,event:match.effect,stamp:match.effectTime,side:match.side,reducedMotion:reduced,carbine:match.weapon.long,aiming:match.aiming,weapon:match.weapon).id(match.weapon)
                     .ignoresSafeArea().allowsHitTesting(false)
                 TimelineView(.animation(minimumInterval:1.0/30)) { _ in
                     if game.phase == .countdown {
@@ -258,18 +292,12 @@ private struct Arena: View {
     }
 
     @ViewBuilder private var drill: some View {
-        if game.scanning != nil {
-            VStack(spacing:16) {
-                Image(systemName:"person.viewfinder").font(.system(size:72)).foregroundStyle(ice)
-                Text("ยืนคนเดียวตรงกลางกล้อง TC27").font(.title2.bold())
-                Text("หันจอ iPhone เข้าหาตัว รอเครื่องสั่น").font(.headline)
-            }
-        } else if game.phase == .lobby || game.phase == .finished {
+        if game.phase == .lobby || game.phase == .finished {
             let ended = game.phase == .finished
             VStack(spacing:16) {
                 Image(systemName:ended ? "flag.checkered" : "checkmark.circle.fill")
                     .font(.system(size:48)).foregroundStyle(ice)
-                Text(ended ? "จบรอบฝึก" : "TC27 เห็นคุณแล้ว").font(.largeTitle.bold())
+                Text(ended ? "จบรอบฝึก" : "TC27 พร้อมแล้ว").font(.largeTitle.bold())
                 Text("หลบออกจากกลางภาพ • TC27 ยิงเมื่อคุณอยู่ในเป้า")
                 Button { match.submit(.ready) } label: {
                     Action(title:ended ? "ฝึกอีกครั้ง" : "เริ่มฝึก",symbol:"play.fill",color:ice)
@@ -292,12 +320,12 @@ private struct Arena: View {
                         HStack(spacing:34) {
                             ZStack {
                                 Circle().stroke(.white.opacity(0.13),lineWidth:12)
-                                Circle().trim(from:0,to:CGFloat(me.hp)/100)
+                                Circle().trim(from:0,to:CGFloat(me.hp)/500)
                                     .stroke(accent,style:StrokeStyle(lineWidth:12,lineCap:.round))
                                     .rotationEffect(.degrees(-90))
                                 VStack(spacing:3) {
                                     Image(systemName:"heart.fill").foregroundStyle(accent)
-                                    Text("\(me.hp)%").font(.system(size:36,weight:.black)).monospacedDigit()
+                                    Text("\(me.hp) HP").font(.system(size:36,weight:.black)).monospacedDigit()
                                 }
                             }.frame(width:132,height:132)
                             VStack(alignment:.leading,spacing:8) {
@@ -306,16 +334,13 @@ private struct Arena: View {
                                 if hit, let zone = match.lastHit {
                                     Text("\(zone.title)  −\(zone.damage)").foregroundStyle(ember).font(.title2.bold())
                                 } else {
-                                    Text("กระสุน TC27   \(foe.ammo) / 6").font(.headline).foregroundStyle(.white.opacity(0.75))
+                                    Text("กระสุน TC27   \(foe.ammo) / 17").font(.headline).foregroundStyle(.white.opacity(0.75))
                                 }
                             }.frame(width:310,alignment:.leading)
                         }
                         HStack(spacing:14) {
                             Button { match.submit(game.paused ? .resume : .pause) } label: {
                                 Action(title:game.paused ? "ฝึกต่อ" : "พัก",symbol:game.paused ? "play.fill" : "pause.fill",color:ice)
-                            }
-                            Button { match.submit(.rescan) } label: {
-                                Action(title:"จับคู่ใหม่",symbol:"person.viewfinder",color:.white)
                             }
                         }.frame(maxWidth:430)
                     }
@@ -334,40 +359,50 @@ private struct Arena: View {
         }
     }
 
-    private func pairing(_ finding: Bool) -> some View {
-        VStack(spacing:16) {
-            Text(match.sight.crowded ? "ให้เพื่อนอยู่ในภาพคนเดียว" :
-                (finding ? "เล็งกลางตัวเพื่อนค้างไว้" : "หันกล้องเข้าหากัน"))
-                .font(.headline).padding(.horizontal,18).padding(.vertical,9).background(ink.opacity(0.8),in:Capsule())
-            Image(systemName:"person.viewfinder").font(.system(size:114,weight:.ultraLight))
-                .foregroundStyle(ice).opacity(0.85)
-            Text(finding ? "ให้เห็นหัวถึงสะโพก" : "รออีกเครื่องจับภาพ").font(.subheadline.bold())
-        }.shadow(color:.black,radius:3)
-    }
-
     private var lobby: some View {
         let ended = game.phase == .finished
-        let result = game.winner == nil ? "เสมอ!" : (game.winner == match.side ? "คุณชนะ!" : "เพื่อนชนะ")
-        return VStack(spacing:12) {
-            Text(ended ? result : "จับคู่แล้ว").font(.largeTitle.bold()).foregroundStyle(ice)
-            if ended {
-                Text("คุณ \(me.hp)%  ·  เพื่อน \(foe.hp)%").font(.title3.bold())
-            } else {
-                Text("หันกล้องหาเพื่อน • แตะหนึ่งครั้งยิงหนึ่งนัด\nหัว 50   ตัว 25   แขน 15   ขา 12")
-                    .multilineTextAlignment(.center).font(.subheadline)
+        let result = game.winner == nil ? "เสมอ" : (game.winner == match.side ? "ชนะ" : "แพ้")
+        let full = game.roster.map { game.connected == (1 << $0.count)-1 } ?? true
+        return HStack(spacing:22) {
+            if let roster = game.roster, let seat=game.seat {
+                VStack(alignment:.leading,spacing:8) {
+                    Text("ล็อบบี้  ·  \(roster.count) คน").font(.headline)
+                    ForEach(roster.indices,id:\.self) { n in
+                        let joined = ((game.connected ?? 0) & (1 << n)) != 0
+                        HStack {
+                            Circle().fill([Color.red,.blue,.yellow,.green][n]).frame(width:12,height:12)
+                            Text("\(n%2==0 ? "A":"B")  เสื้อ\(Squad.colors[n])\(seat == n ? " • คุณ":"")")
+                            Spacer()
+                            Image(systemName: !joined ? "ellipsis" : roster[n].ready ? "checkmark.circle.fill":"person.fill")
+                                .foregroundStyle(roster[n].ready ? ice:.white)
+                        }.font(.subheadline.bold())
+                    }
+                    Text("สวมเสื้อสีตามที่นั่ง • ทีมเดียวกันยิงกันไม่ได้").font(.caption).foregroundStyle(ice)
+                }.frame(width:204)
             }
-            Text(foe.ready ? "เพื่อนพร้อมแล้ว" : "กำลังรอเพื่อน").foregroundStyle(foe.ready ? ice : .white)
-            Button { match.submit(.ready) } label: {
-                Action(title:me.ready ? "รออีกเครื่อง" : (match.cameraReady ? (ended ? "เล่นอีก" : "พร้อม") : "เปิดกล้อง…"),
-                       symbol:me.ready ? "checkmark" : "play.fill", color:ice)
-            }.disabled(me.ready || !match.cameraReady).opacity(me.ready ? 0.6 : 1)
-        }.padding(18).frame(width:350)
-            .background(.black.opacity(0.74),in:RoundedRectangle(cornerRadius:24))
+            if let qr=match.qr, !full {
+                Image(uiImage:qr).interpolation(.none).resizable().scaledToFit().padding(12)
+                    .background(.white,in:RoundedRectangle(cornerRadius:14)).frame(width:148,height:148)
+            }
+            VStack(spacing:10) {
+                Text(ended ? result : full ? "พร้อมเล่น" : "รอเพื่อน").font(.title2.bold()).foregroundStyle(ice)
+                if ended { Text("เหลือ \(me.hp) HP") }
+                Text(full ? "500 HP   •   03:00" : "สแกนทีละเครื่อง").font(.subheadline.bold())
+                if full {
+                    WeaponPicker(match:match).disabled(me.ready || !match.cameraReady)
+                    Button { match.submit(.ready) } label: {
+                        Action(title:me.ready ? "รอเพื่อน" : match.cameraReady ? (ended ? "เล่นอีก" : "พร้อม") : "เปิดกล้อง…",
+                               symbol:me.ready ? "checkmark" : "play.fill",color:ice)
+                    }.disabled(me.ready || !match.cameraReady)
+                }
+            }.frame(width:full ? 220:134)
+        }.padding(18).background(ink.opacity(0.94),in:RoundedRectangle(cornerRadius:24))
     }
 
     private func combat(_ now: Double) -> some View {
         let sight = match.sight
         let fresh = sight.fresh(now)
+        let target = game.enemy(sight.color) ? game.roster![sight.color] : foe
         let busy = me.refillAt != nil
         return ZStack {
             GeometryReader { proxy in
@@ -375,20 +410,19 @@ private struct Arena: View {
                     HStack(spacing:6) {
                         Capsule().fill(.white.opacity(0.25)).frame(width:80,height:7)
                             .overlay(alignment:.leading) {
-                                Capsule().fill(foe.hp > 25 ? ice : ember).frame(width:0.8*CGFloat(foe.hp))
+                                Capsule().fill(target.hp > 125 ? ice : ember).frame(width:0.16*CGFloat(target.hp))
                             }
-                        Text("\(foe.hp)%").font(.caption.bold().monospacedDigit())
+                        Text("\(target.hp)").font(.caption.bold().monospacedDigit())
                     }.padding(7).background(.black.opacity(0.65),in:Capsule()).position(anchor)
                 }
             }.ignoresSafeArea().allowsHitTesting(false)
             PlayHUD(match:match,hp:me.hp,ammo:me.ammo,now:now,
-                    seconds:max(0,Int((game.pausedAt ?? match.time)-game.beginAt)),score:nil,
+                    seconds:max(0,Int(ceil(Duel.duration-((game.pausedAt ?? match.time)-game.beginAt)))),score:nil,
                     locked:game.active && !match.syncingAim && sight.damageZone(now) != .miss,busy:busy,paused:game.paused,
-                    hurt:now-match.hurtTime,flash:now-match.effectTime,canShoot:game.bothAlive && (game.paused ? match.cameraReady && !match.recovering : match.triggerReady),
-                    note:match.syncingAim ? "กำลังจับเป้า" : game.active ? nil : "ยกเครื่องขึ้นทั้งคู่",
+                    hurt:now-match.hurtTime,flash:now-match.effectTime,canShoot:game.paused ? match.cameraReady && !match.recovering : game.bothAlive && match.triggerReady,
+                    note:me.hp==0 ? "รอจบรอบ" : match.syncingAim ? "กล้องกำลังพร้อม" : game.active ? nil : "ยกมือถือขึ้น",
                     pause:{ match.submit(game.paused ? .resume : .pause) },
-                    leave:{ match.confirmLeave = true },reload:{ match.submit(.reload) },fire:match.trigger,
-                    rescan:game.active && !match.syncingAim && !busy && !fresh ? { match.submit(.rescan) } : nil)
+                    leave:{ match.confirmLeave = true },reload:{ match.submit(.reload) },fire:match.trigger)
         }
     }
 }
@@ -452,7 +486,6 @@ struct PlayHUD: View {
     let canShoot: Bool
     let note: String?
     let pause, leave, reload, fire: () -> Void
-    var rescan: (() -> Void)? = nil
 
     private func ring(_ icon:String, size:CGFloat = 46) -> some View {
         Image(systemName:icon).font(.system(size:size*0.39,weight:.bold))
@@ -468,32 +501,28 @@ struct PlayHUD: View {
         let color = locked ? ice : .white
         ZStack {
             DamageLayer(match:match,now:now,hurt:hurt)
-            if match.aiming {
-                Circle().stroke(color.opacity(0.7),lineWidth:1.5).frame(width:78,height:78)
-                    .shadow(radius:3).allowsHitTesting(false)
-            }
-            Image(systemName:"scope").font(.system(size:match.aiming ? 27 : 35)).foregroundStyle(color).shadow(radius:2)
-                .scaleEffect(flash >= 0 && flash < 0.10 && !busy ? 1.22 : 1)
+            if match.dark { DarkWarning() }
             VStack(spacing:0) {
                 HStack {
-                    Button { match.setTorch(false); pause() } label: { ring("pause.fill") }.accessibilityLabel("พักเกม")
+                    Button { match.setTorch(false); pause() } label: { ring("pause.fill").opacity(0.5) }.accessibilityLabel("พักเกม")
                     Text(String(format:"%02d:%02d",seconds/60,seconds%60)).monospacedDigit()
+                    Text(match.weapon.title).font(.caption.bold())
                     if let score { Label("\(score)",systemImage:"star.fill").foregroundStyle(ice) }
                     Spacer()
                     Button { match.setTorch(!match.torch) } label: {
                         ring(match.torch ? "flashlight.on.fill" : "flashlight.off.fill").foregroundStyle(match.torch ? ice : .white)
                     }.accessibilityLabel(match.torch ? "ปิดไฟฉาย" : "เปิดไฟฉาย")
-                        .disabled(!match.torchAvailable).opacity(match.torchAvailable ? 1 : 0.4)
+                        .disabled(!match.torchAvailable).opacity(match.torchAvailable ? 0.5 : 0.2)
                 }.font(.headline.bold()).shadow(radius:3)
                 HStack(alignment:.top) {
                     VStack(spacing:6) {
-                        Text("\(hp)%").monospacedDigit()
-                        gauge(hp,100,hp > 25 ? ice : .red)
+                        Text("\(hp)").monospacedDigit()
+                        gauge(hp,500,hp > 125 ? ice : .red)
                     }.frame(width:46)
                     Spacer()
                     VStack(spacing:6) {
-                        Text("\(ammo)/6").monospacedDigit()
-                        gauge(ammo,6,busy ? ember : .white)
+                        Text("\(ammo)/\(match.weapon.capacity)").monospacedDigit()
+                        gauge(ammo,match.weapon.capacity,busy ? ember : .white)
                     }.frame(width:46)
                 }.font(.system(size:16,weight:.black)).shadow(color:.black,radius:2).padding(.top,12)
                 Spacer()
@@ -509,19 +538,17 @@ struct PlayHUD: View {
                             .overlay(Circle().stroke(.white.opacity(0.9),lineWidth:1.5))
                     }.accessibilityLabel(match.aiming ? "กลับมุมปกติ" : "เล็งขยาย 1.5 เท่า")
                     Button(action:reload) { ring("arrow.clockwise",size:52) }
-                        .accessibilityLabel("รีโหลด").disabled(busy || ammo == 6 || !canShoot)
+                        .accessibilityLabel("รีโหลด").disabled(busy || ammo == match.weapon.capacity || !canShoot)
                     Spacer()
-                    if let rescan {
-                        Button("จับคู่ใหม่",action:rescan).padding(10).background(.black.opacity(0.52),in:Capsule())
-                    } else if let text = busy ? "กำลังเติม" : note {
+                    if let text = busy ? "กำลังเติม" : note {
                         Text(text).padding(10).background(.black.opacity(0.52),in:Capsule())
                     }
                     Spacer()
                     Button(action:fire) {
-                        Text("ยิง").font(.title2.bold()).frame(width:90,height:90)
+                        Text(match.weapon == .grenade ? "ปา" : "ยิง").font(.title2.bold()).frame(width:90,height:90)
                             .background(.black.opacity(0.26),in:Circle()).overlay(Circle().stroke(color,lineWidth:2))
                     }.disabled(!canShoot || busy).opacity(busy ? 0.46 : 1)
-                }.padding(.horizontal,43).padding(.bottom,26)
+                }.opacity(0.5).padding(.horizontal,43).padding(.bottom,26)
             }
             if paused {
                 Color.black.opacity(0.8).ignoresSafeArea().contentShape(Rectangle()).onTapGesture {}

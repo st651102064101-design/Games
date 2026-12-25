@@ -33,21 +33,19 @@ public class SightTest {
         partial = points.clone();
         partial[0] = null;
         assertFalse(new Sight.Pose(partial,1.5f).valid());
-        Sight.Tracker tracker = new Sight.Tracker();
-        Sight.Candidate red = new Sight.Candidate(pose,new Sight.Clothing(new int[]{0xff0000},null),true);
-        Sight.Candidate blue = new Sight.Candidate(pose,new Sight.Clothing(new int[]{0x0000ff},null),true);
-        assertFalse(tracker.sample(List.of(red),false,1).verified());
-        assertFalse(tracker.sample(List.of(red,blue),true,1).verified());
-        for (double n:new double[]{1.4,1.56,1.72})
-            assertFalse(tracker.sample(List.of(red),true,n).verified());
-        Sight tagged = tracker.sample(List.of(red),true,2);
+        Sight.Candidate red = new Sight.Candidate(pose,new Sight.Clothing(new int[]{0xff0000}),true);
+        Sight.Candidate blue = new Sight.Candidate(pose,new Sight.Clothing(new int[]{0x0000ff}),true);
+        Sight tagged=Sight.freeAim(List.of(red),2);
         assertEquals(Game.Zone.TORSO,tagged.damageZone(2.1));
         assertEquals(Game.Zone.MISS,tagged.damageZone(2.3));
-        assertFalse(tracker.sample(List.of(blue),false,2.1).fresh(2.1));
-        assertFalse(tracker.sample(List.of(blue,red),false,2.2).fresh(2.2));
-        for (int i=0;i<4;i++) assertFalse(tracker.sample(List.of(red),false,5).fresh(5));
-        tracker.resume(6);
-        for (int i=1;i<=3;i++) assertEquals(i==3, tracker.sample(List.of(red),false,6.1).fresh(6.1));
+        assertEquals(0,tagged.color());
+        assertEquals(1,Sight.freeAim(List.of(blue),2.1).color());
+        assertTrue(Sight.freeAim(List.of(red,blue),2.1).crowded());
+        Sight.ShotQueue shots=new Sight.ShotQueue();
+        shots.tap(Game.Zone.TORSO,2.01,0);
+        assertEquals(Game.Zone.MISS,shots.poll(Sight.freeAim(List.of(blue),2.1),true,2.11));
+        shots.tap(Game.Zone.TORSO,2.11,1);
+        assertEquals(Game.Zone.TORSO,shots.poll(Sight.freeAim(List.of(blue),2.13),true,2.14));
         assertNull(Room.parse("https://example.org"));
         assertNull(Room.parse("popback/1/AAAA"));
     }
@@ -60,28 +58,12 @@ public class SightTest {
         points[23] = new PointF(.44f,.66f);
         points[24] = new PointF(.56f,.66f);
         Sight.Pose pose = new Sight.Pose(points,1.5f);
-        Sight.Tracker tracker = new Sight.Tracker();
-        int[] stripe = {0,0xffffff}, blue = {0xff};
-        Sight.Clothing uniform = new Sight.Clothing(stripe,blue);
-        Sight.Candidate tag = new Sight.Candidate(pose,uniform,true);
-        for (double n:new double[]{.4,.56,.72})
-            assertFalse(tracker.sample(List.of(tag),true,n).verified());
-        assertEquals(Game.Zone.TORSO, tracker.sample(List.of(tag),true,1).zone());
-        Sight.Candidate cover = new Sight.Candidate(pose,uniform,false);
-        Sight behind = tracker.sample(List.of(cover),false,1.1);
-        assertTrue(behind.verified());
-        assertEquals(Game.Zone.MISS,behind.damageZone(1.1));
-        for (Sight.Clothing clothes:List.of(new Sight.Clothing(new int[]{0x808080},blue),
-                new Sight.Clothing(stripe,new int[]{0xff0000}))) {
-            Sight.Candidate passer = new Sight.Candidate(pose,clothes,true);
-            for (int i=1;i<=3;i++)
-                assertEquals(Game.Zone.MISS,tracker.sample(List.of(passer),false,1.1+.1*i).zone());
-        }
-        tracker.resume(2);
-        for (int i=1;i<=3;i++)
-            assertEquals(i==3,tracker.sample(List.of(tag),false,2+i*.1).fresh(2+i*.1));
-        Sight.Candidate cropped = new Sight.Candidate(pose,new Sight.Clothing(stripe,null),true);
-        assertEquals(Game.Zone.TORSO,tracker.sample(List.of(cropped),false,2.4).zone());
+        Sight.Clothing yellow=new Sight.Clothing(new int[]{0xffdd00});
+        assertEquals(2,yellow.color());
+        assertEquals(3,new Sight.Clothing(new int[]{0x00ff00}).color());
+        assertEquals(-1,new Sight.Clothing(new int[]{0x808080}).color());
+        Sight.Candidate cover=new Sight.Candidate(pose,yellow,false);
+        assertEquals(Game.Zone.MISS,Sight.freeAim(List.of(cover),1.1).damageZone(1.1));
         var mask = java.nio.FloatBuffer.allocate(25);
         mask.put(12,1f);
         assertFalse(Sight.Detector.coversCenter(mask,5,5));
@@ -187,23 +169,22 @@ public class SightTest {
         try (Sight.Detector detector = new Sight.Detector(context)) {
             Bitmap empty = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888);
             empty.eraseColor(0xff888888);
-            Sight none = detector.detect(empty, Game.clock(),true,false);
+            Sight none = detector.detect(empty, Game.clock(),false);
             assertFalse(none.verified() || none.crowded());
             File sample = new File(context.getCacheDir(), "test-pose.jpg");
             if (sample.isFile()) {
                 Bitmap pose = BitmapFactory.decodeFile(sample.getPath());
                 double time=Game.clock();
-                assertFalse(detector.detect(pose.copy(Bitmap.Config.ARGB_8888,false),time,false,false).verified());
+                assertTrue(detector.detect(pose.copy(Bitmap.Config.ARGB_8888,false),time,false).verified());
                 for (boolean drill:new boolean[]{false,true}) {
-                    detector.reset();
                     Sight torso=Sight.EMPTY;
                     for(int i=0;i<7;i++) {
                         time+=.13;
-                        torso=detector.detect(pose.copy(Bitmap.Config.ARGB_8888,false),time,true,drill);
-                        if(i<3) assertFalse(torso.verified());
+                        torso=detector.detect(pose.copy(Bitmap.Config.ARGB_8888,false),time,drill);
+                        assertTrue(torso.verified());
                     }
                     assertTrue(torso.verified());
-                    assertEquals("Expected an enrolled torso without QR",Game.Zone.TORSO,torso.zone());
+                    assertEquals("Expected torso without enrollment",Game.Zone.TORSO,torso.zone());
                 }
                 pose.recycle();
             }

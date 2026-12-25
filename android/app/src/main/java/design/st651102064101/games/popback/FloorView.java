@@ -32,6 +32,7 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private final boolean depthMode;
     private int cameraAngle = 90;
     private long exposure;
+    private double dimSince=-1;
     private int program, texture, xy, st, width, height;
     private volatile boolean closed, place;
     private Anchor anchor;
@@ -39,7 +40,7 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
     volatile float zoom = 1;
     private int zoomUniform;
     record Sample(double at, boolean tracked, float[] eye, float[] matrix, float[] base,
-                  float range, boolean anchored, float obstacle) {}
+                  float range, boolean anchored, float obstacle, SurfaceMarks.Surface surface) {}
 
     FloorView(MainActivity owner, Session session) { this(owner,session,null); }
 
@@ -141,6 +142,14 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
             int rotation = getDisplay() == null ? Surface.ROTATION_90 : getDisplay().getRotation();
             session.setDisplayGeometry(rotation,width,height);
             Frame frame = session.update();
+            if(duel==null && frame.getLightEstimate().getState()==com.google.ar.core.LightEstimate.State.VALID) {
+                float light=frame.getLightEstimate().getPixelIntensity();
+                double now=Game.clock();
+                if(light<.15) {
+                    if(dimSince<0) dimSince=now;
+                    if(now-dimSince>.55) owner.dark=true;
+                } else if(light>.22) { dimSince=-1;owner.dark=false; }
+            }
             if (frame.getTimestamp() == 0) return;
             frame.transformCoordinates2d(Coordinates2d.OPENGL_NORMALIZED_DEVICE_COORDINATES,
                     QUAD,Coordinates2d.TEXTURE_NORMALIZED,tex);
@@ -206,10 +215,14 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
         boolean tracked = camera.getTrackingState() == TrackingState.TRACKING;
         float range = 0, obstacle = Float.POSITIVE_INFINITY;
         float[] base = null;
+        SurfaceMarks.Surface mark=null;
         if (tracked) {
             for (HitResult hit : frame.hitTest(width*.5f,height*.5f)) {
                 if (!(hit.getTrackable() instanceof Plane plane) || !plane.isPoseInPolygon(hit.getHitPose())) continue;
                 obstacle = hit.getDistance();
+                var pose=hit.getHitPose();
+                if (obstacle>=.22f && obstacle<=12)
+                    mark=new SurfaceMarks.Surface(pose.getTranslation(),pose.getXAxis(),pose.getZAxis());
                 if (anchor == null && plane.getType() == Plane.Type.HORIZONTAL_UPWARD_FACING) {
                     float[] pos = hit.getHitPose().getTranslation();
                     float distance = (float)Math.hypot(eye[0]-pos[0],eye[2]-pos[2]);
@@ -227,7 +240,14 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
             tracked &= anchor.getTrackingState() == TrackingState.TRACKING;
             base = anchor.getPose().getTranslation();
         }
-        if (surface>0 && tracked) obstacle=Math.min(surface,obstacle);
-        return new Sample(Game.clock(),tracked,eye,matrix,base,range,anchor!=null,obstacle);
+        if (surface>0 && tracked) {
+            if (surface>=.22f && surface<=12 && surface+.06f<obstacle) {
+                var pose=camera.getDisplayOrientedPose();
+                float[] point=pose.transformPoint(new float[]{0,0,-surface});
+                mark=new SurfaceMarks.Surface(point,pose.getXAxis(),pose.getYAxis());
+            }
+            obstacle=Math.min(surface,obstacle);
+        }
+        return new Sample(Game.clock(),tracked,eye,matrix,base,range,anchor!=null,obstacle,mark);
     }
 }

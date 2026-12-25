@@ -41,7 +41,8 @@ struct TrainingRound {
     var windup: Double { boss ? 0.82 : (wave == 2 ? 0.97 : 1.1) }
     var intermission: Bool { nextWave != nil }
 
-    init(start: Double) {
+    init(start: Double, weapon: Weapon = .pistol) {
+        player = Player(weapon:weapon,ammo:weapon.capacity)
         self.start = start
         until = start + Self.length
         nextAttack = start + 2
@@ -107,7 +108,7 @@ struct TrainingRound {
         guard let index = target, health.indices.contains(index), health[index] > 0 else {
             return .fire(.host, .miss)
         }
-        health[index] -= HitZone.torso.damage
+        health[index] = max(0,health[index]-player.weapon.damage(.torso))
         if health[index] <= 0 {
             if !boss && health.allSatisfy({$0 == 0}) { nextWave = t + 1.2 }
             score += 1

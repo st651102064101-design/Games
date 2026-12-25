@@ -32,9 +32,9 @@ final class Hud extends FrameLayout {
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF roomFrame = new RectF();
     private final MainActivity owner;
-    private final Blaster blaster;
-    private final Button primary, close, mute, fire, refill, guide, credits, rescan, training;
-    private final Button create, pause, torch, resume, quit, aim;
+    final Blaster blaster;
+    private final Button primary, close, mute, fire, refill, guide, credits, training;
+    private final Button create, pause, torch, resume, quit, aim, loadout;
     private float zoom = 1;
     private final CombatOverlay overlay = new CombatOverlay();
     boolean lit, recovering;
@@ -57,7 +57,7 @@ final class Hud extends FrameLayout {
 
     boolean canFire() {
         return game!=null && game.trigger()!=null && cameraReady && !recovering &&
-                (game.drill ? game.active : !warmup.blocksFire());
+                (game.drill ? game.active : !warmup.blocksFire() && (!game.teams() || game.active));
     }
 
     Hud(MainActivity activity) {
@@ -86,8 +86,15 @@ final class Hud extends FrameLayout {
             if (practice != null) practice.trigger(true);
             else if (game != null && game.canReload()) owner.submit(Game.Action.RELOAD);
         });
-        rescan = button("จับคู่ใหม่", () -> owner.submit(Game.Action.RESCAN));
-        create = button("สร้างห้อง",owner::host);
+        create = button("สร้างห้อง",owner::chooseRoom);
+        loadout = button("เลือกอาวุธ",()->{
+            var items=Game.Weapon.values();
+            String[] names=new String[items.length];
+            for(int j=0;j<items.length;j++) names[j]=items[j].title+"   •   "+items[j].capacity+" นัด";
+            new android.app.AlertDialog.Builder(owner).setTitle("เลือกอาวุธ").setItems(names,(box,id)->{
+                owner.chooseWeapon(items[id]);
+            }).show();
+        });
         training = button("เล่นคนเดียว", () -> {
             if (screen == Screen.HOME) show(Screen.SOLO); else owner.train();
         });
@@ -110,6 +117,11 @@ final class Hud extends FrameLayout {
         portrait.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         addView(portrait);
         show(Screen.HOME);
+    }
+
+    void refreshWeapon() {
+        Game.Weapon item=game==null ? owner.weapon : game.me.weapon();
+        style(loadout,item.title+"  •  "+item.capacity+" นัด   ⌄",GLASS,WHITE,game==null || !game.me.ready());
     }
 
     private void setZoom(float value) {
@@ -182,7 +194,8 @@ final class Hud extends FrameLayout {
         if (button == primary || button == fire || button == training || button == mute) button.setContentDescription(label);
         button.setTextColor(color);
         button.setEnabled(enabled);
-        button.setAlpha(enabled ? 1 : .66f);
+        boolean control=button==aim || button==fire || button==pause || button==torch || button==refill;
+        button.setAlpha((control?.5f:1f)*(enabled?1f:.66f));
     }
 
     void practice(FloorView floor) {
@@ -226,17 +239,20 @@ final class Hud extends FrameLayout {
         if (game == null || game.round != next.round) {
             overlay.clear();
             hurtAt = -10;
-            blaster.select(false);
+            blaster.select(next.me.weapon());
         } else {
             for (int j=game.hits.length; j<next.hits.length; j++) overlay.hit(next.hits[j],receivedAt,.5f,.5f);
         }
         if (game != null && game.me.hp() > next.me.hp()) hurtAt = receivedAt;
+        if (game!=null && next.me.weapon()!=game.me.weapon()) blaster.select(next.me.weapon());
         game = next;
+        refreshWeapon();
+        if (game.teams()) transition |= screen!=Screen.ARENA || (badge!=null && game.phase==Game.Phase.LOBBY);
         if (next.active) warmup.activated();
         if (next.effect != null && next.effect.mine()) {
             flashAt = Game.clock();
             flash = next.effect;
-            blaster.animate(flash.type().equals("reload") || game.me.ammo() == 0, flashAt);
+            blaster.animate(flash.type().equals("reload") || game.me.ammo() == 0, flash.type().equals("fire"), flashAt);
         }
         if (transition) show(Screen.ARENA);
     }
@@ -291,6 +307,10 @@ final class Hud extends FrameLayout {
         boolean arena = screen == Screen.ARENA;
         boolean live = arena && !game.drill && !game.scanning() && game.phase == Game.Phase.LIVE && !game.paused && !recovering;
         boolean card = arena && !game.drill && !game.scanning() && (game.phase == Game.Phase.LOBBY || game.phase == Game.Phase.FINISHED);
+        loadout.setVisibility(solo || card ? VISIBLE:GONE);
+        boolean team=card && game.teams();
+        place(loadout,team?w/2+117:w/2,h/2+(solo?-74:18),216,40,15);
+        refreshWeapon();
         primary.setVisibility(home || solo || screen == Screen.ERROR || card ? VISIBLE : GONE);
         close.setVisibility(screen == Screen.HOME ? GONE : VISIBLE);
         for (Button b : new Button[]{pause,torch,resume,quit,mute}) b.setVisibility(GONE);
@@ -302,12 +322,9 @@ final class Hud extends FrameLayout {
         aim.setVisibility(live ? VISIBLE : GONE);
         fire.setVisibility(live ? VISIBLE : GONE);
         refill.setVisibility(live ? VISIBLE : GONE);
-        place(primary, home ? column : w/2, h/2+(home ? 0 : solo ? 37 : 83), 240, 51, 17);
+        place(primary, home ? column : team ? w/2+117 : w/2, h/2+(home ? 0 : solo ? 37 : 83), 240, 51, 17);
         place(close, 36, 34, 48, 48, 27);
 
-        rescan.setVisibility(GONE);
-        place(rescan,w/2,h-45,184,48,16);
-        style(rescan,"จับคู่ใหม่",GLASS,WHITE,true);
         place(fire, w-94, h-71, 88, 88, 22);
         place(aim, 86, h-71, 76, 76, 20);
         place(refill, 163, h-71, 52, 52, 24);
@@ -320,6 +337,7 @@ final class Hud extends FrameLayout {
         c.scale(unit, unit);
         double now = Game.clock();
         boolean camera = screen == Screen.ARENA || screen == Screen.SCAN || practice != null;
+        if (camera) owner.marks.draw(c,owner.frame(),w,h,zoom,now);
         p.setShader(camera ? shade : glow);
         p.setStyle(Paint.Style.FILL);
         p.setAlpha(255);
@@ -328,7 +346,7 @@ final class Hud extends FrameLayout {
         switch (screen) {
             case HOME -> home(c);
             case SOLO -> {
-                label(c,"เล่นคนเดียว",w/2,h/2-84,28,WHITE);
+                label(c,"เล่นคนเดียว",w/2,h/2-126,26,WHITE);
                 style(primary,"ฝึกหลบ • สแกน iPhone",ORANGE,INK,true);
             }
             case HOST -> {
@@ -350,8 +368,8 @@ final class Hud extends FrameLayout {
                 primary.setVisibility(playing ? GONE : VISIBLE);
 
                 if (playing) {
-                    style(fire,"ยิง",0x50000000,MINT,practice.canFire());
-                    style(refill,"↻",0x60000000,WHITE,practice.canFire() && practice.round.ammo < 6);
+                    style(fire,owner.weapon==Game.Weapon.GRENADE?"ปา":"ยิง",0x50000000,MINT,practice.canFire());
+                    style(refill,"↻",0x60000000,WHITE,practice.canFire() && practice.round.ammo < owner.weapon.capacity);
                 } else {
                     style(primary,practice.round == null ? "วางเป้า" : "เล่นอีก",MINT,INK,practice.ready());
                 }
@@ -363,21 +381,17 @@ final class Hud extends FrameLayout {
         boolean paused = live && (solo ? practice.paused : game.paused);
         boolean drill = !solo && game != null && game.drill;
         boolean play = live && !paused && !recovering && !drill;
+        blaster.visible(play);
         if (!play) resetAim();
         aim.setVisibility(play ? VISIBLE : GONE);
         if ((live && !drill) || recovering || solo) {
             close.setVisibility(recovering || (solo && !practice.playing()) ? VISIBLE : GONE);
             fire.setVisibility(play ? VISIBLE : GONE);
             refill.setVisibility(play ? VISIBLE : GONE);
-            if (!play) rescan.setVisibility(GONE);
             pause.setVisibility(play ? VISIBLE : GONE);
             torch.setVisibility(play ? VISIBLE : GONE);
             if (play) {
                 style(aim,zoom > 1 ? "1.5×" : "เล็ง",zoom > 1 ? MINT : 0x55000000,zoom > 1 ? INK : WHITE,true);
-                if (zoom > 1) {
-                    ink(0xbbffffff,1.5f);
-                    c.drawCircle(w/2,h/2,39,p);
-                }
                 style(pause,"Ⅱ",0x55000000,WHITE,true);
                 style(torch,"",0x55000000,lit ? MINT : WHITE,owner.hasTorch());
                 torch.setContentDescription(lit ? "ปิดไฟฉาย" : "เปิดไฟฉาย");
@@ -395,6 +409,10 @@ final class Hud extends FrameLayout {
                 style(mute,muted ? "เปิดเสียง" : "ปิดเสียง",WHITE,INK,true);
                 style(quit,"ออกจากเกม",GLASS,ORANGE,true);
             }
+        }
+        if(owner.dark && (play || (drill && live)) && !paused) {
+            rect(c,w/2-111,56,222,33,16,0xffffd751);
+            label(c,"มืดเกินไป อย่าเล่นในที่มืด",w/2,78,15,INK);
         }
         c.restore();
         if (screen != Screen.HOME && screen != Screen.CREDITS && screen != Screen.ERROR) postInvalidateOnAnimation();
@@ -504,39 +522,42 @@ final class Hud extends FrameLayout {
         float x = w/2, y = h/2;
         double time = now+offset;
 
-        if (game.scanning()) {
-            rect(c,x-162,20,324,42,18,GLASS);
-            String tip = sight.crowded() ? "ให้เพื่อนอยู่ในภาพคนเดียว" : game.drill ? "ยืนคนเดียวตรงกลางภาพ" :
-                    game.myScan() ? "เล็งกลางตัวเพื่อนค้างไว้" : "หันกล้องเข้าหากัน";
-            label(c,tip,x,48,18,WHITE);
-            ink(MINT,2);
-            c.drawRoundRect(x-88,y-89,x+88,y+89,28,28,p);
-            c.drawCircle(x,y-35,23,p);
-            c.drawArc(x-48,y-4,x+48,y+92,180,180,false,p);
-            c.drawCircle(x,y,4,p);
-            label(c,game.myScan() ? "ให้เห็นหัวถึงสะโพก" : "รออีกเครื่องจับภาพ",x,h-34,17,WHITE);
-        } else if (game.phase == Game.Phase.LIVE) {
+        if (game.phase == Game.Phase.LIVE) {
             combat(c,now);
         } else if (game.phase == Game.Phase.COUNTDOWN) {
             overlay.count(c,x,y,game.beginAt-time);
         } else if (game.drill) {
             rect(c,x-184,y-62,368,124,26,GLASS);
             label(c,"ฝึกหลบ • ยิงอัตโนมัติ",x,y-10,23,MINT);
-            label(c,game.phase == Game.Phase.FINISHED ? "จบรอบ • เริ่มใหม่จาก iPhone" : "จับคู่แล้ว • เริ่มจาก iPhone",x,y+24,17,WHITE);
+            label(c,game.phase == Game.Phase.FINISHED ? "จบรอบ • เริ่มใหม่จาก iPhone" : "พร้อมแล้ว • เริ่มจาก iPhone",x,y+24,17,WHITE);
         } else {
             boolean ended = game.phase == Game.Phase.FINISHED;
-            rect(c,x-191,y-137,382,274,26,0xee04131a);
-            label(c,ended ? (game.draw ? "เสมอ!" : game.won ? "คุณชนะ!" : "เพื่อนชนะ") : "พร้อมดวลไหม?",x,y-85,28,MINT);
-            if (ended) {
-                label(c,game.me.hp()+"    –    "+game.friend.hp(),x,y-35,32,WHITE);
-            } else {
-                label(c,"หันกล้องหาเพื่อน • แตะหนึ่งครั้งยิงหนึ่งนัด",x,y-44,16,WHITE);
-                label(c,"หัว 50     ตัว 25     แขน 15     ขา 12",x,y-18,16,WHITE);
+            boolean team=game.teams(), full=!team || game.connected==(1<<game.roster.length)-1;
+            float mid=team?x+117:x, half=team?268:160;
+            rect(c,x-half,y-128,half*2,256,26,0xf006151c);
+            if(team) {
+                label(c,"ล็อบบี้  •  "+game.roster.length+" คน",x-140,y-88,21,MINT);
+                int[] colors={0xffff655e,0xff59aaff,0xffffd34e,0xff61f19a};
+                for(int j=0;j<game.roster.length;j++) {
+                    float top=y-47+j*35;
+                    String mark=(game.connected&(1<<j))==0?"…":game.roster[j].ready()?"✓":"•";
+                    label(c,(j%2==0?"A":"B")+"  เสื้อ"+Squad.COLORS[j]+(j==game.seat?" (คุณ)":"")+"  "+mark,x-140,top,17,colors[j]);
+                }
+                label(c,"สวมเสื้อสีตามที่นั่ง",x-140,y+101,14,PALE);
             }
-            if (ended) overlay.effects(c,w,h,now,hurtAt,zoom);
-            boolean ready = game.friend.ready();
-            label(c,ready ? "เพื่อนพร้อมแล้ว" : "กำลังรอเพื่อน",x,y+26,15,ready ? MINT : PALE);
-            style(primary,!cameraReady ? "เปิดกล้อง…" : game.me.ready() ? "รออีกเครื่อง" : ended ? "เล่นอีก" : "พร้อม",
+            primary.setVisibility(full?VISIBLE:GONE);
+            loadout.setVisibility(full?VISIBLE:GONE);
+            if(!full) {
+                if(badge!=null) {
+                    roomFrame.set(mid-80,y-103,mid+80,y+57);
+                    c.drawBitmap(badge,null,roomFrame,null);
+                } else label(c,"รอเพื่อน",mid,y,24,MINT);
+                label(c,"สแกนทีละเครื่อง",mid,y+91,17,WHITE);
+                return;
+            }
+            label(c,ended?(game.draw?"เสมอ":game.won?"ชนะ":"แพ้"):"พร้อมเล่น",mid,y-79,25,MINT);
+            label(c,ended?game.me.hp()+" HP":"500 HP    •    03:00",mid,y-43,17,PALE);
+            style(primary,!cameraReady?"เปิดกล้อง…":game.me.ready()?"รอเพื่อน":ended?"เล่นอีก":"พร้อม",
                     MINT,INK,cameraReady && !game.me.ready());
         }
     }
@@ -546,10 +567,10 @@ final class Hud extends FrameLayout {
         boolean locked = game.active && !syncingAim() && sight.damageZone(now) != Game.Zone.MISS;
         boolean busy = game.me.reloading();
         int accent = locked ? MINT : WHITE;
-        if (!game.drill) blaster.draw(c,x,h,h/448f,now,zoom>1);
+        if (!game.drill) blaster.draw(w,h,now,zoom>1);
         overlay.effects(c,w,h,now,hurtAt,zoom);
         if (!game.drill) overlay.bars(c,w,h,game.me.hp(),game.me.ammo(),
-                (int)Math.max(0,(game.paused ? game.pausedAt : now+offset)-game.beginAt),-1);
+                (int)Math.max(0,Math.ceil(Game.DURATION-((game.paused ? game.pausedAt : now+offset)-game.beginAt))),-1,game.me.weapon());
         if (game.active && sight.fresh(now)) {
             float height = zoom*Math.max(h,w/sight.aspect());
             float left = x+(sight.label().x-.5f)*height*sight.aspect();
@@ -557,25 +578,13 @@ final class Hud extends FrameLayout {
             if (left >= 0 && left <= w && top <= h) {
                 left = Math.max(76,Math.min(w-76,left));
                 top = Math.max(23,top-15);
-                int hp = game.friend.hp();
+                int hp = game.enemy(sight.color())?game.roster[sight.color()].hp():game.friend.hp();
                 rect(c,left-73,top-14,146,28,14,GLASS);
                 rect(c,left-63,top-4,80,8,4,0x55ffffff);
-                rect(c,left-63,top-4,.8f*hp,8,4,hp>25 ? MINT : ORANGE);
-                label(c,hp+"%",left+42,top+5,14,WHITE);
+                rect(c,left-63,top-4,.16f*hp,8,4,hp>125 ? MINT : ORANGE);
+                label(c,""+hp,left+42,top+5,14,WHITE);
             }
         }
-        if (flash != null && flash.type().equals("fire") && now-flashAt < .46) {
-            float age = (float)(now-flashAt);
-            if (age < .12) {
-                ink(MINT,5);
-                c.drawLine(x+43,y+38,x,y,p);
-                ink(WHITE,2);
-                c.drawLine(x+43,y+38,x,y,p);
-            }
-        }
-        p.setShadowLayer(3,0,1,Color.BLACK);
-        reticle(c,x,y,locked ? 14 : 18,accent);
-        p.clearShadowLayer();
         if (game.drill) {
             String status = game.paused ? "พักการฝึก" : !game.active ? "ตั้งเครื่องขึ้นทั้งคู่" :
                     sight.crowded() ? "มีหลายคนในภาพ" : locked ? "อยู่ในเป้า" :
@@ -583,21 +592,21 @@ final class Hud extends FrameLayout {
             rect(c,x-121,h-62,242,38,19,GLASS);
             label(c,"อัตโนมัติ  •  "+status,x,h-38,16,locked ? ORANGE : WHITE);
             rect(c,24,h-62,76,38,19,GLASS);
-            label(c,game.me.ammo()+" / 6",62,h-38,17,WHITE);
+            label(c,game.me.ammo()+" / 17",62,h-38,17,WHITE);
             return;
         }
-        rescan.setVisibility(game.active && !busy && !syncingAim() && !sight.fresh(now) ? VISIBLE : GONE);
+
         if (busy) {
             rect(c,x-60,h-62,120,35,18,GLASS);
             label(c,"กำลังเติม",x,h-39,16,MINT);
         } else if (syncingAim()) {
             rect(c,x-70,h-62,140,35,18,GLASS);
-            label(c,"กำลังจับเป้า",x,h-39,16,WHITE);
+            label(c,"กล้องกำลังพร้อม",x,h-39,16,WHITE);
         } else if (!game.active) {
             rect(c,x-116,h-62,232,35,18,GLASS);
-            label(c,"ยกมือถือขึ้นทั้งสองเครื่อง",x,h-39,16,WHITE);
+            label(c,game.me.hp()==0 ? "รอจบรอบ":"ยกมือถือขึ้น",x,h-39,16,WHITE);
         }
         style(refill,"↻",0x60000000,WHITE,game.canReload());
-        style(fire,"ยิง",0x50000000,accent,canFire());
+        style(fire,owner.weapon==Game.Weapon.GRENADE?"ปา":"ยิง",0x50000000,accent,canFire());
     }
 }

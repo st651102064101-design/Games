@@ -1,4 +1,4 @@
 #!/bin/sh
-# Keep the original entry point in sync with the 48-frame renderer used by both rigs.
+# Export the live meshes and tutorial sheet from SceneKit.
 set -eu
 exec "$(dirname "$0")/../tools/render.sh"

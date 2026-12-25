@@ -6,8 +6,7 @@ import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
 
 process.chdir(fileURLToPath(new URL('.', import.meta.url)))
-const resources = '../../android/app/src/main/res'
-const sheet = await loadImage(resources + '/drawable-nodpi/blaster.webp')
+const sheet = await loadImage('blaster.webp')
 const out = '../../ios/Popback/Resources/tutorial.mp4'
 const fps = 30, seconds = 15.5
 const surface = createCanvas(1440,720), c = surface.getContext('2d')
@@ -178,7 +177,7 @@ function link(t) {
     disc(x,193,2+1.1*Math.sin(i-t*8),t>2.53?mint:'#6dbec4')
   }
   phone(181,true,t); phone(539,false,t)
-  caption(t,t<1.27?'ใช้ Wi-Fi เดียวกัน':t<2.94?'สแกน QR จากเจ้าห้อง':'กดพร้อมทั้งคู่ • รอ 5 วินาที')
+  caption(t,t<1.27?'ใช้ Wi-Fi เดียวกัน':t<2.94?'สแกน QR จากเจ้าห้อง':'กดพร้อมทุกคน • รอ 5 วินาที')
 }
 
 // A player holding a phone with both hands. Legs plant at the floor while
@@ -260,17 +259,6 @@ function burst(x,y,t,col) {
     })
   })
 }
-function scope(col,locked) {
-  group(360,180,()=>{
-    const r=locked?18:23
-    c.shadowColor='#00161a'; c.shadowBlur=7
-    disc(0,0,r,'#06141a4a',col,2.7)
-    for(let i=0;i<4;i++){
-      line(r-5,0,r+6,0,col,2.7); c.rotate(tau/4)
-    }
-    disc(0,0,3.4,col)
-  })
-}
 function gun(kick,reload) {
   const n=reload>=0 && reload<.9 ? Math.min(35,9+Math.floor(30*reload)):
     kick>=0 && kick<.27 ? Math.min(8,1+Math.floor(30*kick)):0
@@ -282,8 +270,8 @@ function health(x,hp,lift) {
   group(x,66+lift,()=>{
     box(-63,-11,126,22,11,'#03131bea')
     box(-54,-3.5,69,7,3,'#345064')
-    box(-54,-3.5,69*hp/100,7,3,hp>25?mint:orange)
-    text(hp+'%',37,5,14,white,'Arial')
+    box(-54,-3.5,69*hp/500,7,3,hp>25?mint:orange)
+    text(String(hp),37,5,14,white,'Arial')
   })
 }
 function trigger(label,col,age,active) {
@@ -318,21 +306,18 @@ function beam(x,y,ex,ey,t,col) {
   c.save(); c.shadowColor=col; c.shadowBlur=12
   line(a,b,d,e,col,8); line(a,b,d,e,white,3); glow(d,e,39,col+'dd'); c.restore()
 }
-function pairing(t) {
+function readyTeams(t) {
   backdrop(t,0)
-  const f=ease((t-3)/.6)
-  for (const [x,s] of [[185,1],[535,-1]]) {
-    friend(x,t,-1,0,false)
-    group(x,146,()=>{
-      box(-25,-10,50,20,4,ink,cyan,1.4)
-      disc(s*16,-4,4,cyan)
-      const u=clamp((t-(s===1?3.24:4.07))/.79)
-      arc(0,0,52,-Math.PI/2,-Math.PI/2+tau*u,mint,3.5)
-      if(u>.93)group(0,54,()=>{disc(0,0,17,mint);check(0,0,ink)},ease((u-.93)/.07))
-    },1.1-.1*f)
+  for (const [i,col] of ['#ff685c','#5caaff','#fed954','#64ed96'].entries()) {
+    const x=150+i*140, side=i%2?'B':'A'
+    group(x,165,()=>{
+      disc(0,-38,20,col)
+      draw('M-37 1 L-16 -12 Q0 5 16 -12 L37 1 L53 24 L31 36 L27 26 V67 H-27 V26 L-31 36 L-53 24 Z',col)
+      text(side,0,41,27,ink,'Arial',900)
+      if(t>3.3+i*.24) group(0,98,()=>check(0,0,mint,1.25),ease((t-3.3-i*.24)/.18))
+    },ease((t-2.94-i*.09)/.27))
   }
-  group(0,-34,()=>scope(mint,true))
-  caption(t,'หันกล้องเข้าหากัน • เล็งกลางตัว')
+  caption(t,'โหมดทีม • ใส่เสื้อตามสีในห้อง')
 }
 
 function demo(t) {
@@ -341,8 +326,8 @@ function demo(t) {
   const shots=times.filter(stamp=>stamp<=t).length
   const shot=t-(times[shots-1]??times[0]), hit=shot-.14
   const reload=t-times[5]
-  const hp=100-impacts.reduce((sum,n,i)=>sum+(t>=times[i]+.14?n:0),0)
-  const ammo=reload>=.9?6:6-shots
+  const hp=500-impacts.reduce((sum,n,i)=>sum+(t>=times[i]+.14?n:0),0)
+  const ammo=reload>=.9?17:17-shots
   const pan=-128*(1-ease((t-6.85)/.98))-45*ease((t-8.58)/.4)-110*ease((t-11.03)/.6)
           +45*ease((t-9.55)/.55)+110*ease((t-13.45)/.72)
   const lift=76*(ease((t-9.6)/.6)-ease((t-11)/.55))
@@ -365,8 +350,8 @@ function demo(t) {
       box(0,0,720,360,0,red)
     })
   }
-  const hpLeft=incoming>.13?75:100
-  for(const [x,col,value,unit] of [[38,mint,hpLeft/100,hpLeft+'%'],[682,white,ammo/6,ammo+'/6']]){
+  const hpLeft=incoming>.13?475:500
+  for(const [x,col,value,unit] of [[38,mint,hpLeft/500,String(hpLeft)],[682,white,ammo/17,ammo+'/17']]){
     disc(x,81,18,'#06161e99',white,1.2)
     text(unit,x,125,16,white,'Arial')
     box(x-5,134,10,82,5,ink,white,1)
@@ -378,21 +363,20 @@ function demo(t) {
   box(0,312,720,18,0,gradient(0,312,0,326,'#06161e00',ink))
   box(0,325,720,35,0,ink)
   const accent=locked?mint:white
-  scope(accent,locked)
   for(const stamp of times) beam(413,166,360,180,t-stamp,mint)
   beam(330,139,360,180,incoming,orange)
   const closest=times.reduce((a,b)=>Math.abs(t-a)<Math.abs(t-b)?a:b)
   const busy=reload>=0&&reload<.9
   trigger(busy?'…':'ยิง',busy?dim:accent,t-closest,!busy && t>7.6 && t<12.61)
   reloadButton(ammo,reload,t>=12.4&&reload<1.2)
-  const title=t<8.5?'แตะหนึ่งครั้ง ยิงหนึ่งนัด':t<9.95?'ยิงพร้อมกันได้':t<11.55?'โดนหัว ลด 50':t<12.61?'แตะถี่ ยิงถี่':reload<1.35?'กระสุนหมด เติมเอง':'พร้อมลุย!'
+  const title=t<8.5?'เล็งผ่านศูนย์ปืน • แตะยิง':t<9.95?'ยิงพร้อมกันได้':t<11.55?'โดนหัว ลด 50':t<12.61?'แตะถี่ ยิงถี่':reload<1.35?'แตะ ↻ เพื่อเติมกระสุน':'พร้อมลุย!'
   caption(t,title,busy?mint:white)
 }
 function render(t) {
   c.setTransform(2,0,0,2,0,0)
   c.lineJoin='round'; c.lineCap='round'
   if (t<2.94) link(t)
-  else if(t<5.45) pairing(t)
+  else if(t<5.45) readyTeams(t)
   else if(t<6.8) link(t-2.5)
   else demo(t)
 }

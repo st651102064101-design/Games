@@ -13,6 +13,35 @@ import static org.junit.Assert.*;
 import static org.junit.Assume.assumeTrue;
 
 public class TrainingTest {
+    @Test public void impactWorldProjection() {
+        float[] matrix=new float[16];
+        Matrix.perspectiveM(matrix,0,52,2,.05f,50);
+        var hit=new SurfaceMarks.Surface(new float[]{0,0,-1},new float[]{1,0,0},new float[]{0,1,0});
+        var frame=new FloorView.Sample(1,true,new float[3],matrix,null,0,false,1,hit);
+        var marks=new SurfaceMarks();
+        marks.aim(frame,true,1,1);
+        marks.confirm(false,Game.Weapon.P17,1);
+        marks.aim(frame,false,1,1);
+        marks.confirm(true,Game.Weapon.P17,1);
+        assertEquals(0,marks.size());
+        marks.aim(frame,true,1,1);
+        marks.confirm(true,Game.Weapon.P17,1);
+        Bitmap image=Bitmap.createBitmap(720,360,Bitmap.Config.ARGB_8888);
+        Canvas canvas=new Canvas(image);
+        marks.draw(canvas,frame,720,360,1,1.1);
+        assertEquals(0,image.getPixel(360,180));
+        marks.draw(canvas,frame,720,360,1,1.23);
+        assertTrue((image.getPixel(360,180)>>>24)>180);
+        image.eraseColor(0);
+        Matrix.translateM(matrix,0,.25f,0,0);
+        marks.draw(canvas,frame,720,360,1,1.24);
+        assertEquals(0,image.getPixel(360,180));
+        assertTrue((image.getPixel(452,180)>>>24)>180);
+        marks.draw(canvas,frame,720,360,1,30);
+        assertEquals(0,marks.size());
+        image.recycle();
+    }
+
     @Test public void rules() {
         TrainingRound round = new TrainingRound();
         round.advance(2,false);
@@ -21,21 +50,21 @@ public class TrainingTest {
         assertTrue(round.fire(0));
         assertEquals(-1,round.attacking);
         assertEquals(1,round.score);
-        for (int i=0;i<4;i++) assertTrue(round.fire(-1));
+        for (int i=0;i<15;i++) assertTrue(round.fire(-1));
         assertFalse(round.fire(-1));
         round.advance(2,false);
-        assertEquals(6,round.ammo);
+        assertEquals(17,round.ammo);
         assertEquals(1,round.attacking);
         round.advance(1.2,false);
         assertTrue(round.impact>0);
         round.fire(1);
         round.fire(1);
         round.advance(.7,false);
-        assertEquals(80,round.hp);
+        assertEquals(480,round.hp);
         round.advance(2,false);
         round.advance(1.2,false);
         round.advance(.7,true);
-        assertEquals(80,round.hp);
+        assertEquals(480,round.hp);
         round.advance(45,false);
         assertTrue(round.finished());
         assertFalse(round.fire(0));
@@ -66,7 +95,7 @@ public class TrainingTest {
                 Matrix.perspectiveM(matrix,0,62,2,.05f,50);
                 float[] camera = {0,0,0}, floor = {0,-.95f,-2};
                 Practice game = new Practice(owner,() -> new FloorView.Sample(Game.clock(),true,camera,
-                        matrix,floor,2,true,Float.POSITIVE_INFINITY),() -> {},new Blaster(owner.getResources()));
+                        matrix,floor,2,true,Float.POSITIVE_INFINITY,null),() -> {},new Blaster(owner.getResources()));
                 Bitmap rendered = Bitmap.createBitmap(1440,720,Bitmap.Config.ARGB_8888);
                 Canvas canvas = new Canvas(rendered);
                 canvas.scale(2,2);
@@ -89,7 +118,7 @@ public class TrainingTest {
                 game.draw(canvas,720,360,Game.clock());
                 game.trigger(false);
                 assertEquals(1,game.round.score);
-                assertEquals(4,game.round.ammo);
+                assertEquals(15,game.round.ammo);
                 rendered.recycle();
             });
         }
@@ -129,7 +158,7 @@ public class TrainingTest {
                 FloorView floor = (FloorView)layout.getChildAt(0);
                 assertNotNull("First camera frame",floor.latest);
                 assertTrue("Recent camera frame",Game.clock()-floor.latest.at()<1);
-                Hud hud = (Hud)layout.getChildAt(2);
+                Hud hud = (Hud)layout.getChildAt(layout.getChildCount()-1);
                 assertEquals(Hud.Screen.PRACTICE,hud.screen);
                 boolean place=false;
                 for (int i=0;i<hud.getChildCount();i++) {

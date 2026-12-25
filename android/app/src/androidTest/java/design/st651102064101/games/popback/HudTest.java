@@ -57,6 +57,52 @@ public class HudTest {
         assertTrue(button,found);
     }
 
+    // Inspect the real transparent GL layer over an empty synthetic scene.
+    @Test public void weaponMeshes() throws Exception {
+        try (ActivityScenario<MainActivity> activity=ActivityScenario.launch(MainActivity.class)) {
+            Blaster[] rig=new Blaster[1];
+            android.view.TextureView[] texture=new android.view.TextureView[1];
+            activity.onActivity(owner -> {
+                android.widget.FrameLayout parent=new android.widget.FrameLayout(owner);
+                rig[0]=new Blaster(owner.getResources());
+                rig[0].mount(parent);
+                texture[0]=(android.view.TextureView)parent.getChildAt(0);
+                owner.setContentView(parent);
+                rig[0].visible(true);
+            });
+            try {
+                Thread.sleep(250);
+                for(Game.Weapon item:Game.Weapon.values()) {
+                    activity.onActivity(owner -> {
+                        rig[0].select(item);
+                        rig[0].drone(0,198,110,.96f);
+                        rig[0].draw(720,360,Game.clock(),item==Game.Weapon.M16);
+                    });
+                    Thread.sleep(350);
+                    activity.onActivity(owner -> {
+                        Bitmap pixels=texture[0].getBitmap(960,480);
+                        assertNotNull(pixels);
+                        int solid=0, aircraft=0;
+                        for(int y=0;y<480;y+=3) for(int x=0;x<960;x+=3)
+                            if ((pixels.getPixel(x,y)>>>24)>125) {
+                                if (y>240) solid++;
+                                if (x<385 && y<225) aircraft++;
+                            }
+                        if ("yes".equals(InstrumentationRegistry.getArguments().getString("render"))) {
+                            try (var out=new FileOutputStream(new File(owner.getCacheDir(),item.name()+".png"))) {
+                                pixels.compress(Bitmap.CompressFormat.PNG,100,out);
+                            } catch(IOException e) { throw new AssertionError(e); }
+                        }
+                        assertTrue(item+" gun "+solid,solid>550);
+                        assertTrue(item+" drone "+aircraft,aircraft>35);
+                        assertTrue((pixels.getPixel(5,5)>>>24)<10);
+                        pixels.recycle();
+                    });
+                }
+            } finally { activity.onActivity(owner -> rig[0].close()); }
+        }
+    }
+
     @Test public void screens() {
         try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
             activity.onActivity(owner -> {

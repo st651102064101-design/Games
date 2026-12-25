@@ -69,18 +69,19 @@ final class CombatOverlay {
         if (value>0) c.drawRoundRect(x-3,179-value*86,x+3,179,3,3,p);
     }
 
-    void bars(Canvas c,float w,float h,int hp,int ammo,int seconds,int score) {
-        gauge(c,36,hp/100f,hp>25 ? Hud.MINT : Color.RED);
-        gauge(c,w-36,ammo/6f,ammo==0 ? Hud.ORANGE : Color.WHITE);
+    void bars(Canvas c,float w,float h,int hp,int ammo,int seconds,int score,Game.Weapon weapon) {
+        gauge(c,36,hp/500f,hp>125 ? Hud.MINT : Color.RED);
+        gauge(c,w-36,(float)ammo/weapon.capacity,ammo==0 ? Hud.ORANGE : Color.WHITE);
         p.setColor(Color.WHITE); p.setTextSize(16); p.setTypeface(Typeface.DEFAULT_BOLD);
         p.setShadowLayer(3,0,1,Color.BLACK);
-        c.drawText(hp+"%",36,82,p);
-        c.drawText(ammo+"/6",w-36,82,p);
+        c.drawText(""+hp,36,82,p);
+        c.drawText(ammo+"/"+weapon.capacity,w-36,82,p);
         if (tick!=seconds) {
             tick=seconds;
             time=String.format(Locale.ROOT,"%02d:%02d",seconds/60,seconds%60);
         }
         c.drawText(time,93,40,p);
+        if(score<0) c.drawText(weapon.title,158,40,p);
         if (score >= 0) { p.setColor(Hud.MINT); c.drawText("★ "+score,151,40,p); }
         p.clearShadowLayer();
     }

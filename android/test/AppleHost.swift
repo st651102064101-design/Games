@@ -29,7 +29,7 @@ struct AppleHost {
             print("Connection dropped before round 2")
             exit(1)
         }
-        host.connected = { send(referee.apply(.verified, from: .host, now: now)) }
+        host.connected = { send(referee.snapshot(now:now)) }
         host.interrupted = {
             _ = referee.apply(.pause,from:.host,now:now)
         }
@@ -53,7 +53,7 @@ struct AppleHost {
             }
             send(referee.receive(request, now:now))
             switch request.move {
-            case .verified:
+            case .equip:
                 send(referee.apply(.ready,from:.host,now:now))
             case .ready:
                 if referee.duel.round == 2 {
@@ -69,7 +69,7 @@ struct AppleHost {
                         send(referee.tick(now))
                     }
                 } else {
-                    if zone == .head { send(referee.apply(.fire(zone:.leg),from:.host,now:now)) }
+                    if zone == .head && referee.duel[.host].hp==500 { send(referee.apply(.fire(zone:.leg),from:.host,now:now)) }
                     now += 0.15
                     send(referee.tick(now))
                     if referee.duel.phase == .finished {
@@ -81,7 +81,7 @@ struct AppleHost {
             case .resume:
                 precondition(!referee.duel.paused && !referee.duel.active)
                 print("PASS: TC27 resumed original Apple room after interruption")
-            case .held, .rescan, .reload, .pause, .searching, .visible, .locked: fatalError("unexpected request")
+            case .verified, .tag, .held, .rescan, .reload, .pause, .searching, .visible, .locked: fatalError("unexpected request")
             }
         }
         host.host(room)

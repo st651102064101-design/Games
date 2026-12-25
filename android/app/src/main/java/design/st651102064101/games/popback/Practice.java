@@ -1,10 +1,6 @@
 package design.st651102064101.games.popback;
 
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
-import android.graphics.Rect;
-import android.graphics.RectF;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
@@ -14,10 +10,6 @@ import java.util.Locale;
 // Camera-relative projection of three independent world-space targets, anchored to the floor.
 final class Practice {
     private static final int[] COLORS = {0xff5bffff,0xffffd336,0xffff568b};
-    private final Bitmap aircraft;
-    private final Rect rotorFrame = new Rect();
-    private final RectF silhouette = new RectF(-73,-44,73,44);
-    private final Paint filter = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final java.util.function.Supplier<FloorView.Sample> samples;
     private final Runnable placeAnchor;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -43,7 +35,6 @@ final class Practice {
         this.samples = samples;
         this.placeAnchor = placeAnchor;
         this.blaster = blaster;
-        aircraft = BitmapFactory.decodeResource(owner.getResources(),R.drawable.drone);
         paint.setTextAlign(Paint.Align.CENTER);
         paint.setTypeface(Typeface.DEFAULT_BOLD);
         paint.setStrokeCap(Paint.Cap.ROUND);
@@ -61,9 +52,10 @@ final class Practice {
 
     private void reset(FloorView.Sample s) {
         if (s == null || !s.anchored()) return;
-        round = new TrainingRound();
+        owner.marks.clear();
+        round = new TrainingRound(owner.weapon);
         round.elapsed = -TrainingRound.COUNTDOWN;
-        blaster.select(true);
+        blaster.select(owner.weapon);
         hurt = flash = -10;
         paused = false;
         overlay.clear();
@@ -75,15 +67,21 @@ final class Practice {
 
     void trigger(boolean reload) {
         if (!canFire() || Game.clock()-last > .25) return;
+        int before=target<0 ? 0:round.health[target];
         if (reload ? !round.reload() : !round.fire(target)) return;
+        if (!reload && target<0) {
+            double now=Game.clock();
+            owner.marks.aim(samples.get(),true,1,now);
+            owner.marks.confirm(true,round.weapon,now);
+        }
         if (!reload && target >= 0) {
-            overlay.hit(25,Game.clock(),hitX,hitY);
+            overlay.hit(before-round.health[target],Game.clock(),hitX,hitY);
             owner.confirmed();
             if (round.health[target] == 0) target = -1;
         }
         boolean charge = reload || round.ammo == 0;
         if (!reload) flash = Game.clock();
-        blaster.animate(charge,Game.clock());
+        blaster.animate(charge,!reload,Game.clock());
         owner.feedback(false,!reload,charge,true);
     }
 
@@ -122,11 +120,7 @@ final class Practice {
         c.drawRoundRect(-34,-45,34,-37,4,4,paint);
         fill(color);
         c.drawRoundRect(-32,-43,-32+64*round.health[index]/round.maxHealth(),-39,2,2,paint);
-        int n = ((int)(round.elapsed*53) + index*5) % 16;
-        int left = n%4*480, top = n/4*288;
-        rotorFrame.set(left,top,left+480,top+288);
-        c.rotate((float)(-4.3*Math.cos(round.elapsed*(.86+.12*index)+index-1)));
-        c.drawBitmap(aircraft,rotorFrame,silhouette,filter);
+        blaster.drone(index,x,y,scale);
         c.restore();
     }
 
@@ -212,6 +206,10 @@ final class Practice {
                 if (start == null) {
                     start = bots[round.attacking].clone();
                     end = s.eye().clone();
+                    start[1]-=.081f*round.size();
+                    float barrel=.13f*round.size()/Math.max(.2f,distance(end,start));
+                    for(int k=0;k<3;k++) start[k]+=(end[k]-start[k])*barrel;
+                    owner.droneFire();
                 }
                 float f = (float)(1-(round.impact-round.elapsed)/TrainingRound.FLIGHT);
                 for (int j=0;j<3;j++) projectile[j] = start[j]+(end[j]-start[j])*f;
@@ -227,9 +225,9 @@ final class Practice {
             } else start=end=null;
         }
         last = now;
-        blaster.draw(c,x,h,h/448f,now,zoom>1);
+        blaster.draw(w,h,now,zoom>1);
         overlay.effects(c,w,h,now,hurt,zoom);
-        overlay.bars(c,w,h,round.hp,round.ammo,(int)Math.ceil(TrainingRound.LENGTH-round.elapsed),round.score);
+        overlay.bars(c,w,h,round.hp,round.ammo,(int)Math.ceil(TrainingRound.LENGTH-round.elapsed),round.score,round.weapon);
         if (!paused) {
             String stage = round.intermission() ? (round.wave == 2 ? "บอสกำลังมา" : "ระลอก 2") :
                     round.boss() ? "BOSS" : round.wave+" / 3";
@@ -237,14 +235,5 @@ final class Practice {
         }
         if (!tracked) label(c,"ส่องพื้นเดิม",x,h-50,16,Hud.MINT);
         else if (round.refill > 0) label(c,"กำลังเติม",x,y+66,16,Hud.MINT);
-        int accent = target >= 0 ? Hud.MINT : Color.WHITE;
-        ring(c,x,y,now-flash < .1 ? 19 : 15,2,accent);
-        fill(accent);
-        paint.setStrokeWidth(2);
-        for (int i=0;i<4;i++) {
-            c.drawLine(x+12,y,x+24,y,paint);
-            c.rotate(90,x,y);
-        }
-        c.drawCircle(x,y,2,paint);
     }
 }

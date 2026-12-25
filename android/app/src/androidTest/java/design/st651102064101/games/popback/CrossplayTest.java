@@ -54,48 +54,50 @@ public class CrossplayTest implements RoomLink.Listener {
         });
         try {
             next();
-            assertTrue(game.myScan());
+            assertFalse(game.myScan());
             var local = new RoomSpace.Point(-12,8,53,288,22,-1);
             instrumentation.runOnMainSync(() -> link.position(local));
             assertEquals(new RoomSpace.Point(3,7,-16,290,-18,180),positions.poll(4,TimeUnit.SECONDS));
-            act(Game.Action.VERIFIED, Game.Zone.MISS);
+            instrumentation.runOnMainSync(() -> link.send(game,Game.Action.EQUIP,Game.Zone.MISS,1));
+            next();
             next();
             assertTrue(game.friend.ready());
             act(Game.Action.READY, Game.Zone.MISS);
             assertEquals(Game.Phase.COUNTDOWN, game.phase);
             next();
             assertEquals(Game.Phase.LIVE, game.phase);
-            for (int ammo = 5; ammo >= 0; ammo--) {
+            for (int ammo = 11; ammo >= 0; ammo--) {
                 assertFalse(game.active);
                 act(Game.Action.FIRE, Game.Zone.HEAD);
                 assertEquals(Game.Zone.MISS, game.effect.zone());
-                assertEquals(100,game.friend.hp());
+                assertEquals(500,game.friend.hp());
                 assertEquals(ammo,game.me.ammo());
             }
             assertTrue(game.me.reloading());
             next();
-            assertEquals(6,game.me.ammo());
+            assertEquals(12,game.me.ammo());
             act(Game.Action.HELD,Game.Zone.MISS);
             assertTrue(game.active);
             act(Game.Action.FLAT,Game.Zone.MISS);
             assertFalse(game.active);
             act(Game.Action.HELD,Game.Zone.MISS);
             assertTrue(game.active);
-            int hp = 100;
-            for (Game.Zone zone : new Game.Zone[]{Game.Zone.HEAD,Game.Zone.ARM,Game.Zone.LEG,Game.Zone.TORSO}) {
+            int hp = 500;
+            for (Game.Zone zone : new Game.Zone[]{Game.Zone.HEAD,Game.Zone.ARM,Game.Zone.LEG,Game.Zone.TORSO,
+                    Game.Zone.HEAD,Game.Zone.HEAD,Game.Zone.HEAD,Game.Zone.HEAD,Game.Zone.HEAD,Game.Zone.HEAD}) {
                 instrumentation.runOnMainSync(() -> link.send(game,Game.Action.HELD,Game.Zone.MISS));
                 act(Game.Action.FIRE,zone);
                 assertEquals(zone,game.effect.zone());
-                if (zone == Game.Zone.HEAD) {
+                if (hp==500) {
                     next();
                     assertEquals(Game.Zone.LEG,game.effect.zone());
                     assertEquals(Game.Action.FIRE,game.trigger());
                 }
                 next();
-                hp = Math.max(0,hp-zone.damage);
+                hp = Math.max(0,hp-game.me.weapon().damage(zone));
                 assertEquals(hp,game.friend.hp());
-                assertEquals(88,game.me.hp());
-                if (zone == Game.Zone.HEAD) {
+                assertEquals(488,game.me.hp());
+                if (hp==436) {
                     // Drop the test connection after both hit reports arrived. The
                     // host advances once for the pause, once for the new snapshot.
                     var socket = RoomLink.class.getDeclaredField("socket");
@@ -104,10 +106,10 @@ public class CrossplayTest implements RoomLink.Listener {
                     next(2);
                     assertTrue(game.paused);
                     assertFalse(game.active);
-                    assertEquals(50,game.friend.hp());
-                    assertEquals(88,game.me.hp());
-                    assertEquals(5,game.me.ammo());
-                    assertEquals(5,game.friend.ammo());
+                    assertEquals(436,game.friend.hp());
+                    assertEquals(488,game.me.hp());
+                    assertEquals(11,game.me.ammo());
+                    assertEquals(16,game.friend.ammo());
                     act(Game.Action.RESUME,Game.Zone.MISS);
                     assertFalse(game.paused);
                     assertFalse(game.active);
@@ -121,8 +123,8 @@ public class CrossplayTest implements RoomLink.Listener {
             act(Game.Action.READY,Game.Zone.MISS);
             assertEquals(2,game.round);
             assertEquals(Game.Phase.COUNTDOWN,game.phase);
-            assertEquals(100,game.friend.hp());
-            assertEquals(6,game.me.ammo());
+            assertEquals(500,game.friend.hp());
+            assertEquals(12,game.me.ammo());
         } finally {
             instrumentation.runOnMainSync(link::close);
         }

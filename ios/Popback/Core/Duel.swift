@@ -36,26 +36,41 @@ enum HitZone: String, Codable {
     }
 }
 
+enum Weapon: Int, CaseIterable, Codable {
+    case pistol, compact, rifle, m16, smg, shotgun, grenade
+    var title: String { ["P17","P12","Rifle","M16","SMG","Shotgun","ระเบิด"][rawValue] }
+    var capacity: Int { [17,12,24,30,32,8,1][rawValue] }
+    var reload: Double { [0.9,0.8,1.4,1.5,1.15,1.6,2.8][rawValue] }
+    var long: Bool { self != .pistol && self != .compact && self != .grenade }
+    var flight: Double { self == .grenade ? 0.65 : 0.14 }
+    func damage(_ zone: HitZone) -> Int {
+        guard zone != .miss else { return 0 }
+        if self == .grenade { return 135 }
+        return zone.damage * [25,32,40,36,21,72,0][rawValue] / 25
+    }
+}
+
 struct Player: Equatable, Codable {
-    static let capacity = 6
-    static let reloadTime = 0.9
-    var hp = 100
+    static let capacity = 17
+    static let health = 500
+    var weapon = Weapon.pistol
+    var hp = health
     var ammo = capacity
     var hits: [Int] = []
-    var verified = false
+    var verified = true
     var ready = false
     var refillAt: Double?
 
     mutating func reload(_ now: Double) -> Bool {
-        guard ammo < Self.capacity && refillAt == nil else { return false }
-        refillAt = now + Self.reloadTime
+        guard ammo < weapon.capacity && refillAt == nil else { return false }
+        refillAt = now + weapon.reload
         return true
     }
 
     mutating func advance(_ now: Double) {
         if let due = refillAt, now >= due {
             refillAt = nil
-            ammo = Self.capacity
+            ammo = weapon.capacity
         }
     }
 
@@ -70,6 +85,7 @@ struct Player: Equatable, Codable {
 
 enum Move: Equatable, Codable {
     case verified, rescan, ready, held, flat, fire(zone: HitZone), reload
+    case equip(weapon: Weapon), tag(zone: HitZone, target: Int)
     case pause, resume, searching, visible, locked
 }
 
@@ -85,33 +101,32 @@ enum Effect: Equatable, Codable {
 
 struct Duel: Equatable, Codable {
     enum Phase: String, Codable { case lobby, countdown, live, finished }
-    private(set) var round = 1
-    private(set) var phase = Phase.lobby
-    private(set) var beginAt: Double = 0
-    private(set) var winner: Side?
-    private var a = Player()
-    private var b = Player()
+    fileprivate(set) var round = 1
+    fileprivate(set) var phase = Phase.lobby
+    fileprivate(set) var beginAt: Double = 0
+    fileprivate(set) var winner: Side?
+    fileprivate var a = Player()
+    fileprivate var b = Player()
     private struct Bolt: Equatable, Codable {
         let target: Side
         let damage: Int
         let due: Double
     }
     private var bolts: [Bolt] = []
-    private(set) var active = false
+    fileprivate(set) var active = false
     let drill: Bool
-    private(set) var paused = false
+    fileprivate(set) var paused = false
     enum Tracking: String, Codable { case searching, visible, locked }
-    private(set) var tracking = Tracking.searching
+    fileprivate(set) var tracking = Tracking.searching
     static let countdown = 5.0
-    private(set) var pausedAt: Double?
+    fileprivate(set) var pausedAt: Double?
     private var nextDrillShot = 0.0
 
     init(drill: Bool = false) {
         self.drill = drill
-        // No human stands behind the Android camera. Only its player scan is required.
-        a.verified = drill
     }
 
+    static let duration = 180.0
     mutating func setActive(_ enabled: Bool) {
         active = enabled && phase == .live && scanning == nil && !paused
         if !active {
@@ -125,6 +140,14 @@ struct Duel: Equatable, Codable {
         set { if side == .host { a = newValue } else { b = newValue } }
     }
 
+    // Team packets present the local player in the same HUD slot as a duel.
+    var roster: [Player]?
+    var seat: Int?
+    var connected: Int?
+    func enemy(_ target:Int) -> Bool {
+        guard let roster, let seat, roster.indices.contains(target) else { return false }
+        return seat%2 != target%2 && roster[target].hp>0
+    }
     var bothAlive: Bool { a.hp > 0 && b.hp > 0 }
     var scanning: Side? { !a.verified ? .host : !b.verified ? .guest : nil }
 
@@ -144,7 +167,7 @@ struct Duel: Equatable, Codable {
                 self[hit.target].hits.append(loss)
             }
         }
-        if !bothAlive && bolts.isEmpty {
+        if (!bothAlive && bolts.isEmpty) || time >= beginAt + Self.duration {
             phase = .finished
             setActive(false)
             winner = a.hp == b.hp ? nil : a.hp > b.hp ? .host : .guest
@@ -162,7 +185,7 @@ struct Duel: Equatable, Codable {
                 if !paused { pausedAt = now }
                 paused = true
                 setActive(false)
-                if move == .rescan { b.verified = false }
+
                 return nil
             }
             if move == .resume && paused {
@@ -189,13 +212,9 @@ struct Duel: Equatable, Codable {
             }
             if move == .rescan || (side == .guest && move == .ready) { return nil }
         }
-        if move == .rescan, phase == .live, scanning == nil, bothAlive, bolts.isEmpty {
-            self[side].verified = false
-            setActive(false)
-            return nil
-        }
-        if move == .verified, phase == .lobby || phase == .live, side == scanning {
-            self[side].verified = true
+        if case .equip(let item) = move, !drill, !self[side].ready, phase == .lobby || phase == .finished {
+            self[side].weapon = item
+            self[side].ammo = item.capacity
             return nil
         }
         if move == .ready, scanning == nil, phase == .lobby || phase == .finished {
@@ -203,8 +222,8 @@ struct Duel: Equatable, Codable {
             if drill { b.ready = true }
             if a.ready && b.ready {
                 if phase == .finished { round += 1 }
-                a = Player(verified:true)
-                b = Player(verified:true)
+                a = Player(weapon:a.weapon,ammo:a.weapon.capacity)
+                b = Player(weapon:b.weapon,ammo:b.weapon.capacity)
                 winner = nil
                 phase = .countdown
                 beginAt = now + Self.countdown
@@ -225,7 +244,8 @@ struct Duel: Equatable, Codable {
             if drill { nextDrillShot = now + 1.0 }
             let zone: HitZone = active ? requested : .miss
             if zone != .miss {
-                bolts.append(Bolt(target:side.other, damage:zone.damage, due:now+0.14))
+                bolts.append(Bolt(target:side.other, damage:self[side].weapon.damage(zone), due:now+self[side].weapon.flight))
+                bolts.sort { $0.due < $1.due }
             }
             return .fire(side, zone)
         default: return nil
@@ -308,5 +328,177 @@ struct PacketBuffer {
         }
         guard pending.count <= 8192 else { throw Problem.oversized }
         return messages
+    }
+}
+
+
+// Each QR belongs to one seat. Even seats play against odd seats. The shooter
+// reports only the shirt class and hit zone. The host owns every HP change.
+struct Squad {
+    static let colors = ["แดง","น้ำเงิน","เหลือง","เขียว"]
+    private(set) var players: [Player]
+    private(set) var mask = 1
+    private var serial = [0,0,0,0]
+    private var until = [0.0,0.0,0.0,0.0]
+    private var phase = Duel.Phase.lobby
+    private var start = 0.0
+    private var pause: Double?
+    private var round = 1
+    private var revision = 0
+    private var credit = [[Int]](repeating:[],count:4)
+    private struct Shot { let from, target, damage: Int; let due: Double }
+    private var shots = [Shot]()
+    private var event: (Int,HitZone?)?
+    private var winner: Int?
+    private var active = [false,false,false,false]
+    init(count: Int) {
+        precondition((3...4).contains(count))
+        players = Array(repeating:Player(),count:count)
+    }
+    var full: Bool { mask == (1 << players.count)-1 }
+    mutating func connect(_ seat:Int,_ value:Bool,at now:Double) {
+        if value {
+            mask |= 1 << seat
+            if full, phase == .countdown, pause != nil {
+                start = now + 5
+                pause = nil
+            }
+        }
+        else {
+            mask &= ~(1 << seat)
+            if phase == .live || phase == .countdown { freeze(now) }
+            else { players[seat].ready = false }
+        }
+    }
+    private mutating func freeze(_ now:Double) {
+        if pause == nil { pause = now }
+        shots.removeAll()
+        until = [0,0,0,0]
+        active = [false,false,false,false]
+    }
+    mutating func receive(_ request:Request,from seat:Int,at now:Double) -> Bool {
+        guard request.round == round, request.serial > serial[seat] else { return false }
+        serial[seat] = request.serial
+        return apply(request.move,from:seat,at:now)
+    }
+    mutating func apply(_ action:Move,from seat:Int,at now:Double) -> Bool {
+        let changed = tick(now)
+        guard mask & (1 << seat) != 0 else { return changed }
+        if phase == .lobby || phase == .finished {
+            if case .equip(let w) = action, !players[seat].ready {
+                players[seat].weapon = w
+                players[seat].ammo = w.capacity
+                return true
+            }
+            guard action == .ready, !players[seat].ready, full else { return changed }
+            players[seat].ready = true
+            if players.allSatisfy(\.ready) {
+                if phase == .finished { round += 1 }
+                players = players.map { Player(weapon:$0.weapon,ammo:$0.weapon.capacity) }
+                credit = [[Int]](repeating:[],count:4)
+                winner = nil
+                phase = .countdown
+                start = now+5
+            }
+            return true
+        }
+        if action == .resume, let paused = pause, full {
+            start += now-paused
+            for i in players.indices {
+                if let due = players[i].refillAt { players[i].refillAt = due+now-paused }
+            }
+            pause = nil
+            return true
+        }
+        guard phase == .live, pause == nil, full else { return changed }
+        if action == .pause { freeze(now); return true }
+        guard players[seat].hp > 0 else { return changed }
+        switch action {
+        case .held,.flat:
+            until[seat] = action == .held ? now+0.5 : 0
+            return tick(now) || changed
+        case .reload:
+            guard players[seat].reload(now) else { return changed }
+            event = (seat,nil)
+        case .tag(let zone,let target):
+            guard active[seat], players[seat].shoot(now) else { return changed }
+            let valid = players.indices.contains(target) && target%2 != seat%2 &&
+                until[target]>now && players[target].hp>0 && zone != .miss
+            if valid {
+                let w = players[seat].weapon
+                shots.append(Shot(from:seat,target:target,damage:w.damage(zone),due:now+w.flight))
+            }
+            event = (seat,valid ? zone : HitZone.miss)
+        default: return changed
+        }
+        return true
+    }
+    mutating func tick(_ now:Double) -> Bool {
+        guard pause == nil else { return false }
+        var changed = false
+        if phase == .countdown && now >= start { phase = .live; changed = true }
+        guard phase == .live else { return changed }
+        for i in players.indices {
+            let old = players[i].refillAt
+            players[i].advance(now)
+            if old != players[i].refillAt { changed = true }
+        }
+        let pending = shots
+        shots.removeAll(keepingCapacity:true)
+        for s in pending {
+            guard until[s.target]>now else { continue }
+            if s.due>now { shots.append(s); continue }
+            let damage = min(players[s.target].hp,s.damage)
+            if damage>0 {
+                players[s.target].hp -= damage
+                credit[s.from].append(damage)
+                changed = true
+            }
+        }
+        var total = [0,0]
+        for i in players.indices {
+            total[i%2] += players[i].hp
+            let armed = players[i].hp>0 && until[i]>now && players.indices.contains {
+                $0%2 != i%2 && players[$0].hp>0 && until[$0]>now
+            }
+            if armed != active[i] { active[i] = armed; changed = true }
+        }
+        if (total.contains(0) && shots.isEmpty) || now >= start+Duel.duration {
+            phase = .finished
+            freeze(now)
+            pause = nil
+            let left = total[0]*(players.count/2), right = total[1]*((players.count+1)/2)
+            winner = left == right ? nil : (left>right ? 0:1)
+            for i in players.indices { players[i].ready = false; players[i].refillAt = nil }
+            changed = true
+        }
+        return changed
+    }
+    mutating func frames(_ now:Double) -> [Snapshot] {
+        revision += 1
+        defer { event = nil }
+        return players.indices.map { i in
+            let me: Side = i == 0 ? .host : .guest
+            var d = Duel()
+            d.phase = phase
+            d.round = round
+            d.beginAt = start
+            d.pausedAt = pause
+            d.paused = pause != nil
+            d.roster = players
+            d.seat = i
+            d.connected = mask
+            d[me] = players[i]
+            d[me.other] = players[players.indices.first { $0%2 != i%2 && players[$0].hp > 0 } ?? (1-i%2)]
+            d[me.other].hits = credit[i]
+            d.winner = winner.map { $0 == i%2 ? me : me.other }
+            d.setActive(active[i])
+            var effect: Effect?
+            if let (seat,zone) = event {
+                let source = seat == i ? me : me.other
+                effect = zone.map { .fire(source,$0) } ?? .reload(source)
+            }
+            return Snapshot(revision:revision,time:now,duel:d,event:effect)
+        }
     }
 }

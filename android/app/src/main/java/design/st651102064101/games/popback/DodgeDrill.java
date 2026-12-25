@@ -1,6 +1,6 @@
 package design.st651102064101.games.popback;
 
-// One stationary camera, one enrolled player. Only camera samples can request a shot.
+// One stationary camera, one visible player. Only camera samples can request a shot.
 final class DodgeDrill {
     private static final double LOCK_SECONDS = .65;
     private static final double INTERVAL = 1.25;

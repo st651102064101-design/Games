@@ -45,6 +45,7 @@ final class RoomLink implements AutoCloseable {
         void failed(String reason);
         default void position(RoomSpace.Point p,double at) {}
         default void connection(boolean recovering) {}
+        default void invite(Room invite,int seat) {}
     }
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -58,9 +59,51 @@ final class RoomLink implements AutoCloseable {
     private volatile OutputStream output;
     private volatile ServerSocket server;
     private Referee judge;
+    private Squad squad;
+    private int seat;
+    private RoomLink[] seats;
+    private RoomLink owner;
+    private final Context context;
+    private boolean first=true;
+
+    void hostTeam(int size) {
+        squad=new Squad(size);
+        seats=new RoomLink[size];
+        seats[1]=this;
+        seat=1;
+        owner=this;
+        host();
+    }
+
+    private void inviteNext() {
+        for(int i=2;i<seats.length;i++) if(seats[i]==null) {
+            Room invite=Room.create();
+            RoomLink channel=new RoomLink(context,invite,listener);
+            seats[i]=channel;
+            channel.seat=i;
+            channel.owner=this;
+            listener.invite(invite,i);
+            channel.host();
+            return;
+        }
+        listener.invite(null,0);
+    }
+
+    private void broadcast() throws JSONException {
+        if(closed) return;
+        double now=Game.clock();
+        var states=squad.frames(now);
+        for(int i=1;i<seats.length;i++) {
+            RoomLink channel=seats[i];
+            if(channel!=null && !channel.recovering && channel.output!=null)
+                channel.write(new JSONObject().put("state",new JSONObject().put("_0",states[i])).toString());
+        }
+        listener.update(new Game(states[0],true),now);
+    }
+
     private boolean recovering, registered;
     private final Runnable timeout = () -> fail("เชื่อมต่อใหม่ไม่สำเร็จ กรุณาสแกนอีกครั้ง");
-    private boolean hosting() { return judge != null; }
+    private boolean hosting() { return owner!=null || judge != null; }
     private final NsdManager.RegistrationListener registration = new NsdManager.RegistrationListener() {
         public void onServiceRegistered(NsdServiceInfo info) {}
         public void onRegistrationFailed(NsdServiceInfo info,int error) { main.post(() -> fail("เปิดห้องไม่ได้ ตรวจ Wi-Fi")); }
@@ -70,7 +113,7 @@ final class RoomLink implements AutoCloseable {
 
     void host() {
         // The owner referees the game. On mixed devices the iPhone always listens.
-        judge = new Referee();
+        if(owner==null) judge = new Referee();
         discover();
     }
 
@@ -132,6 +175,18 @@ final class RoomLink implements AutoCloseable {
             output = stream;
             if (!hosting()) return; // Guests wait for a fresh authoritative snapshot.
             connected();
+            if(owner!=null) {
+                revision=1;
+                owner.squad.connect(seat,true,Game.clock());
+                if(first) { first=false; owner.inviteNext(); }
+                boolean interrupted=false;
+                for (RoomLink channel:owner.seats) {
+                    if (channel!=null && channel.recovering) interrupted=true;
+                }
+                listener.connection(interrupted);
+                try { owner.broadcast(); } catch(JSONException e) { fail("สถานะทีมไม่ถูกต้อง"); }
+                return;
+            }
             try { publish(judge.snapshot(Game.clock())); }
             catch (JSONException e) { fail("เปิดห้องไม่สำเร็จ"); }
         });
@@ -146,7 +201,13 @@ final class RoomLink implements AutoCloseable {
     }
 
     void tick() {
-        if (closed || judge == null || revision == 0 || recovering) return;
+        if(closed) return;
+        if(squad!=null) {
+            try { if(squad.tick(Game.clock())) broadcast(); }
+            catch(JSONException e) { fail("สถานะทีมไม่ถูกต้อง"); }
+            return;
+        }
+        if (judge == null || revision == 0 || recovering) return;
         try { publish(judge.tick(Game.clock())); }
         catch (JSONException invalid) { fail("สถานะห้องไม่ถูกต้อง"); }
     }
@@ -154,7 +215,7 @@ final class RoomLink implements AutoCloseable {
     private void connected() {
         main.removeCallbacks(timeout);
         recovering = false;
-        listener.connection(false);
+        if(owner==null) listener.connection(false);
         main.removeCallbacks(heartbeat);
         ping();
     }
@@ -168,6 +229,11 @@ final class RoomLink implements AutoCloseable {
         main.removeCallbacks(heartbeat);
         main.postDelayed(timeout,20000);
         listener.connection(true);
+        if(owner!=null) {
+            owner.squad.connect(seat,false,Game.clock());
+            try { owner.broadcast(); } catch(JSONException e) { fail("สถานะทีมไม่ถูกต้อง"); }
+            return;
+        }
         if (hosting()) {
             try { publish(judge.apply(true,Game.Action.PAUSE,Game.Zone.MISS,Game.clock())); }
             catch (JSONException e) { fail("เชื่อมต่อใหม่ไม่สำเร็จ"); }
@@ -180,6 +246,7 @@ final class RoomLink implements AutoCloseable {
     private static final String NOT_FOUND = "ไม่พบห้อง ลองต่อ Wi-Fi เดียวกันแล้วสร้างห้องใหม่";
 
     RoomLink(Context context, Room room, Listener listener) {
+        this.context=context;
         nsd = context.getSystemService(NsdManager.class);
         multicast = context.getApplicationContext().getSystemService(WifiManager.class)
                 .createMulticastLock("Popback");
@@ -302,7 +369,11 @@ final class RoomLink implements AutoCloseable {
                 JSONObject request = packet.getJSONObject("input").getJSONObject("_0");
                 main.post(() -> {
                     if (closed || recovering) return;
-                    try { publish(judge.receive(request,Game.clock())); }
+                    try {
+                        if(owner!=null) {
+                            if(owner.squad.receive(seat,request,Game.clock())) owner.broadcast();
+                        } else publish(judge.receive(request,Game.clock()));
+                    }
                     catch (JSONException invalid) { fail("ข้อมูลห้องไม่ถูกต้อง"); }
                 });
                 continue;
@@ -318,12 +389,18 @@ final class RoomLink implements AutoCloseable {
         }
     }
 
-    void send(Game game, Game.Action move, Game.Zone zone) {
+    void send(Game game, Game.Action move, Game.Zone zone) { send(game,move,zone,-1); }
+    void send(Game game, Game.Action move, Game.Zone zone,int arg) {
+        if(squad!=null && !closed && !recovering && move!=null) {
+            try { if(squad.apply(0,move,zone,arg,Game.clock())) broadcast(); }
+            catch(JSONException e) { fail("สถานะทีมไม่ถูกต้อง"); }
+            return;
+        }
         if (closed || recovering || output == null || game.revision != revision || move == null) return;
         if (hosting()) {
-            try { publish(judge.apply(true,move,zone,Game.clock())); }
+            try { publish(move==Game.Action.EQUIP ? judge.equip(true,arg,Game.clock()) : judge.apply(true,move,zone,Game.clock())); }
             catch (JSONException e) { fail("สถานะห้องไม่ถูกต้อง"); }
-        } else write(game.input(++serial,move,zone));
+        } else write(game.input(++serial,move,zone,arg));
     }
 
     void position(RoomSpace.Point point) {
@@ -361,6 +438,7 @@ final class RoomLink implements AutoCloseable {
     @Override public void close() {
         if (closed) return;
         closed = true;
+        if(seats!=null) for(RoomLink c:seats) if(c!=null && c!=this) c.close();
         main.removeCallbacksAndMessages(null);
         stopDiscovery();
         if (registered) try { nsd.unregisterService(registration); } catch (IllegalArgumentException ignored) {}

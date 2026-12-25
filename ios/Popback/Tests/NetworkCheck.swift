@@ -12,17 +12,18 @@ struct NetworkCheck {
         let room = Room()
         let scanned = Room(code: room.code)!
         precondition(scanned == room && !scanned.androidOwner)
-        let android = Room(code:"popback/android/2/" + room.key.base64EncodedString())!
+        let android = Room(code:"popback/android/3/" + room.key.base64EncodedString())!
         precondition(android.androidOwner && !android.drill && android.name == room.name)
         precondition(Room(code:android.code) == android)
-        precondition(Room(code:"popback/android/2/x") == nil)
+        precondition(Room(code:"popback/android/3/x") == nil)
+        precondition(Room(code:"popback/4/" + room.key.base64EncodedString()) == nil)
         precondition(Room(code: "https://example.com") == nil)
         let fail: (String) -> Void = { reason in print("FAIL:", reason); exit(1) }
         host.failed = fail
         guest.failed = fail
         host.connected = {
             print("Connected over Bonjour + TLS")
-            host.send(.state(judge.apply(.verified, from: .host, now: 5)!))
+            host.send(.state(judge.apply(.equip(weapon:.compact), from: .host, now: 5)!))
         }
         host.received = { packet in
             guard case .input(let request) = packet else { fatalError("Invalid direction") }
@@ -54,8 +55,8 @@ struct NetworkCheck {
             precondition(state.revision == (step >= 10 ? step+1 : step))
             switch step {
             case 1:
-                precondition(state.duel.scanning == .guest)
-                guest.send(.input(Request(round:1,serial:1,move:.verified)))
+                precondition(state.duel.scanning == nil)
+                guest.send(.input(Request(round:1,serial:1,move:.equip(weapon:.compact))))
             case 2: precondition(state.duel.scanning == nil)
             case 3:
                 precondition(state.duel[.host].ready)
@@ -70,7 +71,7 @@ struct NetworkCheck {
             case 7: precondition(state.event == .fire(.guest,.head))
             case 8: precondition(state.event == .fire(.host,.arm))
             case 9:
-                precondition(state.duel[.guest].hp == 85 && state.duel[.host].hp == 50)
+                precondition(state.duel[.guest].hp == 481 && state.duel[.host].hp == 436)
                 precondition(state.duel == judge.duel)
                 print("PASS: pairing, ready, countdown, simultaneous fire and matching HP")
                 // Drop only this test socket. The listener and both room keys remain live.
@@ -78,8 +79,8 @@ struct NetworkCheck {
                 peer.cancel()
             case 10:
                 precondition(state.duel.paused && !state.duel.active)
-                precondition(state.duel[.guest].hp == 85 && state.duel[.host].hp == 50)
-                precondition(state.duel[.guest].ammo == 5 && state.duel[.host].ammo == 5)
+                precondition(state.duel[.guest].hp == 481 && state.duel[.host].hp == 436)
+                precondition(state.duel[.guest].ammo == 11 && state.duel[.host].ammo == 11)
                 print("PASS: rejoined original room after socket loss with HP and ammo intact")
                 guest.send(.input(Request(round:1,serial:5,move:.resume)))
             case 11:
@@ -91,8 +92,8 @@ struct NetworkCheck {
             case 13: precondition(state.event == .fire(.guest,.torso))
             case 14: precondition(state.event == .fire(.host,.torso))
             case 15:
-                precondition(state.duel[.guest].hp == 60 && state.duel[.host].hp == 25)
-                precondition(state.duel[.guest].ammo == 4 && state.duel[.host].ammo == 4)
+                precondition(state.duel[.guest].hp == 449 && state.duel[.host].hp == 404)
+                precondition(state.duel[.guest].ammo == 10 && state.duel[.host].ammo == 10)
                 precondition(state.duel == judge.duel)
                 print("PASS: both first shots after resume land exactly once")
                 guest.stop()

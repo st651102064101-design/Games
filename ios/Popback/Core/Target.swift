@@ -63,8 +63,7 @@ struct Pose {
         return .miss
     }
 
-    // Avoid the phone in the middle of the chest. Use the upper legs only if
-    // the camera can see both thighs. Do not infer their colors from a crop.
+    // Sample either side of the phone, avoiding the center of the shirt.
     func clothing(_ read: (CGFloat, CGFloat) -> SIMD3<Float>?) -> Clothing? {
         var shirt: [SIMD3<Float>] = []
         for f: CGFloat in [0.43,0.54,0.65,0.76] {
@@ -75,49 +74,24 @@ struct Pose {
             }
         }
         guard shirt.count >= 8 else { return nil }
-        var legs: [SIMD3<Float>] = []
-        if let leftHip, let leftKnee, let rightHip, let rightKnee {
-            for (hip,knee) in [(leftHip,leftKnee),(rightHip,rightKnee)] {
-                for f: CGFloat in [0.16,0.25,0.34] {
-                    let y = hip.y + f*(knee.y-hip.y)
-                    for offset: CGFloat in [-0.04,0.04] {
-                        let x = hip.x + f*(knee.x-hip.x) + offset*width
-                        if let color = read(x,y) { legs.append(color) }
-                    }
-                }
-            }
-        }
-        return Clothing(shirt:shirt,legs:legs.count >= 10 ? legs : [])
+        return Clothing(shirt:shirt)
     }
 }
 
-// Only compact color statistics survive the frame. Mean plus channel spread
-// distinguishes solid fabric from two-tone fabric with the same average.
+// Classify a team color in this exposure only. No reference image is enrolled.
 struct Clothing {
-    private struct Region {
-        let mean, spread: SIMD3<Float>
-        init(_ samples: [SIMD3<Float>]) {
-            let rgb = samples.reduce(SIMD3<Float>.zero,+) / Float(samples.count)
-            mean = rgb
-            var variance = SIMD3<Float>.zero
-            for sample in samples { variance += (sample-rgb)*(sample-rgb) }
-            spread = (variance / Float(samples.count)).squareRoot()
-        }
-        func matches(_ other: Region, limit: Float) -> Bool {
-            let delta = mean - other.mean, variation = spread - other.spread
-            return (delta*delta).sum() < limit*limit && (variation*variation).sum() < 0.28*0.28
-        }
+    private let rgb: SIMD3<Float>
+    init(shirt:[SIMD3<Float>]) {
+        rgb=shirt.reduce(.zero,+)/Float(max(1,shirt.count))
     }
-    private let shirt: Region
-    private let legs: Region?
-    init(shirt: [SIMD3<Float>], legs: [SIMD3<Float>] = []) {
-        self.shirt = Region(shirt)
-        self.legs = legs.isEmpty ? nil : Region(legs)
-    }
-    func matches(_ other: Clothing, limit: Float) -> Bool {
-        guard shirt.matches(other.shirt,limit:limit) else { return false }
-        if let legs, let second = other.legs { return legs.matches(second,limit:0.30) }
-        return true
+    var color: Int {
+        let r=rgb.x, g=rgb.y, b=rgb.z
+        guard max(r,g,b)>0.19, max(r,g,b)-min(r,g,b)>0.12 else { return -1 }
+        if min(r,g)>b*1.45 && abs(r-g)<max(r,g)*0.32 { return 2 }
+        if r>max(g,b)*1.32 { return 0 }
+        if b>max(r,g)*1.18 { return 1 }
+        if g>max(r,b)*1.18 { return 3 }
+        return -1
     }
 }
 
@@ -149,6 +123,7 @@ struct Sight: Equatable {
     var capturedAt = -Double.infinity
     var shoulder: CGPoint?
     var span: CGFloat = 0
+    var color = -1
 
     func fresh(_ now: Double) -> Bool {
         label != nil && verified && !crowded && (0...0.20).contains(now-capturedAt)
@@ -198,112 +173,44 @@ struct Grip {
 // A tap can only keep its original hit if the first frame after it agrees.
 // Preserve tap order, including rapid shots, and fail closed when frames stop.
 struct ShotQueue {
-    private var pending: [(time: Double, zone: HitZone)] = []
-    mutating func tap(_ zone: HitZone, at now: Double) {
-        if pending.count < Player.capacity { pending.append((now,zone)) }
+    private var pending: [(time: Double, zone: HitZone, target: Int)] = []
+    mutating func tap(_ zone: HitZone, at now: Double, target:Int = -1) {
+        if pending.count < 32 { pending.append((now,zone,target)) }
     }
     mutating func resolve(_ sight: Sight, active: Bool, now: Double) -> [HitZone] {
         var result: [HitZone] = []
         while let shot = pending.first {
             let eligible = active && shot.zone != .miss && now-shot.time <= 0.24
             if eligible && sight.capturedAt <= shot.time { break }
-            result.append(eligible && sight.damageZone(now) == shot.zone ? shot.zone : .miss)
+            result.append(eligible && (shot.target == -1 || sight.color == shot.target) &&
+                          sight.damageZone(now) == shot.zone ? shot.zone : .miss)
             pending.removeFirst()
         }
         return result
     }
 }
 
-// Only the explicit pairing phase can enroll a new opponent. Do not replace a
-// lost player with the next passer-by. Require a stable torso for half a second.
-struct RivalTracker {
-    private var outfit: Clothing?
-    private var last: Pose?
-    private var seen = -Double.infinity
-    private var streak = 0
-    private var reacquiring = false
-    private var pending: Candidate?
-    private var since = 0.0
-    private var previous = -Double.infinity
-    private var samples = 0
-
-    private mutating func enroll(_ people: [Candidate], time: Double) -> Bool {
-        guard people.count == 1, let person = people.first, person.onPerson,
-              person.pose.hit() == .torso else { pending = nil; return false }
-        let p = person.pose
-        defer { previous = time }
-        guard let first = pending, time > previous, time - previous <= 0.36,
-              abs(first.pose.shoulder.x - p.shoulder.x) < 0.075,
-              abs(first.pose.shoulder.y - p.shoulder.y) < 0.10,
-              (0.70...1.35).contains(p.width / first.pose.width),
-              first.clothing.matches(person.clothing, limit:0.16) else {
-            pending = person
-            since = time
-            samples = 1
-            return false
+// No persistent target. Only one unambiguous silhouette may cover the sight.
+enum FreeAim {
+    static func sample(_ people:[Candidate],at time:Double) -> Sight {
+        let center = people.filter { $0.pose.valid && $0.pose.hit() != .miss }
+        guard center.count == 1, let p=center.first, p.onPerson else {
+            return Sight(crowded:center.count>1,capturedAt:time)
         }
-        samples += 1
-        return samples >= 4 && time-since >= 0.45
+        let pose=p.pose
+        return Sight(zone:pose.hit(),label:pose.label,aspect:pose.aspect,verified:true,capturedAt:time,
+                     shoulder:pose.shoulder,span:pose.width,color:p.clothing.color)
     }
+}
 
-    mutating func resume(at time: Double) {
-        guard outfit != nil else { return }
-        seen = time
-        reacquiring = true
-        streak = 0
-    }
-
-    mutating func sample(_ people: [Candidate], pairing: Bool, at time: Double) -> Sight {
-        let candidates = people.filter { $0.pose.valid }
-        var sight = Sight(verified:outfit != nil, crowded:people.count > 1, capturedAt:time)
-        var best: Int?
-        let joining = outfit == nil && pairing
-        if joining {
-            if enroll(people,time:time) { best = 0 }
-        } else if let outfit, let last {
-            let age = time - seen
-            guard age <= (reacquiring ? 5 : 2) else { streak = 0; return sight }
-            let matches = candidates.indices.filter { i in
-                let candidate = candidates[i]
-                let p = candidate.pose
-                let recent = age < 0.48
-                let limit: Float = reacquiring ? 0.18 : (recent ? 0.21 : 0.105)
-                guard outfit.matches(candidate.clothing,limit:limit) else { return false }
-                let travel = hypot(p.shoulder.x-last.shoulder.x,(p.shoulder.y-last.shoulder.y)/p.aspect)
-                if reacquiring { return candidates.count == 1 }
-                return travel < max(recent ? 0.13 : 0.24, last.width*(recent ? 1.1 : 1.5)) &&
-                    (0.52...1.90).contains(p.width/last.width)
-            }
-            if matches.count == 1 { best = matches[0] }
-        }
-        guard let best else { streak = 0; return sight }
-        let p = candidates[best].pose
-        if candidates.indices.contains(where: { i in
-            let other = candidates[i].pose
-            return i != best && (other.hit() != .miss ||
-                abs(other.shoulder.x-p.shoulder.x) < max(p.width, other.width)*0.95)
-        }) {
-            streak = 0
-            return sight
-        }
-        if joining {
-            pending = nil
-            outfit = candidates[best].clothing
-            streak = 3
-        } else if time-seen > 0.48 { streak = 0 }
-        seen = time
-        last = p
-        streak += 1
-        sight.verified = true
-        guard streak >= 3 else { return sight }
-        reacquiring = false
-        sight.crowded = false
-        sight.label = p.label
-        sight.shoulder = p.shoulder
-        sight.span = p.width
-        sight.aspect = p.aspect
-        sight.zone = candidates[best].onPerson ? p.hit() : .miss
-        return sight
+struct LowLight {
+    private var since: Double?
+    private(set) var dark = false
+    mutating func sample(_ level:Double,at now:Double) {
+        if level < 0.15 {
+            if since == nil { since = now }
+            if now-(since ?? now) >= 0.55 { dark = true }
+        } else if level > 0.22 { dark = false; since = nil }
     }
 }
 

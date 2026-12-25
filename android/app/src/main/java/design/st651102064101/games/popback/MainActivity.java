@@ -34,10 +34,29 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     private Tutorial tutorial;
     private Lens lens;
     private FloorView floor;
+    final SurfaceMarks marks=new SurfaceMarks();
+    FloorView.Sample frame() { return floor==null ? null:floor.latest; }
     private boolean practiceRequested, hostRequested;
     private RoomLink room;
     private Room pairing;
-    private boolean verifying, held;
+    volatile boolean dark;
+    @Override public void light(boolean dim) { dark=dim; }
+    private int roomSize=2;
+    Game.Weapon weapon=Game.Weapon.P17;
+    void chooseRoom() {
+        new AlertDialog.Builder(this).setTitle("จำนวนผู้เล่น")
+            .setItems(new String[]{"2 คน  •  ดวล","3 คน  •  2 ต่อ 1","4 คน  •  2 ต่อ 2"},(dialog,i)->{
+                roomSize=i+2; host();
+            }).show();
+    }
+    @Override public void invite(Room code,int seat) {
+        hud.badge=code==null?null:Scanner.badge(code.code());
+    }
+    void chooseWeapon(Game.Weapon choice) {
+        if(hud.game!=null && room!=null) room.send(hud.game,Game.Action.EQUIP,Game.Zone.MISS,choice.ordinal());
+        else { weapon=choice; hud.refreshWeapon(); }
+    }
+    private boolean held;
     private RoomSpace space = new RoomSpace();
     private Double declination;
     private volatile int bearing = -1;
@@ -84,6 +103,11 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     void worldSample(Sight sight,RoomSpace.Frame frame) {
         if (room==null || hud.game==null || hud.recovering) return;
         if (!hud.game.paused && hud.game.phase!=Game.Phase.FINISHED) {
+            if(hud.game.teams()) {
+                if(RoomSpace.blocked(frame.front(),frame.torso())) sight=sight.miss();
+                sample(sight);
+                return;
+            }
             RoomSpace.Result result=space.check(sight,frame,Game.clock());
             if (result.publish()!=null) room.position(result.publish());
             sight=result.sight();
@@ -128,11 +152,12 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         preview.setVisibility(View.INVISIBLE);
         hud = new Hud(this);
         layout.addView(preview);
+        hud.blaster.mount(layout);
         layout.addView(hud);
         setContentView(layout);
         AudioAttributes effect = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
-        audio = new SoundPool.Builder().setMaxStreams(4).setAudioAttributes(effect).build();
+        audio = new SoundPool.Builder().setMaxStreams(10).setAudioAttributes(effect).build();
         pulse = audio.load(this, R.raw.pulse, 1);
         charge = audio.load(this, R.raw.charge, 1);
         tag = audio.load(this,R.raw.tag,1);
@@ -259,7 +284,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
             room = new RoomLink(this,pairing,this);
             hud.badge = Scanner.badge(pairing.code());
             hud.show(Hud.Screen.HOST);
-            room.host();
+            if(roomSize>2) room.hostTeam(roomSize); else room.host();
         } else {
             hud.show(Hud.Screen.SCAN);
             lens.start();
@@ -308,8 +333,8 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
             return;
         }
         if (hud.screen == Hud.Screen.CONNECT || hud.screen == Hud.Screen.HOST) {
-            hud.badge=null;
-            if (state.drill) lens.aim();
+            if(!state.teams()) hud.badge=null;
+            if (state.drill) lens.aim(true);
             else { calibrateCompass(); duelCamera(); }
             sensors = getSystemService(SensorManager.class);
             if (sensors != null) {
@@ -328,14 +353,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
             held = false;
         }
         Game previous = hud.game;
-        if (state.scanning() && previous != null && !previous.scanning()) space = new RoomSpace();
-        if (state.myScan() && (previous == null || !previous.myScan())) {
-            hud.sight = Sight.EMPTY;
-            verifying = false;
-            lens.identify(state.drill);
-        }
-        if (previous != null && ((!state.scanning() && previous.scanning() && !previous.myScan()) ||
-                (state.phase == Game.Phase.LIVE && previous.phase == Game.Phase.COUNTDOWN) ||
+        if (previous != null && ((state.phase == Game.Phase.LIVE && previous.phase == Game.Phase.COUNTDOWN) ||
                 (previous.paused && !state.paused))) {
             hud.sight = Sight.EMPTY;
             shots.clear();
@@ -348,15 +366,20 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         boolean hurt = previous != null && state.me.hp() < previous.me.hp();
         boolean refill = previous != null && state.me.ammo() == 0 && previous.me.ammo() > 0;
         if (state.paused || state.phase == Game.Phase.FINISHED) torch(false);
-        if (previous != null && previous.round == state.round && previous.hits.length < state.hits.length) confirmed();
+        if (previous != null && previous.round == state.round) {
+            for (int j=previous.hits.length;j<state.hits.length;j++) confirmed();
+        }
+        weapon=state.me.weapon();
         hud.install(state, receivedAt);
         Game.Effect effect = state.effect;
         boolean shot = effect != null && effect.type().equals("fire");
+        if (previous==null || previous.round!=state.round || state.paused) marks.clear();
+        if (shot && effect.mine()) marks.confirm(effect.zone()==Game.Zone.MISS,weapon,receivedAt);
         feedback(hurt,shot,refill || (effect != null && effect.mine() && !shot),effect != null && effect.mine());
     }
 
     void confirmed() {
-        if (!muted) audio.play(tag,.68f,.68f,1,0,1);
+        if (!muted) audio.play(tag,.78f,.78f,3,0,1);
     }
 
     void zoom(float factor) {
@@ -381,10 +404,6 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     @Override public void torchFailed() { hud.lit = false; }
 
     @Override public void connection(boolean recovering) {
-        if (hud.recovering && !recovering && hud.game != null && hud.game.myScan()) {
-            verifying = false;
-            lens.identify(hud.game.drill);
-        }
         hud.connection(recovering);
         if (recovering) {
             hud.sight=Sight.EMPTY;
@@ -395,14 +414,25 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         }
     }
 
+    void droneFire() { if (!muted) audio.play(carbine,.38f,.38f,1,0,1.12f); }
+
     void feedback(boolean hurt, boolean shot, boolean chargeNeeded, boolean mine) {
         if (!muted) {
-            if (hurt) audio.play(hurtSound,.93f,.93f,1,0,1);
-            if (chargeNeeded)
-                audio.play(hud.practice != null ? bolt : charge, .82f, .82f, 1, 0, 1);
+            if (hurt) audio.play(hurtSound,.93f,.93f,4,0,1);
+            if (chargeNeeded && weapon!=Game.Weapon.GRENADE)
+                audio.play(weapon.rifle() ? bolt : charge, .82f, .82f, 1, 0, 1);
             if (shot) {
                 float volume = mine ? .82f : .4f;
-                audio.play(hud.practice != null ? carbine : pulse, volume, volume, 1, 0, 1);
+                Game.Weapon gun=mine || hud.game==null ? weapon:hud.game.friend.weapon();
+                float rate=switch (gun) {
+                    case P12 -> 1.16f;
+                    case RIFLE -> .92f;
+                    case SMG -> 1.24f;
+                    case SHOTGUN -> .67f;
+                    case GRENADE -> .54f;
+                    default -> 1;
+                };
+                audio.play(gun.rifle() || gun==Game.Weapon.GRENADE ? carbine:pulse,volume,volume,1,0,rate);
             }
         }
         if (hurt || shot) {
@@ -428,14 +458,11 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         if (hud.recovering) return;
         if (hud.game!=null && !hud.game.paused && hud.game.phase==Game.Phase.LIVE)
             hud.warmup.observe(sight,Game.clock());
+        if(hud.game!=null && hud.game.teams() && !hud.game.enemy(sight.color()))
+            sight=new Sight(Game.Zone.MISS,null,1,false,sight.crowded() || sight.verified(),sight.capturedAt());
         hud.sight = sight;
         updateDrill(sight);
         resolveShots();
-        if (!hud.recovering && sight.damageZone(Game.clock())==Game.Zone.TORSO &&
-                grip.held(Game.clock()) && hud.game != null && hud.game.myScan() && !verifying) {
-            verifying = true;
-            submit(Game.Action.VERIFIED);
-        }
     }
 
     private void updateDrill(Sight sight) {
@@ -486,7 +513,9 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         }
         if (!hud.canFire()) return;
         double now = Game.clock();
-        shots.tap(hud.game.active && grip.held(now) ? hud.sight.damageZone(now) : Game.Zone.MISS, now);
+        marks.aim(frame(),!hud.sight.verified() && !hud.sight.crowded() && now-hud.sight.capturedAt()<.25,
+                hud.game.me.ammo(),now);
+        shots.tap(hud.game.active && grip.held(now) ? hud.sight.damageZone(now) : Game.Zone.MISS, now,hud.game.teams()?hud.sight.color():-1);
         resolveShots();
     }
 
@@ -496,7 +525,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         Game.Zone zone;
         while ((zone = shots.poll(hud.sight,hud.game.active && grip.held(now),now)) != null)
             if (!hud.game.drill || zone != Game.Zone.MISS)
-                room.send(hud.game,Game.Action.FIRE,zone);
+                room.send(hud.game,hud.game.teams()?Game.Action.TAG:Game.Action.FIRE,zone,hud.sight.color());
     }
 
     boolean toggleMute() { return muted = !muted; }
@@ -509,7 +538,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
             return;
         }
         if (confirm != null && confirm.isShowing()) return;
-        confirm = new AlertDialog.Builder(this).setMessage("ออกจากห้องทั้งสองเครื่อง?")
+        confirm = new AlertDialog.Builder(this).setMessage("ออกจากห้อง?")
                 .setPositiveButton("ออกจากห้อง", (dialog, id) -> leave())
                 .setNegativeButton("เล่นต่อ", null).show();
     }
@@ -520,7 +549,10 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     }
 
     void leave() {
+        marks.clear();
+        dark=false;
         torch(false);
+        dark=false;
         hud.recovering = false;
         hud.removeCallbacks(checkGrip);
         drill.reset();
@@ -559,6 +591,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     @Override protected void onDestroy() {
         if (lens != null || floor != null || room != null) leave();
         if (tutorial != null) tutorial.stop();
+        hud.blaster.close();
         audio.release();
         super.onDestroy();
     }

@@ -1,0 +1,261 @@
+package design.st651102064101.games.popback;
+
+import android.content.res.AssetManager;
+import static android.opengl.GLES20.*;
+import android.opengl.Matrix;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.zip.GZIPInputStream;
+
+// Indexed meshes from android/tools/Mesh.swift. Each vertex belongs to one
+// animated part. The recoil and reload curves use the same keys as the iOS rig.
+final class ModelRenderer {
+    private static final String VERTEX="""
+        attribute vec3 position, normal, color;
+        attribute float part;
+        uniform mat4 projection, model, joint;
+        uniform vec4 pose;
+        uniform int kind;
+        varying vec3 N,V,C,L;
+        void main() {
+            vec3 p=position/16000.0;
+            vec3 n=normal;
+            L=p;
+            if (kind==0) {
+                if (part==1.0) p.z+=0.088*pose.x;
+                if (part==2.0) {
+                    p=(joint*vec4(p,1.0)).xyz;
+                    n=mat3(joint)*n;
+                }
+                if (part==3.0) p+=vec3(0.0,-0.385,0.114)*pose.y;
+                if (part==4.0) p+=vec3(-0.005,-0.006,0.054)*pose.x;
+            } else if (kind==1) {
+                if (part==1.0) {
+                    p=(joint*vec4(p,1.0)).xyz;
+                    n=mat3(joint)*n;
+                }
+                if (part==2.0) {
+                    vec2 hub=sign(p.xz)*vec2(0.183,0.105);
+                    float t=pose.w*sign(hub.x*hub.y);
+                    mat2 r=mat2(cos(t),sin(t),-sin(t),cos(t));
+                    p.xz=hub+r*(p.xz-hub);
+                    n.xz=r*n.xz;
+                }
+            }
+            vec4 eye=model*vec4(p,1.0);
+            gl_Position=projection*eye;
+            if (kind==0 && part==5.0 && pose.z>0.5) gl_Position=vec4(0.,0.,2.,1.);
+            N=normalize(mat3(model)*n);
+            V=-eye.xyz;
+            C=color;
+        }
+        """;
+    private static final String FRAGMENT="""
+        precision mediump float;
+        varying vec3 N,V,C,L;
+        uniform int kind;
+        void main() {
+            vec3 n=normalize(N), v=normalize(V);
+            vec3 l=normalize(vec3(-0.52,0.82,0.32));
+            vec3 rim=normalize(vec3(0.63,0.37,-0.75));
+            vec2 grain=(L.xy+vec2(0.63,0.32)*L.z)*375.0;
+            float pebbles=fract(52.982*fract(dot(floor(grain),vec2(0.06711,0.005836))));
+            float weave=sin(grain.x+grain.y)*sin(grain.x-grain.y);
+            float metal=kind==0 && L.y<-.095 ? 0.0:0.95;
+            float gloss=pow(max(0.0,dot(n,normalize(l+v))),mix(14.0,54.0,metal));
+            float edge=pow(1.0-clamp(dot(n,v),0.0,1.0),3.0);
+            vec3 light=vec3(0.44)+vec3(1.0,0.93,0.82)*max(0.0,dot(n,l))
+                    +vec3(0.46,0.57,0.71)*max(0.0,dot(n,rim));
+            float textureTone=mix(0.91+0.25*pebbles+0.14*weave,0.96+0.13*pebbles,metal);
+            vec3 base=C*light*textureTone+vec3(0.064+0.26*metal)*gloss+vec3(0.12,0.14,0.16)*edge;
+            if (kind==0 && C.g>C.b*1.6 && C.g>0.8) base=C;
+            if (kind==2) base=vec3(1.0,0.65,0.14)+0.58*abs(dot(n,v));
+            if (kind==3) base=vec3(0.17,0.19,0.12)*light+0.13*gloss;
+            gl_FragColor=vec4(base,1.0);
+        }
+        """;
+    private final AssetManager assets;
+    private final float[] projection=new float[16],model=new float[16],joint=new float[16],inverse=new float[16];
+    private final float[] from=new float[4], origin=new float[4];
+    private final int uProjection,uModel,uJoint,uPose,uKind;
+    private final Mesh[] models=new Mesh[Game.Weapon.values().length];
+    private Mesh drone,bullet;
+
+    private static int shader(int type,String source) {
+        int id=glCreateShader(type);
+        glShaderSource(id,source);
+        glCompileShader(id);
+        int[] ok=new int[1];
+        glGetShaderiv(id,GL_COMPILE_STATUS,ok,0);
+        if (ok[0]==0) throw new IllegalStateException(glGetShaderInfoLog(id));
+        return id;
+    }
+
+    ModelRenderer(AssetManager assets) {
+        this.assets=assets;
+        int program=glCreateProgram();
+        glAttachShader(program,shader(GL_VERTEX_SHADER,VERTEX));
+        glAttachShader(program,shader(GL_FRAGMENT_SHADER,FRAGMENT));
+        String[] inputs={"position","normal","color","part"};
+        for (int i=0;i<inputs.length;i++) glBindAttribLocation(program,i,inputs[i]);
+        glLinkProgram(program);
+        int[] ok=new int[1];
+        glGetProgramiv(program,GL_LINK_STATUS,ok,0);
+        if (ok[0]==0) throw new IllegalStateException(glGetProgramInfoLog(program));
+        glUseProgram(program);
+        for (int i=0;i<inputs.length;i++) glEnableVertexAttribArray(i);
+        uProjection=glGetUniformLocation(program,"projection");
+        uModel=glGetUniformLocation(program,"model");
+        uJoint=glGetUniformLocation(program,"joint");
+        uPose=glGetUniformLocation(program,"pose");
+        uKind=glGetUniformLocation(program,"kind");
+        glEnable(GL_DEPTH_TEST);
+        glClearColor(0,0,0,0);
+    }
+
+    private record Batch(int vertices,int indices,int count) {}
+    private final class Mesh {
+        private final Batch[] batches;
+        Mesh(String name) {
+            try (GZIPInputStream stream=new GZIPInputStream(assets.open(name+".mesh"))) {
+                ByteArrayOutputStream data=new ByteArrayOutputStream();
+                byte[] bytes=new byte[32768];
+                int n;
+                while ((n=stream.read(bytes))!=-1) data.write(bytes,0,n);
+                ByteBuffer input=ByteBuffer.allocateDirect(data.size()).order(ByteOrder.LITTLE_ENDIAN);
+                input.put(data.toByteArray()).rewind();
+                batches=new Batch[input.getInt()];
+                for (int i=0;i<batches.length;i++) {
+                    int vertices=input.getInt(), count=input.getInt();
+                    int[] buffers=new int[2];
+                    glGenBuffers(2,buffers,0);
+                    glBindBuffer(GL_ARRAY_BUFFER,buffers[0]);
+                    glBufferData(GL_ARRAY_BUFFER,vertices*16,input,GL_STATIC_DRAW);
+                    input.position(input.position()+vertices*16);
+                    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,buffers[1]);
+                    glBufferData(GL_ELEMENT_ARRAY_BUFFER,count*2,input,GL_STATIC_DRAW);
+                    input.position(input.position()+count*2);
+                    batches[i]=new Batch(buffers[0],buffers[1],count);
+                }
+            } catch (IOException e) { throw new IllegalStateException(name,e); }
+        }
+        void draw(int kind) {
+            glUniform1i(uKind,kind);
+            glUniformMatrix4fv(uModel,1,false,model,0);
+            glUniformMatrix4fv(uJoint,1,false,joint,0);
+            for (Batch b:batches) {
+                glBindBuffer(GL_ARRAY_BUFFER,b.vertices);
+                glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,b.indices);
+                glVertexAttribPointer(0,3,GL_SHORT,false,16,0);
+                glVertexAttribPointer(1,3,GL_BYTE,true,16,6);
+                glVertexAttribPointer(2,3,GL_UNSIGNED_BYTE,true,16,9);
+                glVertexAttribPointer(3,1,GL_UNSIGNED_BYTE,false,16,12);
+                glDrawElements(GL_TRIANGLES,b.count,GL_UNSIGNED_SHORT,0);
+            }
+        }
+    }
+
+    private static float smooth(double t,double lo,double hi) {
+        float f=(float)Math.max(0,Math.min(1,(t-lo)/(hi-lo)));
+        return f*f*(3-2*f);
+    }
+    private static void rotate(float[] m,float x,float y,float z) {
+        Matrix.rotateM(m,0,z*57.29578f,0,0,1);
+        Matrix.rotateM(m,0,y*57.29578f,0,1,0);
+        Matrix.rotateM(m,0,x*57.29578f,1,0,0);
+    }
+
+    private double previousKick=-1;
+    private Game.Weapon previousItem;
+    void draw(Blaster.Frame f) {
+        glViewport(0,0,f.pixelsX(),f.pixelsY());
+        glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+        float half=.0195093f, width=half*f.width()/f.height();
+        Matrix.frustumM(projection,0,-width,width,-half,half,.04f,30);
+        glUniformMatrix4fv(uProjection,1,false,projection,0);
+        for (int i=0;i<9;i+=3) if (f.bots()[i+2]>0) aircraft(f,i);
+        glClear(GL_DEPTH_BUFFER_BIT);
+        Game.Weapon item=f.weapon();
+        boolean rifle=item.rifle(), lob=item==Game.Weapon.GRENADE;
+        int id=item.ordinal();
+        if (models[id]==null) models[id]=new Mesh("model"+id);
+        if (bullet==null) bullet=new Mesh("spark");
+        double t=f.kick(), r=f.reload()*.9/item.reload;
+        float aim=smooth(f.aim(),0,1), hip=1-aim;
+        float tilt=smooth(r,0,.24)-smooth(r,.57,.89);
+        float drop=smooth(r,.12,.36)-smooth(r,.42,.6);
+        float hand=smooth(r,.025,.22)-smooth(r,.61,.83);
+        float kick=smooth(t,0,.052)-1.13f*smooth(t,.052,.16)+.13f*smooth(t,.16,.27);
+        if (rifle) kick*=.68f;
+        float slide=smooth(t,0,.048)-smooth(t,.048,.133);
+        Matrix.setIdentityM(model,0);
+        if (lob) {
+            float wind=smooth(t,0,.13)-smooth(t,.13,.25);
+            float reach=smooth(t,.13,.27)-smooth(t,.31,.79);
+            Matrix.translateM(model,0,.29f+.14f*wind-.23f*reach,-.24f+.24f*reach-.12f*wind,-1.41f-.68f*reach);
+            rotate(model,.36f*wind-.46f*reach,.18f,-.22f-.22f*reach);
+        } else {
+            if (rifle) {
+                Matrix.translateM(model,0,.289f*hip,-.222f-.078f*hip,-1.63f-.09f*hip);
+                rotate(model,.061f*hip,.239f*hip,.016f*hip);
+            } else {
+                Matrix.translateM(model,0,.191f*hip,-.131f-.052f*hip,-1.295f-.185f*hip);
+                rotate(model,.048f*hip,.218f*hip,-.024f*hip);
+            }
+            Matrix.translateM(model,0,.208f*tilt,.198f*tilt+.017f*kick,.058f*kick-.233f*tilt);
+            rotate(model,.045f*tilt+.106f*kick,.6f*tilt+.009f*kick,.34f*tilt+.018f*kick);
+        }
+        Matrix.setIdentityM(joint,0);
+        Matrix.translateM(joint,0,-.056f*hand,-.247f*hand-.352f*drop,(rifle?.598f:.139f)*hand+.11f*drop);
+        rotate(joint,.04f*hand,-.21f*hand,.18f*hand);
+        glUniform4f(uPose,slide,drop,t>=.21 && t<.72 ? 1:0,0);
+        models[id].draw(0);
+        float flight=(float)(lob ? (t-.21)/.44:t/.14);
+        if (flight<0 || flight>1) { previousKick=-1; return; }
+        from[1]=lob?-.08f:.03f;
+        from[2]=lob?.13f:rifle?-1.16f:-.45f;
+        from[3]=1;
+        if (t<previousKick || previousKick<0 || previousItem!=item) {
+            Matrix.multiplyMV(origin,0,model,0,from,0);
+            previousItem=item;
+        }
+        previousKick=t;
+        Matrix.setIdentityM(model,0);
+        if (!lob && t<.048) {
+            Matrix.translateM(model,0,origin[0],origin[1],origin[2]);
+            float radius=(float)(1-t/.048)*(rifle?1.68f:1.18f);
+            Matrix.scaleM(model,0,radius,radius,radius*1.9f);
+            bullet.draw(2);
+            Matrix.setIdentityM(model,0);
+        }
+        Matrix.translateM(model,0,origin[0]*(1-flight),(origin[1]+(lob?2.7f*flight:0))*(1-flight),
+                origin[2]*(1-flight)-7*flight);
+        if (lob) Matrix.rotateM(model,0,570*flight,1,0,0);
+        Matrix.scaleM(model,0,lob?2.3f:.28f,lob?2.3f:.28f,lob?3.1f:2.1f);
+        bullet.draw(lob?3:2);
+    }
+
+    private void aircraft(Blaster.Frame f,int i) {
+        if (drone==null) drone=new Mesh("aircraft");
+        float units=1.95093f/f.height();
+        float scale=f.bots()[i+2]*units/.0047f;
+        Matrix.setIdentityM(model,0);
+        Matrix.translateM(model,0,(f.bots()[i]-f.width()/2)*units,(f.height()/2-f.bots()[i+1])*units,-2);
+        Matrix.scaleM(model,0,scale,scale,scale);
+        rotate(model,0,1.1f+.25f*(float)Math.sin(f.now()+i),.075f*(float)Math.cos(f.now()*1.2+i));
+        // In hull coordinates the player's eye is inverse(model) * [0,0,0,1].
+        // Swing the local -X barrel around the undercarriage, independent of yaw.
+        Matrix.invertM(inverse,0,model,0);
+        float x=inverse[12],y=inverse[13]+.081f,z=inverse[14];
+        float len=Matrix.length(x,y,z);
+        Matrix.setIdentityM(joint,0);
+        Matrix.translateM(joint,0,0,-.081f,0);
+        float degrees=(float)Math.toDegrees(Math.acos(Math.max(-1,Math.min(1,-x/len))));
+        Matrix.rotateM(joint,0,degrees,0,z==0 && y==0 ? 1:z,-y);
+        Matrix.translateM(joint,0,0,.081f,0);
+        glUniform4f(uPose,0,0,0,(float)((f.now()*62)%(Math.PI*2)));
+        drone.draw(1);
+    }
+}

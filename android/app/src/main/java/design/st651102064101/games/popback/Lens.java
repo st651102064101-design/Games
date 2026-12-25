@@ -27,6 +27,7 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
         void sample(Sight sight);
         void failed(String message);
         default void torchFailed() {}
+        default void light(boolean dim) {}
         default void cameraInterrupted() {}
     }
 
@@ -47,6 +48,19 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
     private volatile double lastAnalyzed = -1;
     boolean analyzed() { return Game.clock()-lastAnalyzed < .75; }
     private int[] colors;
+    private double dimSince=-1;
+    private void checkLight(Bitmap frame,double now) {
+        int sum=0;
+        for(int y=1;y<=6;y++) for(int x=1;x<=8;x++) {
+            int rgb=frame.getPixel(x*frame.getWidth()/9,y*frame.getHeight()/7);
+            sum+=3*((rgb>>16)&255)+6*((rgb>>8)&255)+(rgb&255);
+        }
+        double level=sum/(255.0*480);
+        if(level<.15) {
+            if(dimSince<0) dimSince=now;
+            if(now-dimSince>=.55) listener.light(true);
+        } else if(level>.22) { listener.light(false); dimSince=-1; }
+    }
     private short[] depthSamples = new short[0];
     private final PlaneCopy[] yuv = {new PlaneCopy(), new PlaneCopy(), new PlaneCopy()};
 
@@ -94,7 +108,6 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
     }
 
     private boolean found, drill;
-    private boolean pairing;
     private int generation;
     private int active;
     private double acceptAfter = Double.NEGATIVE_INFINITY;
@@ -105,17 +118,6 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
         worker.execute(() -> {
             active = id;
             acceptAfter = start;
-            if (detector != null) detector.resume();
-        });
-    }
-
-    void identify(boolean drill) {
-        int id = ++generation;
-        worker.execute(() -> {
-            pairing = true;
-            this.drill = drill;
-            if (detector != null) detector.reset();
-            active = id;
         });
     }
 
@@ -163,7 +165,8 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
         }, owner.getMainExecutor());
     }
 
-    void aim() { aiming = true; fallback = true; }
+    void aim() { aim(false); }
+    void aim(boolean drill) { this.drill=drill; aiming = true; fallback = true; }
     boolean available() { return !closed && !processing && !fallback; }
 
     static float depth(android.media.Image map,double x,double y) {
@@ -215,9 +218,9 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
                 if (detector==null) detector=new Sight.Detector(owner.getApplicationContext());
                 int id=active;
                 Bitmap cameraFrame=rgb(w,h,step,rotation);
-                Sight sight=detector.detect(cameraFrame,captured,pairing,false);
+                checkLight(cameraFrame,captured);
+                Sight sight=detector.detect(cameraFrame,captured,false);
                 lastAnalyzed=captured;
-                if (sight.verified()) pairing=false;
                 double torso=0;
                 if (sight.shoulder()!=null && dw>0) {
                     double x=sight.shoulder().x, y=sight.shoulder().y+sight.span()*sight.aspect()*.18;
@@ -284,9 +287,9 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
                     int step=sampleStep(frame.getWidth(),frame.getHeight());
                     Bitmap input=step==1 ? frame : Bitmap.createScaledBitmap(frame,
                             frame.getWidth()/step,frame.getHeight()/step,true);
-                    Sight sight = detector.detect(input,captured,pairing,drill);
+                    checkLight(input,captured);
+                    Sight sight = detector.detect(input,captured,drill);
                     lastAnalyzed=captured;
-                    if (sight.verified()) pairing = false;
                     main.post(() -> { if (!closed && generation == id) listener.sample(sight); });
                 }
             } finally {
