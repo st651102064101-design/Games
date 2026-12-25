@@ -204,18 +204,29 @@ public class HudTest {
                     Thread.sleep(240);
                     activity.onActivity(owner -> {
                         Bitmap pixels=texture[0].getBitmap(960,480);
-                        int hot=0;
-                        for (int y=150;y<325;y++) for (int x=365;x<545;x++) {
+                        // The wood on the handguard also reflects orange light.
+                        // Count fire in front of the band, then brass well to the
+                        // right of the optic. A stale frame must fail either test.
+                        int hot=0,brass=0;
+                        for (int y=150;y<325;y++) for (int x=365;x<890;x++) {
                             int c=pixels.getPixel(x,y);
-                            if ((c>>>24)>85 && ((c>>16)&255)>193 && ((c>>8)&255)>92) hot++;
+                            if ((c>>>24)>85 && ((c>>16)&255)>193 && ((c>>8)&255)>92) {
+                                if (x<510) hot++;
+                                if (x>=668) brass++;
+                            }
                         }
                         if ("yes".equals(InstrumentationRegistry.getArguments().getString("render"))) {
                             try (var out=new FileOutputStream(new File(owner.getCacheDir(),"burst-"+Math.round(1000*dt)+".png"))) {
                                 pixels.compress(Bitmap.CompressFormat.PNG,100,out);
                             } catch(IOException e) { throw new AssertionError(e); }
                         }
-                        if (dt==.012 || dt==.116) assertTrue("no flash at "+dt+", pixels "+hot,hot>9);
-                        if (dt==.58) assertTrue("flash should have cleared",hot<5);
+                        if (dt==.012 || dt==.116) assertTrue("no flash at "+dt+", pixels "+hot,hot>90);
+                        if (dt==.068 || dt==.198) assertTrue("only the tracer should remain at "+dt,hot<25);
+                        if (dt==.198) assertTrue("missing ejected brass, pixels "+brass,brass>40);
+                        if (dt==.58) {
+                            assertTrue("flash should have cleared, pixels "+hot,hot<5);
+                            assertTrue("casings should have cleared, pixels "+brass,brass<5);
+                        }
                         pixels.recycle();
                     });
                 }
