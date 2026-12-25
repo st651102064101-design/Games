@@ -9,8 +9,8 @@ android {
         applicationId 'design.st651102064101.games.popback'
         minSdk 28
         targetSdk 35
-        versionCode 10
-        versionName '0.6.0'
+        versionCode 11
+        versionName '0.6.1'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     compileOptions {
@@ -19,6 +19,7 @@ android {
     }
     sourceSets.main {
         assets.srcDir layout.buildDirectory.dir('popback/assets')
+        assets.srcDir layout.buildDirectory.dir('popback/materials')
         res.srcDir layout.buildDirectory.dir('popback/res')
     }
     androidResources { noCompress += 'task' }
@@ -55,7 +56,12 @@ tasks.register('copyPortrait', Sync) {
     include 'creator.png'
     into layout.buildDirectory.dir('popback/res/drawable-nodpi')
 }
-preBuild.dependsOn 'fetchPose', 'copyEffects', 'copyPortrait'
+tasks.register('copyMaterials', Sync) {
+    from '../../ios/Popback/Resources'
+    include 'FieldKit.png'
+    into layout.buildDirectory.dir('popback/materials')
+}
+preBuild.dependsOn 'copyMaterials', 'fetchPose', 'copyEffects', 'copyPortrait'
 
 dependencies {
     implementation "com.google.ar:core:1.48.0"

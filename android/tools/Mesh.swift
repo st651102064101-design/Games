@@ -1,10 +1,10 @@
-// Vertex stream: position (3 x int16), unit normal, base RGB and animation group.
+// Vertex stream: position (3 x int16), unit normal, RGB, joint, finish, UV (2 x uint16).
 // Keep vertices indexed within each batch so OpenGL ES 2 devices need no extensions.
 let destination = URL(fileURLWithPath:CommandLine.arguments[1])
 struct Batch {
     var vertices = Data()
     var elements = [UInt16]()
-    var count:Int { vertices.count/16 }
+    var count:Int { vertices.count/18 }
 }
 func pack(_ root:SCNNode,_ name:String,_ rig:Rig?) throws {
     var batches = [Batch]()
@@ -24,11 +24,19 @@ func pack(_ root:SCNNode,_ name:String,_ rig:Rig?) throws {
         defer { for child in node.childNodes { visit(child,id) } }
         guard let geo=node.geometry, let mat=geo.firstMaterial,
               let positions=geo.sources(for:.vertex).first,let normals=geo.sources(for:.normal).first,
-              mat.transparency>0.2 else { return }
+              mat.transparency>0.2 || mat.name=="blur" else { return }
         if batch.count+positions.vectorCount>65535 { batches.append(batch);batch=Batch() }
         let base=batch.count
         var color=SIMD3<Float>(repeating:0.2)
-        if let s=mat.name {
+        let coords=geo.sources(for:.texcoord).first
+        let finish:UInt8
+        switch mat.name {
+        case "kit.fabric": finish=1
+        case "kit.metal": finish=2
+        case "blur": finish=4
+        default: finish=mat.lightingModel == .constant ? 3 : 0
+        }
+        if let s=mat.name, s.contains(",") {
             let rgb=s.split(separator:",").compactMap { Float($0) }
             if rgb.count==3 { color=SIMD3(rgb[0],rgb[1],rgb[2]) }
         } else if let value=(mat.diffuse.contents as? NSColor)?.usingColorSpace(.sRGB) {
@@ -41,7 +49,7 @@ func pack(_ root:SCNNode,_ name:String,_ rig:Rig?) throws {
                     return s.bytesPerComponent==4 ? bytes.loadUnaligned(fromByteOffset:offset,as:Float.self) :
                         Float(bytes.loadUnaligned(fromByteOffset:offset,as:Double.self))
                 }
-                return SIMD3(v(0),v(1),v(2))
+                return SIMD3(v(0),v(1),s.componentsPerVector>2 ? v(2) : 0)
             }
         }
         // SceneKit stores some parametric primitives as reusable unit meshes.
@@ -72,7 +80,16 @@ func pack(_ root:SCNNode,_ name:String,_ rig:Rig?) throws {
                 batch.vertices.append(UInt8(bitPattern:Int8(clamping:Int(n[k].isFinite ? n[k]*127:0))))
             }
             for k in 0..<3 { batch.vertices.append(UInt8(clamping:Int(color[k]*255))) }
-            batch.vertices.append(contentsOf:[UInt8(id),0,0,0])
+            batch.vertices.append(contentsOf:[UInt8(id),finish])
+            if finish==1 || finish==2 {
+                guard let coords, coords.vectorCount==positions.vectorCount else { fatalError("Missing UV coordinates") }
+                let uv=read(coords,i)
+                for k in 0...1 {
+                    precondition(uv[k]>=0 && uv[k]<=1)
+                    var value=UInt16((uv[k]*65535).rounded()).littleEndian
+                    withUnsafeBytes(of:&value) { batch.vertices.append(contentsOf:$0) }
+                }
+            } else { batch.vertices.append(contentsOf:[0,0,0,0]) }
         }
         for element in geo.elements {
             let stride=element.bytesPerIndex

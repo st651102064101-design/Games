@@ -7,6 +7,7 @@ trap 'unlink "$dir/main.swift"; unlink "$dir/export"; rmdir "$dir"' EXIT
     echo 'import SceneKit'
     echo 'import AppKit'
     echo 'typealias UIColor = NSColor'
+    cat ../ios/Popback/App/FieldKit.swift
     sed -n '/^enum Weapon:/,/^}/p; /^enum HitZone:/,/^}/p' ../ios/Popback/Core/Duel.swift
     sed -n '/    final class Rig {/,/    func makeCoordinator/{/    func makeCoordinator/!p;}' ../ios/Popback/App/Blaster.swift
     sed -n '/^enum DroneModel/,$p' ../ios/Popback/App/Blaster.swift

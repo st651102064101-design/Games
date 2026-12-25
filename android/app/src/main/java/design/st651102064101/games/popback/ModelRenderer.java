@@ -3,6 +3,8 @@ package design.st651102064101.games.popback;
 import android.content.res.AssetManager;
 import static android.opengl.GLES20.*;
 import android.opengl.Matrix;
+import android.opengl.GLUtils;
+import android.graphics.BitmapFactory;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -14,15 +16,20 @@ import java.util.zip.GZIPInputStream;
 final class ModelRenderer {
     private static final String VERTEX="""
         attribute vec3 position, normal, color;
-        attribute float part;
+        attribute float part, finish;
+        attribute vec2 uv;
         uniform mat4 projection, model, joint;
         uniform vec4 pose;
         uniform int kind;
         varying vec3 N,V,C,L;
+        varying highp vec2 texCoord;
+        varying mediump float surface;
         void main() {
             vec3 p=position/16000.0;
             vec3 n=normal;
             L=p;
+            texCoord=uv;
+            surface=finish;
             if (kind==0) {
                 if (part==1.0) p.z+=0.088*pose.x;
                 if (part==2.0) {
@@ -54,7 +61,10 @@ final class ModelRenderer {
         """;
     private static final String FRAGMENT="""
         precision mediump float;
+        uniform sampler2D fieldKit;
         varying vec3 N,V,C,L;
+        varying highp vec2 texCoord;
+        varying mediump float surface;
         uniform int kind;
         void main() {
             vec3 n=normalize(N), v=normalize(V);
@@ -70,10 +80,15 @@ final class ModelRenderer {
                     +vec3(0.46,0.57,0.71)*max(0.0,dot(n,rim));
             float textureTone=mix(0.91+0.25*pebbles+0.14*weave,0.96+0.13*pebbles,metal);
             vec3 base=C*light*textureTone+vec3(0.064+0.26*metal)*gloss+vec3(0.12,0.14,0.16)*edge;
-            if (kind==0 && C.g>C.b*1.6 && C.g>0.8) base=C;
+            if (surface>0.5 && surface<2.5) {
+                vec3 albedo=texture2D(fieldKit,texCoord).rgb;
+                float highlight=surface>1.5 ? 0.19 : 0.035;
+                base=albedo*(vec3(0.83)+light*0.20)+gloss*highlight+edge*0.022;
+            }
+            if (surface>2.5 && surface<3.5) base=C;
             if (kind==2) base=vec3(1.0,0.65,0.14)+0.58*abs(dot(n,v));
             if (kind==3) base=vec3(0.17,0.19,0.12)*light+0.13*gloss;
-            gl_FragColor=vec4(base,1.0);
+            gl_FragColor=surface>3.5 ? vec4(0.011,0.012,0.014,0.16):vec4(base,1.0);
         }
         """;
     private final AssetManager assets;
@@ -98,7 +113,7 @@ final class ModelRenderer {
         int program=glCreateProgram();
         glAttachShader(program,shader(GL_VERTEX_SHADER,VERTEX));
         glAttachShader(program,shader(GL_FRAGMENT_SHADER,FRAGMENT));
-        String[] inputs={"position","normal","color","part"};
+        String[] inputs={"position","normal","color","part","finish","uv"};
         for (int i=0;i<inputs.length;i++) glBindAttribLocation(program,i,inputs[i]);
         glLinkProgram(program);
         int[] ok=new int[1];
@@ -111,10 +126,29 @@ final class ModelRenderer {
         uJoint=glGetUniformLocation(program,"joint");
         uPose=glGetUniformLocation(program,"pose");
         uKind=glGetUniformLocation(program,"kind");
+        // The image is NPOT. GLES 2 requires clamp + non-mipmapped filtering.
+        try (var stream=assets.open("FieldKit.png")) {
+            var kit=BitmapFactory.decodeStream(stream);
+            if (kit==null) throw new IllegalStateException("Missing field kit texture");
+            int[] handles=new int[1];
+            glGenTextures(1,handles,0);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D,handles[0]);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+            GLUtils.texImage2D(GL_TEXTURE_2D,0,kit,0);
+            kit.recycle();
+            glUniform1i(glGetUniformLocation(program,"fieldKit"),0);
+        } catch (IOException e) { throw new IllegalStateException("Field kit",e); }
         glEnable(GL_DEPTH_TEST);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
         glClearColor(0,0,0,0);
     }
 
+    private static final int STRIDE=18;
     private record Batch(int vertices,int indices,int count) {}
     private final class Mesh {
         private final Batch[] batches;
@@ -132,8 +166,8 @@ final class ModelRenderer {
                     int[] buffers=new int[2];
                     glGenBuffers(2,buffers,0);
                     glBindBuffer(GL_ARRAY_BUFFER,buffers[0]);
-                    glBufferData(GL_ARRAY_BUFFER,vertices*16,input,GL_STATIC_DRAW);
-                    input.position(input.position()+vertices*16);
+                    glBufferData(GL_ARRAY_BUFFER,vertices*STRIDE,input,GL_STATIC_DRAW);
+                    input.position(input.position()+vertices*STRIDE);
                     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,buffers[1]);
                     glBufferData(GL_ELEMENT_ARRAY_BUFFER,count*2,input,GL_STATIC_DRAW);
                     input.position(input.position()+count*2);
@@ -148,10 +182,12 @@ final class ModelRenderer {
             for (Batch b:batches) {
                 glBindBuffer(GL_ARRAY_BUFFER,b.vertices);
                 glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,b.indices);
-                glVertexAttribPointer(0,3,GL_SHORT,false,16,0);
-                glVertexAttribPointer(1,3,GL_BYTE,true,16,6);
-                glVertexAttribPointer(2,3,GL_UNSIGNED_BYTE,true,16,9);
-                glVertexAttribPointer(3,1,GL_UNSIGNED_BYTE,false,16,12);
+                glVertexAttribPointer(0,3,GL_SHORT,false,STRIDE,0);
+                glVertexAttribPointer(1,3,GL_BYTE,true,STRIDE,6);
+                glVertexAttribPointer(2,3,GL_UNSIGNED_BYTE,true,STRIDE,9);
+                glVertexAttribPointer(3,1,GL_UNSIGNED_BYTE,false,STRIDE,12);
+                glVertexAttribPointer(4,1,GL_UNSIGNED_BYTE,false,STRIDE,13);
+                glVertexAttribPointer(5,2,GL_UNSIGNED_SHORT,true,STRIDE,14);
                 glDrawElements(GL_TRIANGLES,b.count,GL_UNSIGNED_SHORT,0);
             }
         }
@@ -198,14 +234,14 @@ final class ModelRenderer {
             rotate(model,.36f*wind-.46f*reach,.18f,-.22f-.22f*reach);
         } else {
             if (rifle) {
-                Matrix.translateM(model,0,.289f*hip,-.222f-.078f*hip,-1.63f-.09f*hip);
+                Matrix.translateM(model,0,.247f*hip,-.222f-.068f*hip,-1.60f-.16f*hip);
                 rotate(model,.061f*hip,.239f*hip,.016f*hip);
             } else {
-                Matrix.translateM(model,0,.191f*hip,-.131f-.052f*hip,-1.295f-.185f*hip);
-                rotate(model,.048f*hip,.218f*hip,-.024f*hip);
+                Matrix.translateM(model,0,0,-.17f,-1.36f-.13f*hip);
             }
-            Matrix.translateM(model,0,.208f*tilt,.198f*tilt+.017f*kick,.058f*kick-.233f*tilt);
-            rotate(model,.045f*tilt+.106f*kick,.6f*tilt+.009f*kick,.34f*tilt+.018f*kick);
+            float snap=smooth(r,.55,.60)-smooth(r,.60,.67);
+            Matrix.translateM(model,0,.139f*tilt,.142f*tilt+.022f*snap+.017f*kick,.058f*kick-.233f*tilt);
+            rotate(model,.045f*tilt+.106f*kick,.45f*tilt+.009f*kick,.21f*tilt+.018f*kick);
         }
         Matrix.setIdentityM(joint,0);
         Matrix.translateM(joint,0,-.056f*hand,-.247f*hand-.352f*drop,(rifle?.598f:.139f)*hand+.11f*drop);
@@ -244,7 +280,7 @@ final class ModelRenderer {
         Matrix.setIdentityM(model,0);
         Matrix.translateM(model,0,(f.bots()[i]-f.width()/2)*units,(f.height()/2-f.bots()[i+1])*units,-2);
         Matrix.scaleM(model,0,scale,scale,scale);
-        rotate(model,0,1.1f+.25f*(float)Math.sin(f.now()+i),.075f*(float)Math.cos(f.now()*1.2+i));
+        rotate(model,.12f,.43f+.16f*(float)Math.sin(f.now()+i),-.04f+.065f*(float)Math.cos(f.now()*1.2+i));
         // In hull coordinates the player's eye is inverse(model) * [0,0,0,1].
         // Swing the local -X barrel around the undercarriage, independent of yaw.
         Matrix.invertM(inverse,0,model,0);
@@ -255,7 +291,7 @@ final class ModelRenderer {
         float degrees=(float)Math.toDegrees(Math.acos(Math.max(-1,Math.min(1,-x/len))));
         Matrix.rotateM(joint,0,degrees,0,z==0 && y==0 ? 1:z,-y);
         Matrix.translateM(joint,0,0,.081f,0);
-        glUniform4f(uPose,0,0,0,(float)((f.now()*62)%(Math.PI*2)));
+        glUniform4f(uPose,0,0,0,(float)((f.now()*29)%(Math.PI*2)));
         drone.draw(1);
     }
 }

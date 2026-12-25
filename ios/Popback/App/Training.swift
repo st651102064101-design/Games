@@ -231,7 +231,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
             }
             if let hull = node.childNode(withName:"aircraft",recursively:false) {
                 hull.eulerAngles.y = 0.43 + 0.16*sin(t*speed+offset)
-                hull.eulerAngles.z = 0.07 + 0.075*cos(t*speed+offset)
+                hull.eulerAngles.z = -0.04 + 0.065*cos(t*speed+offset)
                 DroneModel.spin(hull,t*29+offset)
                 if let gun=hull.childNode(withName:"turret",recursively:false), let eye=view.pointOfView?.simdWorldPosition {
                     let goal=round.attacking==i && orb != nil ? destination:eye

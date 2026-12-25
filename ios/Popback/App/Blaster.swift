@@ -78,11 +78,11 @@ struct Blaster: UIViewRepresentable {
                 rack.position = SCNVector3(0.29,-0.24,-1.41)
                 rack.eulerAngles = SCNVector3(0,0.18,-0.22)
             } else if rifle {
-                rack.position = aim ? SCNVector3(0,-0.222,-1.63) : SCNVector3(0.289,-0.30,-1.72)
+                rack.position = aim ? SCNVector3(0,-0.222,-1.60) : SCNVector3(0.247,-0.29,-1.76)
                 rack.eulerAngles = aim ? SCNVector3(0,0,0) : SCNVector3(0.061,0.239,0.016)
             } else {
-                rack.position = aim ? SCNVector3(0,-0.131,-1.295) : SCNVector3(0.191,-0.183,-1.48)
-                rack.eulerAngles = aim ? SCNVector3(0,0,0) : SCNVector3(0.048,0.218,-0.024)
+                rack.position = aim ? SCNVector3(0,-0.17,-1.36) : SCNVector3(0,-0.17,-1.49)
+                rack.eulerAngles = SCNVector3Zero
             }
         }
         init(carbine: Bool = false, item:Weapon? = nil) {
@@ -114,9 +114,6 @@ struct Blaster: UIViewRepresentable {
             let machined = paint(UIColor(white:0.31,alpha:1),gloss:0.60)
             Self.surface(steel,SIMD3(0.255,0.275,0.31),2)
             Self.surface(polymer,SIMD3(0.17,0.18,0.195),0)
-            let white = paint(.white)
-            let dot = paint(UIColor(red:0.76,green:1,blue:0.38,alpha:1))
-            dot.lightingModel = .constant
 
             @discardableResult
             func block(_ m: SCNMaterial, _ x: Float, _ y: Float, _ z: Float,
@@ -130,15 +127,6 @@ struct Blaster: UIViewRepresentable {
                 (parent ?? model).addChildNode(n)
                 return n
             }
-            func disc(_ m: SCNMaterial, _ x: Float, _ y: Float, _ z: Float, _ radius: CGFloat) {
-                let cylinder = SCNCylinder(radius:radius,height:0.004)
-                cylinder.materials = [m]
-                let n = SCNNode(geometry:cylinder)
-                n.eulerAngles.x = .pi/2
-                n.position = SCNVector3(x,y,z)
-                slide.addChildNode(n)
-            }
-
             let bronze = paint(UIColor(red:0.57,green:0.36,blue:0.16,alpha:1),gloss:0.57)
             if weapon != .grenade {
                 let barrel=SCNCylinder(radius:carbine ? 0.043:0.032,height:carbine ? 0.105:0.055)
@@ -151,18 +139,10 @@ struct Blaster: UIViewRepresentable {
                 block(grooves,0,-0.046,-0.04,0.144,0.024,0.752,0.006)
                 block(steel,0,0.022,-0.041,0.155,0.132,0.792,0.018,slide)
                 block(steel,0,0.077,-0.041,0.122,0.028,0.768,0.011,slide)
-                block(carbon,0,0.015,0.352,0.119,0.116,0.018,0.009,slide)
-                block(grooves,0,0.018,0.361,0.093,0.09,0.008,0.004,slide)
-                block(steel,0,0.018,0.365,0.083,0.081,0.007,0.003,slide)
-                for j in 0..<6 {
-                    block(carbon,0,-0.009+Float(j)*0.011,0.369,0.077,0.004,0.003,0.001,slide)
-                }
+                if !carbine { FieldKit.receiver(slide,long:false) }
                 block(grooves,0.013,0.088,0.005,0.105,0.012,0.173,0.005,slide)
                 block(machined,0.014,0.09,0.002,0.094,0.009,0.151,0.004,slide)
-                block(carbon,0,0.098,0.277,0.134,0.021,0.081,0.005,slide)
-                for s: Float in [-1,1] {
-                    block(carbon,0.042*s,0.117,0.288,0.048,0.043,0.053,0.006,slide)
-                    disc(white,0.042*s,0.121,0.315,0.009)
+                for s:Float in [-1,1] {
                     block(machined,s*0.076,-0.029,-0.041,0.002,0.003,0.737,0.001,slide)
                     for j in 0..<14 {
                         let start: Float = j < 6 ? -0.373 : 0.144
@@ -171,18 +151,6 @@ struct Blaster: UIViewRepresentable {
                         block(steel,s*0.08,0.023,z+0.009,0.006,0.094,0.007,0.002,slide).eulerAngles.x = -0.23
                     }
                 }
-                block(carbon,0,0.108,-0.379,0.025,0.045,0.061,0.005,slide)
-                disc(dot,0,0.118,-0.348,0.009)
-
-                // Edge rails, dovetail, rear fasteners and copper witness marks.
-                for side:Float in [-1,1] {
-                    block(machined,side*0.068,0.082,-0.043,0.004,0.006,0.723,0.002,slide)
-                    block(steel,side*0.058,0.016,0.365,0.008,0.084,0.008,0.002,slide)
-                    disc(machined,side*0.032,0.046,0.369,0.008)
-                    block(grooves,side*0.032,0.046,0.372,0.011,0.003,0.002,0.001,slide).eulerAngles.z = 0.52
-                }
-                block(bronze,0,0.048,0.374,0.014,0.013,0.004,0.002,slide)
-                block(steel,0,-0.040,0.363,0.132,0.013,0.018,0.004,slide)
                 for j in 0..<8 {
                     block(carbon,0,0.091,0.101+Float(j)*0.014,0.07,0.002,0.005,0.001,slide)
                 }
@@ -224,23 +192,16 @@ struct Blaster: UIViewRepresentable {
             // has an independent axis, so the wrist follows the magazine on reload.
             let leather = paint(UIColor(red:0.092,green:0.105,blue:0.124,alpha:1),gloss:0.29)
             let pad = paint(UIColor(red:0.153,green:0.167,blue:0.18,alpha:1),gloss:0.2)
-            let cloth = paint(UIColor(red:0.24,green:0.295,blue:0.307,alpha:1),gloss:0.08)
-            let seam = paint(UIColor(red:0.16,green:0.193,blue:0.201,alpha:1),gloss:0.09)
             let sand = paint(UIColor(red:0.56,green:0.47,blue:0.32,alpha:1),gloss:0.18)
             let liner = paint(UIColor(red:0.34,green:0.30,blue:0.22,alpha:1),gloss:0.13)
             Self.surface(leather,SIMD3(0.165,0.175,0.198),0,2.0)
             Self.surface(pad,SIMD3(0.26,0.268,0.28),1,1.6)
             Self.surface(sand,SIMD3(0.51,0.433,0.33),2)
             let gloveStitch = paint(UIColor(red:0.36,green:0.37,blue:0.36,alpha:1),gloss:0.1)
-            let clothSand = paint(.white,gloss:0.11)
-            Self.surface(cloth,SIMD3(0.20,0.275,0.31),1,2.6)
-            Self.surface(clothSand,SIMD3(0.44,0.38,0.28),1,2.5)
             if weapon == .m16 { Self.surface(sand,SIMD3(0.16,0.19,0.18),2) }
             if weapon == .smg { Self.surface(sand,SIMD3(0.215,0.24,0.285),2) }
             if weapon == .shotgun { Self.surface(sand,SIMD3(0.37,0.21,0.135),1) }
             if weapon == .compact { Self.surface(steel,SIMD3(0.48,0.5,0.53),2); slide.simdScale.z = 0.87 }
-            let textile = carbine ? clothSand : cloth
-            let fold = carbine ? liner : seam
             model.addChildNode(support)
             typealias V = SIMD3<Float>
             func limb(_ parent:SCNNode, _ mat:SCNMaterial, _ start:V, _ end:V, _ r:Float, _ tip:Float) {
@@ -263,139 +224,30 @@ struct Blaster: UIViewRepresentable {
                 n.simdEulerAngles.z = lean
                 parent.addChildNode(n)
             }
-            // Anatomical cross-sections, with a continuous wrist and eased cuff.
-            // Work in the plane perpendicular to the arm axis, with creases in the cloth.
-            func loft(_ parent:SCNNode, _ mat:SCNMaterial, _ sections:[(V,Float,Float)], _ folds:Bool = false) {
-                let around = 40
-                var vertices = [SCNVector3](), normals = [SCNVector3](), uv = [CGPoint](), indices = [Int32]()
-                let axis = simd_normalize(sections.last!.0 - sections.first!.0)
-                let east = simd_normalize(simd_cross(V(0,1,0),axis))
-                let up = simd_normalize(simd_cross(axis,east))
-                for (i,ring) in sections.enumerated() {
-                    for j in 0...around {
-                        let t = Float(j)*2*Float.pi/Float(around)
-                        let ripple = sin(t*3+Float(i)*0.63)*0.045+cos(t*5-Float(i)*0.91)*0.025
-                        let dx = sin(t)*ring.1, dy = cos(t)*ring.2
-                        let v = ring.0 + (east*dx+up*dy)*(folds ? (1+ripple) : 1)
-                        vertices.append(SCNVector3(v))
-                        uv.append(CGPoint(x:Double(j)/Double(around),y:Double(i)/Double(sections.count-1)))
-                        if j<around && i<sections.count-1 {
-                            let k = Int32(i*(around+1)+j), l = k+Int32(around+1)
-                            indices.append(contentsOf:[k,l,k+1,k+1,l,l+1])
-                        }
-                    }
+            FieldKit.sleeve(model,support:false,long:carbine)
+            if weapon != .grenade {
+                FieldKit.sleeve(support,support:true,long:carbine)
+                if !carbine {
+                    rounded(support,leather,V(-0.112,-0.34,0.25),V(0.107,0.215,0.10),0.07)
                 }
-                for i in sections.indices {
-                    let first=i*(around+1)
-                    for j in 0...around {
-                        let next=vertices[first+(j+1)%around], prior=vertices[first+(j+around-1)%around]
-                        let back=vertices[max(0,i-1)*(around+1)+j], fore=vertices[min(i+1,sections.count-1)*(around+1)+j]
-                        let n = simd_normalize(simd_cross(V(fore)-V(back),V(next)-V(prior)))
-                        normals.append(SCNVector3(n))
-                    }
-                }
-                let geo = SCNGeometry(sources:[SCNGeometrySource(vertices:vertices),SCNGeometrySource(normals:normals),
-                                                SCNGeometrySource(textureCoordinates:uv)],
-                                      elements:[SCNGeometryElement(indices:indices,primitiveType:.triangles)])
-                geo.materials = [mat]
-                parent.addChildNode(SCNNode(geometry:geo))
-            }
-            func arm(_ parent:SCNNode, _ wrist:V, _ elbow:V) {
-                let axis=simd_normalize(elbow-wrist)
-                func pt(_ t:Float) -> V { wrist+axis*t }
-                loft(parent,leather,[(pt(-0.14),0.134,0.152),(pt(-0.065),0.156,0.149),(pt(0.024),0.146,0.127),
-                                     (pt(0.082),0.148,0.13),(pt(0.16),0.16,0.135)])
-                for i in 0..<4 {
-                    let f = 0.018+Float(i)*0.01
-                    limb(parent,carbon,pt(f),pt(f+0.006),0.149,0.15)
-                }
-                limb(parent,grooves,pt(0.06),pt(0.158),0.164,0.163)
-                limb(parent,pad,pt(0.073),pt(0.143),0.168,0.167)
-                for off:Float in [0.077,0.134] { limb(parent,gloveStitch,pt(off),pt(off+0.003),0.169,0.169) }
-                limb(parent,fold,pt(0.146),pt(0.194),0.171,0.178)
-                var sleeve = [(V,Float,Float)]()
-                for j in 0...26 {
-                    let n=Float(j)
-                    let dist:Float=0.165+n*0.033
-                    let radius:Float=0.178+0.075*dist+sin(n*1.86)*0.011
-                    sleeve.append((pt(dist),radius,radius*0.94))
-                }
-                sleeve.append((elbow,0.258,0.23))
-                loft(parent,textile,sleeve,true)
-            }
-            // Back of the firing hand curves around the tang, covering the grip.
-            let right = V(0.148,-0.384,0.482)
-            arm(model,right,V(0.90,-1.17,1.26))
-            loft(model,leather,[(V(0.064,-0.246,0.16),0.127,0.127),
-                                (V(0.066,-0.254,0.255),0.174,0.15),
-                                (V(0.075,-0.251,0.326),0.194,0.164),
-                                (V(0.094,-0.267,0.398),0.199,0.176),
-                                (V(0.12,-0.304,0.46),0.172,0.159),
-                                (right,0.147,0.126),(right+V(0.066,-0.068,0.079),0.14,0.12)])
-            // Overlapping thumb panels, reinforced welts and two lines of saddle stitch.
-            rounded(model,leather,V(0.048,-0.207,0.401),V(0.154,0.100,0.099),0.17)
-            rounded(model,pad,V(-0.051,-0.181,0.376),V(0.084,0.062,0.103),0.28)
-            for i in 0..<14 {
-                let t = Float(i)/14
-                let v = V(0.013+0.173*t,-0.226-0.127*t,0.484+0.041*t)
-                limb(model,gloveStitch,v,v+V(0.008,-0.006,0.002),0.0025,0.0025)
-            }
-            for j in 0..<4 {
-                let t=Float(j)
-                let n=block(pad,0.145+t*0.009,-0.216-0.031*t,0.483+0.012*t,0.119,0.024,0.014,0.007)
-                n.eulerAngles=SCNVector3(-0.35,0.22,-0.5)
-            }
-            rounded(model,leather,V(-0.059,-0.194,0.34),V(0.085,0.073,0.092),0.28)
-            for j in 0..<3 {
-                let t=Float(j)
-                limb(model,pad,V(-0.103,-0.171-t*0.017,0.416),V(-0.074,-0.193-t*0.017,0.465),0.008,0.012)
             }
             for j in 0..<3 {
-                let x = Float(j)*0.048
-                let line=block(pad,0.105+x,-0.145-x*0.3,0.407-x*0.06,0.037,0.03,0.123,0.012)
-                line.eulerAngles = SCNVector3(0.53,0.24,-0.27)
+                let f=Float(j)
+                rounded(model,leather,V(0.079,-0.221-f*0.074,0.149+f*0.019),V(0.069,0.043,0.132),0.09)
             }
-            for j in 0..<13 {
-                let t = Float(j)/12
-                let v=V(-0.07+0.144*t,-0.174-0.112*t,0.476+0.04*t)
-                limb(model,gloveStitch,v,v+V(0.007,-0.006,0.002),0.0023,0.0023)
-            }
-            for j in 0..<3 {
-                let f = Float(j)
-                rounded(model,leather,V(0.096,-0.227-f*0.078,0.154+f*0.022),V(0.078,0.049,0.125),0.06)
-                rounded(model,pad,V(0.145,-0.22-f*0.077,0.185+f*0.022),V(0.04,0.033,0.077))
-            }
-            // Segmented wrist protection and inset seams seen from the player's eye.
-            for j in 0..<6 {
-                let t=Float(j)/5
-                let v=V(0.13+0.17*t,-0.26-0.16*t,0.58+0.17*t)
-                let panel=block(pad,v.x,v.y,v.z,0.20,0.025,0.038,0.012)
-                panel.simdEulerAngles=V(0.74,-0.42,0.28)
-                for k in 0..<8 {
-                    let q=Float(k)/7
-                    let p=v+V(0.155*q-0.08,0.05*q-0.012,0.065*q-0.017)
-                    limb(model,gloveStitch,p,p+V(0.01,0.004,0.005),0.0024,0.0024)
-                }
-            }
+            // Thumb runs along the support side, across the upper grip.
+            rounded(model,leather,V(-0.093,-0.165,0.227),V(0.054,0.061,0.155),-0.13)
+            rounded(model,leather,V(-0.097,-0.172,0.124),V(0.046,0.048,0.111),-0.1)
             model.addChildNode(finger)
             rounded(finger,leather,V(0.101,-0.153,0.040),V(0.041,0.039,0.124))
             limb(finger,leather,V(0.102,-0.152,-0.048),V(0.046,-0.163,-0.082),0.039,0.035)
             limb(finger,pad,V(0.046,-0.163,-0.082),V(0.008,-0.17,-0.031),0.036,0.031)
-            rounded(model,leather,V(-0.104,-0.208,0.261),V(0.061,0.062,0.162))
-            let z: Float = carbine ? -0.35 : 0.125
-            rounded(support,leather,V(-0.125,-0.304,z),V(0.134,0.178,0.155),-0.44)
-            arm(support,V(-0.204,-0.334,z+0.105),V(-0.87,-1.15,z+0.88))
-            rounded(support,pad,V(-0.204,-0.277,z+0.054),V(0.06,0.119,0.106),-0.48)
-            rounded(support,leather,V(-0.145,-0.193,z-0.089),V(0.058,0.057,0.159),-0.18)
+            let z: Float = carbine ? -0.35 : 0.122
             for j in 0..<4 {
                 let f=Float(j)
-                let at=V(-0.098,-0.248-f*0.059,z-0.11+f*0.018)
-                rounded(support,leather,at,V(0.119,0.042,0.074),0.27)
-                rounded(support,pad,at+V(-0.083,0.007,-0.009),V(0.043,0.033,0.060))
+                let at=V(-0.082,-0.235-f*0.065,z-0.09+f*0.015)
+                rounded(support,leather,at,V(0.132,0.044,0.071),0.19)
             }
-            rounded(support,leather,V(-0.152,-0.225,z+0.048),V(0.119,0.113,0.148),-0.16)
-            rounded(support,pad,V(-0.187,-0.2,z+0.069),V(0.080,0.08,0.121),-0.15)
-            rounded(support,leather,V(-0.145,-0.15,z-0.036),V(0.062,0.049,0.154),0.14)
             if weapon == .grenade {
                 model.addChildNode(thrown)
                 support.isHidden = true
@@ -416,9 +268,7 @@ struct Blaster: UIViewRepresentable {
             if carbine {
                 slide.isHidden = true
                 block(sand,0,0.02,-0.18,0.185,0.177,1.10,0.02)
-                block(grooves,0,0,0.375,0.147,0.13,0.014,0.01)
-                block(steel,0,0,0.388,0.13,0.11,0.019,0.008)
-                for j in 0..<6 { block(carbon,0,-0.037+Float(j)*0.015,0.4,0.103,0.008,0.011) }
+                FieldKit.receiver(model,long:true)
                 block(sand,0,0.019,-0.441,0.186,0.169,1.33,0.023)
                 block(liner,0,-0.109,-0.408,0.196,0.101,1.29,0.011)
                 block(carbon,0,-0.186,-0.36,0.134,0.113,0.212,0.016)
@@ -430,7 +280,6 @@ struct Blaster: UIViewRepresentable {
                 for j in 0..<12 {
                     block(grooves,-0.094,0.024,-1.04+Float(j)*0.068,0.009,0.046,0.048,0.004)
                 }
-                block(carbon,0,0.18,-0.986,0.018,0.084,0.027)
                 if weapon == .m16 {
                     for s:Float in [-1,1] {
                         block(steel,s*0.054,0.18,-0.98,0.017,0.098,0.038).simdEulerAngles.z = 0.42*s
@@ -442,18 +291,12 @@ struct Blaster: UIViewRepresentable {
                     block(carbon,0,-0.021,-0.82,0.21,0.23,0.51,0.024)
                 }
                 block(sand,0,-0.084,0.275,0.18,0.114,0.204,0.025)
-                block(carbon,0,0.155,0.004,0.192,0.051,0.19)
-                for sign:Float in [-1,1] { block(carbon,sign*0.086,0.225,0.014,0.029,0.141,0.132,0.011) }
-                block(steel,0,0.29,0.014,0.188,0.025,0.127,0.01)
-                let bead=block(dot,0,0.216,-0.97,0.012,0.01,0.008)
-                bead.name = "front"
                 for j in 0..<4 {
                     let f=Float(j)*0.042
                     block(liner,-0.096,0.019,0.02+f,0.009,0.092,0.016,0.004).eulerAngles.x = -0.34
                 }
                 for sign:Float in [-1,1] {
                     block(liner,sign*0.083,0.073,-0.26,0.026,0.03,1.025,0.013)
-                    block(steel,sign*0.090,0.224,0.076,0.035,0.145,0.02,0.009)
                     for y:Float in [-0.032,0.028] {
                         let pin = SCNCylinder(radius:0.016,height:0.015)
                         pin.materials=[carbon]
@@ -462,9 +305,6 @@ struct Blaster: UIViewRepresentable {
                         n.position=SCNVector3(sign*0.094,y,0.237)
                         model.addChildNode(n)
                     }
-                }
-                for j in 0..<5 {
-                    block(liner,0,-0.022+Float(j)*0.018,0.407,0.088,0.003,0.007)
                 }
                 block(bronze,-0.095,0.06,-0.203,0.01,0.025,0.06)
             }
@@ -478,10 +318,10 @@ struct Blaster: UIViewRepresentable {
                 n.position = pos
                 base.addChildNode(n)
             }
-            light(.omni,490,SCNVector3(-1.6,0.65,-2.2),UIColor(red:0.78,green:0.88,blue:1,alpha:1))
-            light(.ambient,290,SCNVector3Zero,.white)
-            light(.omni,1200,SCNVector3(-1.4,1.9,0.15),UIColor(red:1,green:0.91,blue:0.8,alpha:1))
-            light(.omni,960,SCNVector3(1.8,1.2,-2),UIColor(red:0.72,green:0.83,blue:1,alpha:1))
+            light(.omni,320,SCNVector3(-1.6,0.65,-2.2),UIColor(red:1,green:0.84,blue:0.65,alpha:1))
+            light(.ambient,640,SCNVector3Zero,.white)
+            light(.omni,630,SCNVector3(-1.4,1.9,0.15),UIColor(red:1,green:0.91,blue:0.8,alpha:1))
+            light(.omni,410,SCNVector3(1.8,1.2,-2),UIColor(red:0.72,green:0.83,blue:1,alpha:1))
         }
 
         // The Android renderer follows these same keyframes.
@@ -497,8 +337,8 @@ struct Blaster: UIViewRepresentable {
             var kick:Float = reload ? 0 : smooth(0,0.052)-1.13*smooth(0.052,0.16)+0.13*smooth(0.16,0.27)
             if rifle { kick *= 0.68 }
             let slideKick:Float = reload ? 0 : smooth(0,0.048)-smooth(0.048,0.133)
-            model.simdPosition = V(0.208*tilt,0.198*tilt+0.022*snap+0.017*kick,0.058*kick-0.233*tilt)
-            model.simdEulerAngles = V(0.045*tilt+0.106*kick,0.6*tilt+0.009*kick,0.34*tilt+0.018*kick)
+            model.simdPosition = V(0.139*tilt,0.142*tilt+0.022*snap+0.017*kick,0.058*kick-0.233*tilt)
+            model.simdEulerAngles = V(0.045*tilt+0.106*kick,0.45*tilt+0.009*kick,0.21*tilt+0.018*kick)
             cell.simdPosition = V(0,-0.385*drop,0.114*drop)
             support.simdPosition = V(-0.056*hand,-0.247*hand-0.352*drop,(rifle ? 0.598:0.139)*hand+0.11*drop)
             support.simdEulerAngles = V(0.04*hand,-0.21*hand,0.18*hand)
@@ -597,7 +437,7 @@ enum DroneModel {
     static func build() -> SCNNode {
         let hull = SCNNode()
         hull.name = "aircraft"
-        hull.eulerAngles = SCNVector3(-0.16,0.43,0.07)
+        hull.eulerAngles = SCNVector3(0.12,0.43,-0.04)
         func finish(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ glow: Bool = false) -> SCNMaterial {
             let m = SCNMaterial()
             m.diffuse.contents = UIColor(red:r,green:g,blue:b,alpha:1)
@@ -606,19 +446,24 @@ enum DroneModel {
             m.shininess = 0.48
             return m
         }
-        let olive = finish(0.38,0.34,0.21)
-        let bronze = finish(0.54,0.49,0.32)
+        let olive = finish(0.27,0.25,0.155)
+        let bronze = finish(0.39,0.345,0.211)
         let shade = finish(0.20,0.18,0.11)
         let black = finish(0.065,0.066,0.075)
         let gunmetal = finish(0.14,0.145,0.16)
-        let yellow = finish(0.98,0.81,0.24)
+        let glass = finish(0.065,0.14,0.20)
+        glass.specular.contents = UIColor.white
         let green = finish(0.3,1,0.62,true)
         let blur = finish(0.08,0.08,0.09)
-        blur.transparency = 0.11
+        blur.name = "blur"
+        blur.transparency = 0.16
+        blur.isDoubleSided = true
         blur.writesToDepthBuffer = false
         @discardableResult
         func part(_ shape: SCNGeometry, _ m: SCNMaterial, _ x: Float, _ y: Float, _ z: Float,
                   _ parent: SCNNode? = nil) -> SCNNode {
+            if let cylinder=shape as? SCNCylinder { cylinder.radialSegmentCount = 16 }
+            if let sphere=shape as? SCNSphere { sphere.segmentCount = 18 }
             shape.materials = [m]
             let node = SCNNode(geometry:shape)
             node.position = SCNVector3(x,y,z)
@@ -631,66 +476,124 @@ enum DroneModel {
             let shape = SCNBox(width:w,height:h,length:d,chamferRadius:min(w,h,d)*0.2)
             return part(shape,m,x,y,z,parent)
         }
-        // Faceted belly, canopy and aerial.
-        box(shade,0,0.019,0,0.157,0.052,0.098)
-        box(olive,0,0.042,0,0.205,0.046,0.12)
-        box(bronze,0,0.065,0,0.171,0.015,0.102)
-        box(gunmetal,-0.016,0.074,0,0.089,0.011,0.064)
-        box(olive,-0.105,0.041,0,0.039,0.035,0.09).eulerAngles.z = 0.29
-        box(black,-0.122,0.04,0,0.014,0.021,0.059)
-        part(SCNCone(topRadius:0.005,bottomRadius:0.011,height:0.042),bronze,0.059,0.09,0)
-        part(SCNCylinder(radius:0.017,height:0.006),black,0.059,0.113,0)
+        typealias V = SIMD3<Float>
+        func tube(_ m:SCNMaterial, _ a:V, _ b:V, _ radius:CGFloat) {
+            let center=(a+b)/2
+            let shape=SCNCylinder(radius:radius,height:CGFloat(simd_length(b-a)))
+            let rod=part(shape,m,center.x,center.y,center.z)
+            rod.simdOrientation=simd_quatf(from:V(0,1,0),to:simd_normalize(b-a))
+        }
+        // Armoured fairing and belly. The UV islands follow the panel lines
+        // of the reference, with separate hard points, vents and motor cables.
+        let skin=FieldKit.finish(true)
+        typealias R=FieldKit.Rim
+        box(shade,0,0.02,0,0.155,0.051,0.093)
+        box(olive,0,0.042,0,0.191,0.051,0.105)
+        box(gunmetal,0,0.003,0,0.143,0.009,0.087)
+        box(black,0.009,0.069,0,0.143,0.009,0.081)
+        box(olive,0.002,0.076,0,0.136,0.012,0.073)
+        box(bronze,-0.029,0.083,-0.006,0.059,0.005,0.043)
+        part(SCNCone(topRadius:0.003,bottomRadius:0.007,height:0.026),black,0.044,0.088,0)
+        part(SCNCylinder(radius:0.015,height:0.007),gunmetal,0.044,0.104,0)
         for s: Float in [-1,1] {
-            box(black,0.055,0.045,s*0.06,0.046,0.019,0.006)
-            for j in 0..<4 {
-                box(olive,0.04+Float(j)*0.01,0.045,s*0.064,0.004,0.02,0.003)
+            let panel=SCNNode()
+            panel.simdEulerAngles.y=s>0 ? 0:Float.pi
+            hull.addChildNode(panel)
+            FieldKit.bezel(panel,V(0,0.042,0.053),[
+                R(0.098,0.026,0.009,-0.018),R(0.098,0.026,0.009,0),
+                R(0.094,0.022,0.006,0.005)
+            ],SIMD4(497,207,54,12),material:skin,closed:true)
+            box(black,-0.071,0.044,s*0.058,0.026,0.016,0.003)
+            for k in 0..<3 {
+                box(olive,-0.08+Float(k)*0.009,0.044,s*0.06,0.003,0.016,0.002)
             }
+            for x:Float in [-0.04,0.064,0.08] {
+                part(SCNCylinder(radius:0.004,height:0.004),gunmetal,x,0.04,s*0.058).simdEulerAngles.x = .pi/2
+            }
+            let front=V(0.098*s,0.038,0)
+            box(olive,front.x,front.y,0,0.019,0.047,0.091).simdEulerAngles.z = -s*0.24
             for b: Float in [-1,1] {
                 let x = 0.183*s, z = 0.105*b
-                for lift: Float in [0.038,0.055] {
-                    let arm = part(SCNCylinder(radius:0.006,height:0.17),bronze,s*0.113,lift,b*0.071)
-                    arm.eulerAngles = SCNVector3(0,-0.45*s*b,.pi/2)
+                let armRoot=V(s*0.052,0.045,b*0.037), mount=V(x,0.051,z)
+                tube(olive,armRoot,mount,0.011)
+                tube(bronze,armRoot+V(0,0.008,0),mount+V(0,0.008,0),0.004)
+                tube(gunmetal,armRoot-V(0,0.01,0),mount-V(0,0.01,0),0.0035)
+                let wire=V(x*0.72,0.017,z*0.87)
+                tube(black,V(s*0.07,0.014,b*0.034),wire,0.00165)
+                tube(black,wire,V(x,0.036,z),0.00165)
+                part(SCNCylinder(radius:0.016,height:0.054),black,x,0.068,z)
+                for y:Float in [0.039,0.061,0.084] {
+                    part(SCNCylinder(radius:0.019,height:0.006),gunmetal,x,y,z)
                 }
-                part(SCNCylinder(radius:0.016,height:0.056),black,x,0.047,z)
-                for level: Float in [-1,1] {
-                    part(SCNCylinder(radius:0.019,height:0.01),gunmetal,x,0.047+level*0.016,z)
-                    let rotor = part(SCNCylinder(radius:0.009,height:0.012),black,x,0.047+level*0.032,z)
-                    rotor.name = s*b*level > 0 ? "cw" : "ccw"
-                    part(SCNCylinder(radius:0.094,height:0.001),blur,0,0,0,rotor)
-                    for end: Float in [-1,1] {
-                        let blade = box(black,end*0.049,0,0,0.093,0.0028,0.013,rotor)
-                        blade.eulerAngles = SCNVector3(0.18,-0.04,0)
-                    }
+                part(SCNCylinder(radius:0.022,height:0.014),olive,x,0.05,z)
+                part(SCNCylinder(radius:0.009,height:0.015),black,x,0.031,z)
+                part(SCNCylinder(radius:0.011,height:0.009),gunmetal,x,0.102,z)
+                box(green,x,0.05,z+0.022,0.006,0.006,0.002)
+
+                // Form each knee from two bends so the foot stays vertical.
+                let strut=[V(0.026*s,0.002,0.025*b),V(0.066*s,-0.039,0.041*b),
+                           V(0.071*s,-0.049,0.045*b),V(0.074*s,-0.064,0.046*b),
+                           V(0.078*s,-0.132,0.048*b)]
+                for j in 0..<strut.count-1 {
+                    tube(j==0 ? olive:bronze,strut[j],strut[j+1],0.0059)
                 }
-                box(green,x,0.05,z+0.016,0.007,0.012,0.003)
-                // Arched landing struts frame a suspended prop.
-                box(bronze,s*0.05,-0.029,b*0.034,0.085,0.009,0.01).simdEulerAngles.z = -s*0.73
-                box(olive,s*0.083,-0.081,b*0.034,0.009,0.059,0.01).simdEulerAngles.z = s*0.09
-                box(black,s*0.086,-0.12,b*0.034,0.01,0.041,0.011)
-                box(black,s*0.08,-0.139,b*0.034,0.022,0.006,0.011)
+                part(SCNCylinder(radius:0.010,height:0.008),black,s*0.078,-0.132,b*0.048)
             }
         }
-        part(SCNCylinder(radius:0.025,height:0.024),black,0,-0.016,0)
-        box(gunmetal,0,-0.044,0,0.026,0.045,0.029)
-        let prop = SCNNode()
-        prop.position = SCNVector3(0,-0.081,0)
-        prop.name = "turret"
-        let muzzle=SCNNode()
-        muzzle.name = "muzzle"
-        muzzle.simdPosition = SIMD3(-0.13,0,0)
-        prop.addChildNode(muzzle)
-        hull.addChildNode(prop)
-        box(black,0,-0.001,0,0.139,0.025,0.024,prop)
-        box(gunmetal,0,0.012,0,0.15,0.008,0.02,prop)
-        box(black,-0.098,0,0,0.071,0.008,0.008,prop)
-        box(gunmetal,-0.119,0,0,0.016,0.012,0.012,prop)
-        box(black,0.086,0.004,0,0.052,0.017,0.017,prop)
-        box(gunmetal,0.108,0.002,0,0.016,0.033,0.019,prop).eulerAngles.z = 0.21
-        box(black,0.013,-0.023,0,0.015,0.033,0.019,prop).eulerAngles.z = 0.49
-        box(black,0.05,-0.033,0,0.023,0.048,0.019,prop).eulerAngles.z = -0.23
-        for j: Float in [0,1] {
-            box(yellow,0.049-j*0.003,-0.038-j*0.013,0,0.024,0.005,0.02,prop).eulerAngles.z = -0.23
+
+        // The articulated optical unit is also the emitter in solo play.
+        part(SCNCylinder(radius:0.031,height:0.016),black,0,-0.012,0)
+        part(SCNCylinder(radius:0.023,height:0.01),gunmetal,0,-0.024,0)
+        for s:Float in [-1,1] {
+            tube(black,V(s*0.017,-0.023,0),V(s*0.026,-0.077,0),0.006)
         }
+        let prop=SCNNode()
+        prop.simdPosition=V(0,-0.081,0)
+        prop.name="turret"
+        hull.addChildNode(prop)
+        let muzzle=SCNNode()
+        muzzle.name="muzzle"
+        muzzle.simdPosition=V(-0.046,0,0)
+        prop.addChildNode(muzzle)
+        part(SCNSphere(radius:0.03),black,0,0,0,prop).simdScale=V(1,1.08,1.04)
+        part(SCNSphere(radius:0.015),gunmetal,0,-0.03,0,prop)
+        func optics(_ m:SCNMaterial, _ radius:CGFloat, _ x:Float) {
+            part(SCNCylinder(radius:radius,height:0.007),m,x,0,0,prop).simdEulerAngles.z = .pi/2
+        }
+        optics(gunmetal,0.024,-0.022)
+        optics(black,0.021,-0.029)
+        optics(bronze,0.017,-0.034)
+        optics(gunmetal,0.015,-0.036)
+        part(SCNSphere(radius:0.012),glass,-0.037,0,0,prop).simdScale=V(0.65,1,1)
+        part(SCNSphere(radius:0.0038),finish(0.63,0.77,0.82,true),-0.043,0.004,0.003,prop)
+
+        // Keep translucent rotor sweeps last in the shared draw stream.
+        var sweeps=[SCNNode]()
+        for s:Float in [-1,1] {
+            for b:Float in [-1,1] {
+                let x=0.183*s, z=0.105*b
+                let rotor=part(SCNCylinder(radius:0.008,height:0.011),black,x,0.096,z)
+                rotor.name = s*b>0 ? "cw" : "ccw"
+                for end:Float in [-1,1] {
+                    let blade=part(SCNSphere(radius:0.046),gunmetal,end*0.046,0,0,rotor)
+                    blade.simdScale=V(1,0.029,0.123)
+                    blade.simdEulerAngles.x=0.16
+                }
+                // Use a single fan so opacity doesn't double at the rim.
+                var fan=FieldKit.Mesh()
+                fan.point(.zero,V(0,1,0),0,0)
+                for k in 0..<44 {
+                    let angle=2*Float.pi*Float(k)/44
+                    fan.point(V(cos(angle)*0.093,0,sin(angle)*0.093),V(0,1,0),0,0)
+                    fan.triangles.append(contentsOf:[0,Int32(1+(k+1)%44),Int32(1+k)])
+                }
+                let hub=SCNNode()
+                hub.simdPosition=V(x,0.096,z)
+                fan.attach(hub,blur)
+                sweeps.append(hub)
+            }
+        }
+        for hub in sweeps { hull.addChildNode(hub) }
         return hull
     }
 

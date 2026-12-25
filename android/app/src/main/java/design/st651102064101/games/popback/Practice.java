@@ -207,7 +207,7 @@ final class Practice {
                     start = bots[round.attacking].clone();
                     end = s.eye().clone();
                     start[1]-=.081f*round.size();
-                    float barrel=.13f*round.size()/Math.max(.2f,distance(end,start));
+                    float barrel=.046f*round.size()/Math.max(.2f,distance(end,start));
                     for(int k=0;k<3;k++) start[k]+=(end[k]-start[k])*barrel;
                     owner.droneFire();
                 }
