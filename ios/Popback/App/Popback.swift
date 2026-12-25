@@ -543,10 +543,12 @@ private struct PlayControl<Face:View>: View {
     @Binding var layout: ControlLayout
     let label: String
     var enabled = true
+    var intervalMS = 0
     let action: () -> Void
     @ViewBuilder let face: () -> Face
     @GestureState private var down = false
-    @State private var start: Date?
+    @State private var tracking = false
+    @State private var trigger = TriggerPress()
     @State private var offset: CGSize?
 
     var body: some View {
@@ -555,29 +557,49 @@ private struct PlayControl<Face:View>: View {
             .gesture(DragGesture(minimumDistance:0,coordinateSpace:.global)
                 .updating($down) { _,pressed,_ in pressed=true }
                 .onChanged { drag in
-                    if start == nil { start=drag.time }
-                    let d=drag.translation
-                    if offset != nil || hypot(d.width,d.height)>=8 { offset=d }
+                    if !tracking {
+                        tracking = true
+                        if enabled { trigger.begin(at:GameClock.now, intervalMS:intervalMS) }
+                    }
+                    let d = drag.translation
+                    if offset != nil || hypot(d.width,d.height) >= 8 {
+                        trigger.cancel()
+                        offset = d
+                    }
                 }
                 .onEnded { drag in
-                    let d=drag.translation
-                    if offset != nil || hypot(d.width,d.height)>=8 {
+                    let d = drag.translation
+                    if offset != nil || hypot(d.width,d.height) >= 8 {
                         layout.move(key,in:size,by:d)
-                    } else if enabled && drag.time.timeIntervalSince(start ?? drag.time)<0.4 {
+                    } else if enabled && trigger.end(at:GameClock.now) {
                         action()
                     }
-                    offset=nil
-                    start=nil
+                    reset()
                 })
-            .onChange(of:down) { _,pressed in
-                if !pressed { offset=nil; start=nil }
+            .task(id:trigger.started) { @MainActor in
+                guard let start = trigger.started else { return }
+                while let next = trigger.due {
+                    do { try await Task.sleep(for:.seconds(max(0,next-GameClock.now))) }
+                    catch { return }
+                    guard !Task.isCancelled, trigger.started == start, down, offset == nil else { return }
+                    if trigger.tick(at:GameClock.now) { action() }
+                }
             }
+            .onChange(of:down) { _,pressed in if !pressed { reset() } }
+            .onChange(of:enabled) { _,active in if !active { trigger.cancel() } }
+            .onDisappear { reset() }
             .accessibilityElement(children:.ignore).accessibilityLabel(label)
-            .accessibilityHint("แตะเพื่อใช้ หรือกดค้างแล้วลากเพื่อย้าย")
+            .accessibilityHint(intervalMS > 0 ? "แตะยิงหนึ่งนัด กดค้างยิงต่อเนื่อง ลากเพื่อย้าย" : "แตะเพื่อใช้ ลากเพื่อย้าย")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { if enabled { action() } }
             .position(layout.center(key,in:size,drag:offset ?? .zero))
             .zIndex(down ? 1:0)
+    }
+
+    private func reset() {
+        trigger.cancel()
+        offset = nil
+        tracking = false
     }
 }
 
@@ -636,7 +658,8 @@ struct PlayHUD: View {
                         ring("arrow.clockwise",size:52)
                     }
                     PlayControl(key:.fire,size:size,layout:$match.controls,
-                                label:match.weapon == .grenade ? "ปา" : "ยิง",enabled:canShoot && !busy,action:fire) {
+                                label:match.weapon == .grenade ? "ปา" : "ยิง",enabled:canShoot && !busy,
+                                intervalMS:match.weapon.intervalMS,action:fire) {
                         Text(match.weapon == .grenade ? "ปา" : "ยิง").font(.title2.bold()).frame(width:90,height:90)
                             .background(.black.opacity(0.26),in:Circle()).overlay(Circle().stroke(color,lineWidth:2))
                     }

@@ -125,7 +125,32 @@ struct Rules {
         print("PASS: drag, collision guard, header limits and resizing")
     }
 
+    static func heldFire() {
+        var press = TriggerPress()
+        for gun in Weapon.allCases {
+            press.begin(at:1,intervalMS:gun.intervalMS)
+            precondition(press.end(at:1.09) && !press.end(at:1.12))
+            press.begin(at:2,intervalMS:gun.intervalMS)
+            precondition(!press.tick(at:2.13))
+            if gun.intervalMS > 0 {
+                let gap = Double(gun.intervalMS)/1000
+                precondition(press.tick(at:2.1451))
+                precondition(!press.tick(at:2.144+gap))
+                precondition(press.tick(at:2.1451+gap))
+                precondition(!press.end(at:2.146+gap))
+                press.begin(at:4,intervalMS:gun.intervalMS)
+                precondition(press.tick(at:8) && !press.tick(at:8.001))
+            } else { precondition(!press.tick(at:3)) }
+            press.cancel()
+            precondition(!press.tick(at:10) && !press.end(at:10))
+        }
+        precondition(Weapon.smg.intervalMS < Weapon.pistol.intervalMS &&
+                     Weapon.pistol.intervalMS < Weapon.shotgun.intervalMS)
+        print("PASS: tap once, held cadence by weapon, no extra shot after drag, cancel or stalls")
+    }
+
     static func main() throws {
+        heldFire()
         tiltGesture()
         playControls()
         var gait=Gait()

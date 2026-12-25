@@ -85,6 +85,7 @@ final class Hud extends FrameLayout {
             if (practice != null) practice.trigger(false);
             else if (game != null) owner.submit(game.trigger());
         });
+        fire.setSoundEffectsEnabled(false);
         aim = movable("เล็ง",() -> setZoom(zoom == 1 ? 1.5f : 1));
         refill = movable("เติมกระสุน", () -> {
             if (practice != null) practice.trigger(true);
@@ -195,7 +196,40 @@ final class Hud extends FrameLayout {
         private final int slop;
         private float rawX,rawY,initialX,initialY;
         private float savedX=Float.NaN,savedY;
-        private boolean down,moved,tappable;
+        private boolean down,moved,tappable,repeated;
+        private int interval;
+        private long nextShot;
+        private final Runnable repeat = new Runnable() {
+            @Override public void run() {
+                if (!down || moved || !tappable || !isEnabled() || !isShown() || !hasWindowFocus()) return;
+                repeated=true;
+                performClick();
+                if (!down || !tappable || !isEnabled()) return;
+                long now=android.os.SystemClock.uptimeMillis();
+                nextShot=Math.max(nextShot+interval,now+Math.round(.95f*interval));
+                postDelayed(this,nextShot-now);
+            }
+        };
+
+        private void stopRepeating() {
+            tappable=false;
+            removeCallbacks(repeat);
+        }
+
+        @Override public void setEnabled(boolean enabled) {
+            if (!enabled && down) stopRepeating();
+            super.setEnabled(enabled);
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            cancel();
+            super.onDetachedFromWindow();
+        }
+
+        @Override public void onWindowFocusChanged(boolean focused) {
+            if (!focused) cancel();
+            super.onWindowFocusChanged(focused);
+        }
 
         PlayButton(MainActivity context) {
             super(context);
@@ -222,6 +256,7 @@ final class Hud extends FrameLayout {
 
         private void cancel() {
             if (!down) return;
+            stopRepeating();
             down=false;
             setPressed(false);
             setX(initialX);
@@ -239,6 +274,13 @@ final class Hud extends FrameLayout {
                 down=true;
                 moved=false;
                 tappable=isEnabled();
+                repeated=false;
+                interval=owner.weapon.intervalMS();
+                removeCallbacks(repeat);
+                if (this==fire && tappable && interval>0) {
+                    nextShot=android.os.SystemClock.uptimeMillis()+145;
+                    postDelayed(repeat,145);
+                }
                 rawX=event.getRawX();
                 rawY=event.getRawY();
                 initialX=getX();
@@ -253,18 +295,22 @@ final class Hud extends FrameLayout {
             }
             float dx=event.getRawX()-rawX, dy=event.getRawY()-rawY;
             moved |= Math.hypot(dx,dy)>=slop;
-            if (moved) moveTo(initialX+dx,initialY+dy);
+            if (moved) {
+                if (tappable) stopRepeating();
+                moveTo(initialX+dx,initialY+dy);
+            }
             if (action==MotionEvent.ACTION_UP) {
                 if (moved && (overlaps(aim) || overlaps(fire) || overlaps(refill))) {
                     cancel();
                     return true;
                 }
+                removeCallbacks(repeat);
                 down=false;
                 setPressed(false);
                 if (moved) {
                     savedX=(getX()+getWidth()/2f)/(w*unit);
                     savedY=(getY()+getHeight()/2f)/(h*unit);
-                } else if (tappable && isEnabled() && event.getEventTime()-event.getDownTime()<400) {
+                } else if (!repeated && tappable && isEnabled() && event.getEventTime()-event.getDownTime()<400) {
                     performClick();
                 }
             }

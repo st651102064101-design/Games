@@ -42,6 +42,7 @@ enum Weapon: Int, CaseIterable, Codable {
     var capacity: Int { [17,12,24,30,32,8,1][rawValue] }
     var reload: Double { [0.9,0.8,1.4,1.5,1.15,1.6,2.8][rawValue] }
     var long: Bool { self != .pistol && self != .compact && self != .grenade }
+    var intervalMS: Int { [220,260,100,90,75,690,0][rawValue] }
     func ammoBand(_ rounds:Int) -> Int {
         let percent=100*rounds
         if rounds<=1 || percent<=15*capacity { return 0 }
@@ -54,6 +55,37 @@ enum Weapon: Int, CaseIterable, Codable {
         if self == .grenade { return 135 }
         return zone.damage * [25,32,40,36,21,72,0][rawValue] / 25
     }
+}
+
+// Allow a drag to win before repeating. Delayed UI frames may cost a shot,
+// never replay a backlog of input into a resumed or newly loaded game.
+struct TriggerPress {
+    private(set) var started: Double?
+    private(set) var due: Double?
+    private var interval = 0.0
+    private var repeated = false
+
+    mutating func begin(at now: Double, intervalMS: Int) {
+        started = now
+        interval = Double(intervalMS) / 1000
+        due = intervalMS > 0 ? now + 0.145 : nil
+        repeated = false
+    }
+
+    mutating func tick(at now: Double) -> Bool {
+        guard let next = due, now >= next else { return false }
+        due = max(next + interval, now + interval * 0.95)
+        repeated = true
+        return true
+    }
+
+    mutating func end(at now: Double) -> Bool {
+        defer { cancel() }
+        guard let started else { return false }
+        return !repeated && now - started < 0.4
+    }
+
+    mutating func cancel() { self = Self() }
 }
 
 struct Player: Equatable, Codable {

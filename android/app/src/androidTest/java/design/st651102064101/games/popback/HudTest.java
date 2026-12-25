@@ -212,6 +212,73 @@ public class HudTest {
         }
     }
 
+    @Test public void heldFireIsPacedAndReleasingDoesNotAddAShot() throws Exception {
+        try (ActivityScenario<MainActivity> activity=ActivityScenario.launch(MainActivity.class)) {
+            final Button[] fire={null};
+            final var times=new java.util.concurrent.CopyOnWriteArrayList<Long>();
+            activity.onActivity(owner -> {
+                Hud hud=new Hud(owner);
+                owner.setContentView(hud);
+                hud.cameraReady=true;
+                try {
+                    hud.install(state("live"),Game.clock());
+                    render(hud,"trigger","ยิง",true);
+                } catch (IOException | JSONException e) { throw new AssertionError(e); }
+                for (int i=0;i<hud.getChildCount();i++) {
+                    if (hud.getChildAt(i) instanceof Button b && b.getText().toString().equals("ยิง")) {
+                        fire[0]=b;
+                        b.setOnClickListener(v -> times.add(android.os.SystemClock.uptimeMillis()));
+                    }
+                }
+                assertNotNull(fire[0]);
+                // Exercise the mounted PlayButton outside the continually redrawn
+                // fake match so ActivityScenario's idle detection can't delay UP.
+                hud.removeView(fire[0]);
+                owner.setContentView(fire[0]);
+            });
+            Thread.sleep(300);
+            for (var gun:new Game.Weapon[]{Game.Weapon.P17,Game.Weapon.SMG,Game.Weapon.SHOTGUN,Game.Weapon.GRENADE}) {
+                times.clear();
+                activity.onActivity(owner -> {
+                    owner.weapon=gun;
+                    press(fire[0],MotionEvent.ACTION_DOWN);
+                });
+                Thread.sleep(660);
+                activity.onActivity(owner -> {
+                    int n=times.size();
+                    press(fire[0],MotionEvent.ACTION_UP);
+                    if(gun==Game.Weapon.GRENADE) assertEquals(0,n);
+                    if(gun==Game.Weapon.SHOTGUN) assertEquals(1,n);
+                    if(gun==Game.Weapon.P17) assertTrue("pistol "+n,n>=2 && n<=4);
+                    if(gun==Game.Weapon.SMG) assertTrue("smg "+n,n>=5 && n<=9);
+                    assertEquals("no final tap",n,times.size());
+                    for(int j=1;j<n;j++)
+                        assertTrue("no catch-up bursts",times.get(j)-times.get(j-1) >= gun.intervalMS()*.78);
+                });
+                int finalCount=times.size();
+                Thread.sleep(255);
+                assertEquals("no more shots after lifting finger",finalCount,times.size());
+            }
+            times.clear();
+            activity.onActivity(owner -> {
+                owner.weapon=Game.Weapon.SMG;
+                press(fire[0],MotionEvent.ACTION_DOWN);
+                fire[0].setEnabled(false);
+                fire[0].setEnabled(true);
+            });
+            Thread.sleep(350);
+            activity.onActivity(owner -> press(fire[0],MotionEvent.ACTION_CANCEL));
+            assertTrue("cannot fire through interruption",times.isEmpty());
+        }
+    }
+
+    private static void press(Button b,int action) {
+        long now=android.os.SystemClock.uptimeMillis();
+        MotionEvent event=MotionEvent.obtain(now-660,now,action,10,10,0);
+        try { assertTrue(b.dispatchTouchEvent(event)); }
+        finally { event.recycle(); }
+    }
+
     @Test public void followFingerWithoutTriggering() {
         try (ActivityScenario<MainActivity> activity=ActivityScenario.launch(MainActivity.class)) {
             activity.onActivity(owner -> {

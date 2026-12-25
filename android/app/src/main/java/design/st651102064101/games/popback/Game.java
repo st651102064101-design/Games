@@ -25,6 +25,12 @@ final class Game {
         Weapon(String name,int size,int damage,double seconds) {
             title=name; capacity=size; power=damage; reload=seconds;
         }
+        int intervalMS() {
+            return switch (this) {
+                case P17 -> 220; case P12 -> 260; case RIFLE -> 100; case M16 -> 90;
+                case SMG -> 75; case SHOTGUN -> 690; case GRENADE -> 0;
+            };
+        }
         int ammoBand(int rounds) {
             if (rounds<=1 || 100*rounds<=15*capacity) return 0;
             if (100*rounds<=30*capacity) return 1;
