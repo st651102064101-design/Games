@@ -34,7 +34,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     private Tutorial tutorial;
     private Lens lens;
     private FloorView floor;
-    private boolean practiceRequested;
+    private boolean practiceRequested, hostRequested;
     private RoomLink room;
     private Room pairing;
     private boolean verifying, held;
@@ -45,7 +45,8 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     private double lastSent;
     private final Runnable checkGrip = new Runnable() {
         @Override public void run() {
-            if (room == null || sensors == null) return;
+            if (room == null) return;
+            room.tick();
             updateGrip();
             if (hud.game != null && hud.game.drill && drill.expired(Game.clock())) {
                 updateDrill(Sight.EMPTY);
@@ -55,13 +56,13 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         }
     };
     private SoundPool audio;
-    private int pulse, charge;
+    private int pulse, charge, tag, hurtSound, carbine, bolt;
     private boolean muted;
     private AlertDialog confirm;
     private final ActivityResultLauncher<String> permission = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(), granted -> {
                 if (granted) {
-                    if (practiceRequested) train(); else scan();
+                    if (practiceRequested) train(); else if (hostRequested) host(); else scan();
                 }
                 else hud.error("อนุญาตให้ Popback ใช้กล้องเพื่อสแกนและเล็ง", !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA));
             });
@@ -82,6 +83,10 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         audio = new SoundPool.Builder().setMaxStreams(4).setAudioAttributes(effect).build();
         pulse = audio.load(this, R.raw.pulse, 1);
         charge = audio.load(this, R.raw.charge, 1);
+        tag = audio.load(this,R.raw.tag,1);
+        hurtSound = audio.load(this,R.raw.hurt,1);
+        carbine = audio.load(this,R.raw.carbine,1);
+        bolt = audio.load(this,R.raw.bolt,1);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
                 if (tutorial != null) dismissGuide();
@@ -93,7 +98,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     }
 
     void showGuide() {
-        if (tutorial != null || hud.screen != Hud.Screen.HOME) return;
+        if (tutorial != null || (hud.screen != Hud.Screen.HOME && hud.screen != Hud.Screen.SOLO)) return;
         hud.setVisibility(View.INVISIBLE);
         tutorial = new Tutorial(this, this::dismissGuide);
         layout.addView(tutorial);
@@ -116,6 +121,9 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
 
     @Override protected void onPause() {
         if (tutorial != null) tutorial.suspendMovie();
+        torch(false);
+        hud.pauseTraining();
+        if (hud.game != null && !hud.game.drill) submit(Game.Action.PAUSE);
         if (hud.game != null && hud.game.drill) leave();
         super.onPause();
     }
@@ -157,8 +165,12 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         hud.trainingError("เปิด AR ไม่ได้ ตรวจ Google Play Services for AR และสิทธิ์กล้อง");
     }
 
-    void scan() {
+    void host() { prepare(true); }
+    void scan() { prepare(false); }
+
+    private void prepare(boolean host) {
         practiceRequested = false;
+        hostRequested = host;
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             permission.launch(Manifest.permission.CAMERA);
             return;
@@ -166,9 +178,17 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         leave();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_SECURE);
         preview.setVisibility(View.VISIBLE);
-        hud.show(Hud.Screen.SCAN);
-        lens = new Lens(this, preview, this);
-        lens.start();
+        lens = new Lens(this,preview,this);
+        if (host) {
+            pairing = Room.create();
+            room = new RoomLink(this,pairing,this);
+            hud.badge = Scanner.badge(pairing.code());
+            hud.show(Hud.Screen.HOST);
+            room.host();
+        } else {
+            hud.show(Hud.Screen.SCAN);
+            lens.start();
+        }
     }
 
     void openSettings() {
@@ -190,13 +210,17 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
             failed("โหมดไม่ตรงกัน กรุณาสแกนห้องใหม่");
             return;
         }
-        if (hud.screen == Hud.Screen.CONNECT) {
+        if (hud.screen == Hud.Screen.CONNECT || hud.screen == Hud.Screen.HOST) {
+            if (state.host) {
+                hud.badge = Scanner.badge(pairing.badge(true));
+                lens.start();
+            }
             lens.aim();
             sensors = getSystemService(SensorManager.class);
             if (sensors != null) {
                 sensors.registerListener(this,sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER),50_000);
-                hud.post(checkGrip);
             }
+            hud.post(checkGrip);
         }
         if (state.drill && !state.active) {
             drill.reset();
@@ -210,29 +234,64 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         if (state.myScan() && (previous == null || !previous.myScan())) {
             hud.sight = Sight.EMPTY;
             verifying = false;
-            lens.identify(pairing.badge(true),state.drill);
+            lens.identify(pairing.badge(!state.host),state.drill);
         }
         if (previous != null && ((!state.scanning() && previous.scanning() && !previous.myScan()) ||
                 (state.phase == Game.Phase.LIVE && previous.phase == Game.Phase.COUNTDOWN) ||
-                (state.drill && previous.paused && !state.paused))) {
+                (previous.paused && !state.paused))) {
             hud.sight = Sight.EMPTY;
             lens.resumeTracking();
         }
         boolean hurt = previous != null && state.me.hp() < previous.me.hp();
         boolean refill = previous != null && state.me.ammo() == 0 && previous.me.ammo() > 0;
+        if (state.paused || state.phase == Game.Phase.FINISHED) torch(false);
+        if (previous != null && previous.round == state.round && previous.hits.length < state.hits.length) confirmed();
         hud.install(state, receivedAt);
         Game.Effect effect = state.effect;
         boolean shot = effect != null && effect.type().equals("fire");
         feedback(hurt,shot,refill || (effect != null && effect.mine() && !shot),effect != null && effect.mine());
     }
 
+    void confirmed() {
+        if (!muted) audio.play(tag,.68f,.68f,1,0,1);
+    }
+
+    boolean hasTorch() {
+        return floor != null ? getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)
+                : lens != null && lens.hasTorch();
+    }
+
+    void torch(boolean enabled) {
+        if (hud == null || hud.lit == enabled) return;
+        hud.lit = enabled && hasTorch();
+        if (floor != null) floor.torch(hud.lit);
+        else if (lens != null) lens.torch(hud.lit);
+    }
+
+    @Override public void torchFailed() { hud.lit = false; }
+
+    @Override public void connection(boolean recovering) {
+        if (hud.recovering && !recovering && hud.game != null && hud.game.myScan()) {
+            verifying = false;
+            lens.identify(pairing.badge(!hud.game.host),hud.game.drill);
+        }
+        hud.connection(recovering);
+        if (recovering) {
+            torch(false);
+            shots.clear();
+            held = false;
+            drill.reset();
+        }
+    }
+
     void feedback(boolean hurt, boolean shot, boolean chargeNeeded, boolean mine) {
         if (!muted) {
+            if (hurt) audio.play(hurtSound,.93f,.93f,1,0,1);
             if (chargeNeeded)
-                audio.play(charge, .82f, .82f, 1, 0, 1);
+                audio.play(floor != null ? bolt : charge, .82f, .82f, 1, 0, 1);
             if (shot) {
                 float volume = mine ? .82f : .4f;
-                audio.play(pulse, volume, volume, 1, 0, 1);
+                audio.play(floor != null ? carbine : pulse, volume, volume, 1, 0, 1);
             }
         }
         if (hurt || shot) {
@@ -242,12 +301,22 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         }
     }
 
+    @Override public void cameraInterrupted() {
+        torch(false);
+        if (hud.game != null && !hud.game.drill) submit(Game.Action.PAUSE);
+        shots.clear();
+        drill.reset();
+        held = false;
+        hud.sight = Sight.EMPTY;
+        hud.cameraReady = false;
+    }
+
     @Override public void sample(Sight sight) {
         hud.sight = sight;
         hud.cameraReady = true;
         updateDrill(sight);
         resolveShots();
-        if (sight.verified() && hud.game != null && hud.game.myScan() && !verifying) {
+        if (!hud.recovering && sight.verified() && hud.game != null && hud.game.myScan() && !verifying) {
             verifying = true;
             submit(Game.Action.VERIFIED);
         }
@@ -307,6 +376,8 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     boolean toggleMute() { return muted = !muted; }
 
     void back() {
+        if (hud.screen == Hud.Screen.SOLO || hud.screen == Hud.Screen.CREDITS) { hud.show(Hud.Screen.HOME); return; }
+        if (hud.recovering) { leave(); return; }
         if (hud.game == null || hud.game.drill || hud.game.phase != Game.Phase.LIVE) {
             leave();
             return;
@@ -322,7 +393,9 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         hud.error(reason, false);
     }
 
-    private void leave() {
+    void leave() {
+        torch(false);
+        hud.recovering = false;
         hud.removeCallbacks(checkGrip);
         drill.reset();
         if (sensors != null) sensors.unregisterListener(this);
@@ -348,12 +421,12 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     }
 
     @Override protected void onStop() {
-        if (lens != null || floor != null) leave();
+        if (lens != null || floor != null || room != null) leave();
         super.onStop();
     }
 
     @Override protected void onDestroy() {
-        if (lens != null || floor != null) leave();
+        if (lens != null || floor != null || room != null) leave();
         if (tutorial != null) tutorial.stop();
         audio.release();
         super.onDestroy();

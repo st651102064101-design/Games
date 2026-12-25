@@ -59,9 +59,12 @@ public class HudTest {
         try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
             activity.onActivity(owner -> {
                 Hud hud = new Hud(owner);
-                // Draw into an isolated bitmap so the running tutorial cannot invalidate the test view.
+                // Attach the test layout for TextView measurement and keep the bitmap independent of the camera.
+                owner.setContentView(hud);
                 try {
                     render(hud,"home","สแกนเข้าห้อง",true);
+                    hud.show(Hud.Screen.SOLO);
+                    render(hud,"solo","ฝึกยิงโดรน",true);
                     hud.show(Hud.Screen.CREDITS);
                     render(hud,"credits","×",true);
                     hud.show(Hud.Screen.SCAN);
@@ -75,6 +78,28 @@ public class HudTest {
                     hud.install(state("live"),Game.clock());
                     hud.sight = new Sight(Game.Zone.TORSO,new android.graphics.PointF(.5f,.23f),2f,true,false,Game.clock());
                     render(hud,"live","ยิง",true);
+                    Referee referee = new Referee();
+                    for (Game.Action action:new Game.Action[]{Game.Action.VERIFIED,Game.Action.READY,Game.Action.HELD}) {
+                        double time = action == Game.Action.HELD ? 6 : 0;
+                        referee.apply(true,action,Game.Zone.MISS,time);
+                        referee.apply(false,action,Game.Zone.MISS,time);
+                    }
+                    hud.install(new Game(referee.snapshot(6)),Game.clock());
+                    referee.apply(false,Game.Action.FIRE,Game.Zone.TORSO,6.01);
+                    referee.apply(false,Game.Action.FIRE,Game.Zone.LEG,6.02);
+                    referee.apply(true,Game.Action.FIRE,Game.Zone.ARM,6.02);
+                    hud.install(new Game(referee.tick(6.2)),Game.clock());
+                    hud.sight = new Sight(Game.Zone.TORSO,new android.graphics.PointF(.5f,.23f),2f,true,false,Game.clock());
+                    render(hud,"hit","ยิง",true);
+                    hud.install(new Game(referee.apply(true,Game.Action.PAUSE,Game.Zone.MISS,6.21)),Game.clock());
+                    render(hud,"paused","เล่นต่อ",true);
+                    hud.connection(true);
+                    render(hud,"reconnecting","×",true);
+                    hud.connection(false);
+                    render(hud,"restored","เล่นต่อ",true);
+                    hud.cameraReady = false;
+                    render(hud,"camera-wait","เล่นต่อ",false);
+                    hud.cameraReady = true;
                     hud.install(state("finished"),Game.clock());
                     render(hud,"finished","เล่นอีก",true);
                     hud.show(Hud.Screen.HOME);

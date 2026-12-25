@@ -27,10 +27,13 @@ final class Practice {
     private final MainActivity owner;
     private final Blaster blaster;
     private float[] start, end;
-    private float yaw;
+    private float yaw,hitX,hitY;
     private int target = -1;
     private double last, hurt = -10, flash = -10;
     private boolean tracked, canPlace;
+    boolean paused;
+    final CombatOverlay overlay = new CombatOverlay();
+    boolean counting() { return playing() && round.elapsed < 0; }
     TrainingRound round;
 
     Practice(MainActivity owner, java.util.function.Supplier<FloorView.Sample> samples,
@@ -47,7 +50,7 @@ final class Practice {
 
     boolean playing() { return round != null && !round.finished(); }
     boolean ready() { return round == null ? canPlace : tracked; }
-    boolean canFire() { return playing() && tracked && round.refill == 0; }
+    boolean canFire() { return playing() && !paused && !counting() && tracked && round.refill == 0; }
 
     void place() {
         if (!ready()) return;
@@ -58,6 +61,11 @@ final class Practice {
     private void reset(FloorView.Sample s) {
         if (s == null || !s.anchored()) return;
         round = new TrainingRound();
+        round.elapsed = -TrainingRound.COUNTDOWN;
+        blaster.select(true);
+        hurt = flash = -10;
+        paused = false;
+        overlay.clear();
         yaw = (float)Math.atan2(s.eye()[0]-s.base()[0],s.eye()[2]-s.base()[2]);
         start = end = null;
         last = s.at();
@@ -67,6 +75,10 @@ final class Practice {
     void trigger(boolean reload) {
         if (!canFire() || Game.clock()-last > .25) return;
         if (reload ? !round.reload() : !round.fire(target)) return;
+        if (!reload && target >= 0) {
+            overlay.hit(25,Game.clock(),hitX,hitY);
+            owner.confirmed();
+        }
         boolean charge = reload || round.ammo == 0;
         if (!reload) flash = Game.clock();
         blaster.animate(charge,Game.clock());
@@ -151,13 +163,19 @@ final class Practice {
             return;
         }
         if (round.finished()) {
+            overlay.effects(c,w,h,now,hurt);
             label(c,round.score+" คะแนน",x,y-12,24,Hud.MINT);
             return;
         }
         target = -1;
-        if (tracked) {
+        if (tracked && !paused) {
             int before = round.hp;
             round.advance(Math.min(.1,Math.max(0,now-last)),end != null && distance(end,s.eye()) > .35f);
+            if (counting()) {
+                last = now;
+                overlay.count(c,x,y,-round.elapsed);
+                return;
+            }
             if (round.hp < before) {
                 hurt = now;
                 owner.feedback(true,false,false,true);
@@ -178,6 +196,7 @@ final class Practice {
                 if (Math.abs(dx) < x && Math.abs(dy) < y) visible = true;
                 if (depth < nearest && depth < s.obstacle()+.12f && Math.hypot(dx,dy) <= .155f*scale) {
                     target = i;
+                    hitX = (x+dx)/w; hitY = (y+dy)/h;
                     nearest = depth;
                 }
                 drone(c,x+dx,y+dy,scale*.0047f,i);
@@ -202,20 +221,13 @@ final class Practice {
             } else start=end=null;
         }
         last = now;
-        blaster.draw(c,x,h,Math.min(h/640f,(w/2-103)/428f),now);
-        if (now-hurt < .28) c.drawColor(0x48ff581a);
-        if (now-flash < .12) {
-            fill(Hud.MINT);
-            paint.setStrokeWidth(3);
-            c.drawLine(x+43,y+38,x,y,paint);
-        }
-        label(c,"♥ "+round.hp+"%     "+(int)Math.ceil(TrainingRound.LENGTH-round.elapsed)+" s     ★ "+round.score,
-                x,35,18,Color.WHITE);
-        if (!tracked) label(c,"หยุดเวลา • ส่องพื้นเดิม",x,h-50,16,Hud.MINT);
+        blaster.draw(c,x,h,h/448f,now);
+        overlay.effects(c,w,h,now,hurt);
+        overlay.bars(c,w,h,round.hp,round.ammo,(int)Math.ceil(TrainingRound.LENGTH-round.elapsed),round.score);
+        if (!tracked) label(c,"ส่องพื้นเดิม",x,h-50,16,Hud.MINT);
         else if (round.refill > 0) label(c,"กำลังเติม",x,y+66,16,Hud.MINT);
-        label(c,round.ammo+" / 6",60,h-117,17,Color.WHITE);
         int accent = target >= 0 ? Hud.MINT : Color.WHITE;
-        ring(c,x,y,18,2,accent);
+        ring(c,x,y,now-flash < .1 ? 19 : 15,2,accent);
         fill(accent);
         paint.setStrokeWidth(2);
         for (int i=0;i<4;i++) {

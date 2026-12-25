@@ -50,6 +50,19 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     void place() { place = true; }
 
+    void torch(boolean enabled) {
+        queueEvent(() -> {
+            if (closed) return;
+            try {
+                Config config = session.getConfig();
+                config.setFlashMode(enabled ? Config.FlashMode.TORCH : Config.FlashMode.OFF);
+                session.configure(config);
+            } catch (RuntimeException unavailable) {
+                post(() -> { if (!closed) owner.torchFailed(); });
+            }
+        });
+    }
+
     void close() {
         closed = true;
         onPause();

@@ -24,6 +24,7 @@ struct TrainingRound {
     var hp: Int { player.hp }
     var ammo: Int { player.ammo }
     var refillAt: Double? { player.refillAt }
+    let start: Double
     let until: Double
     private var nextAttack: Double
     private(set) var attacking: Int?
@@ -34,6 +35,7 @@ struct TrainingRound {
     private var wave = 0
 
     init(start: Double) {
+        self.start = start
         until = start + Self.length
         nextAttack = start + 2
     }
@@ -48,7 +50,7 @@ struct TrainingRound {
     }
 
     mutating func tick(_ t: Double, dodged: Bool = false) -> Effect? {
-        guard !finished(t) else { return nil }
+        guard t >= start, !finished(t) else { return nil }
         player.advance(t)
         for i in health.indices where health[i] == 0 && t >= respawn[i] { health[i] = 50 }
         if let due = impactAt, t >= due {
@@ -82,12 +84,12 @@ struct TrainingRound {
     }
 
     mutating func reload(_ t: Double) -> Effect? {
-        guard !finished(t), player.reload(t) else { return nil }
+        guard t >= start, !finished(t), player.reload(t) else { return nil }
         return .reload(.host)
     }
 
     mutating func fire(at target: Int?, now t: Double) -> Effect? {
-        guard !finished(t), player.shoot(t) else { return nil }
+        guard t >= start, !finished(t), player.shoot(t) else { return nil }
         guard let index = target, health.indices.contains(index), health[index] > 0 else {
             return .fire(.host, .miss)
         }

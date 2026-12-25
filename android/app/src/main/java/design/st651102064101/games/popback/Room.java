@@ -10,25 +10,36 @@ final class Room {
     static final String SERVICE = "_popback._tcp.";
     private static final String PREFIX = "popback/3/";
     private static final String DRILL = "popback/drill/1/";
-    final boolean drill;
+    private static final String ANDROID = "popback/android/1/";
+    final boolean drill, androidOwner;
     private static final String HEX = "0123456789ABCDEF";
     final byte[] secret;
     final String name;
 
+    static Room create() {
+        byte[] key = new byte[32];
+        new java.security.SecureRandom().nextBytes(key);
+        return new Room(key,false,true);
+    }
+
+    String code() { return (drill ? DRILL : androidOwner ? ANDROID : PREFIX) + Base64.getEncoder().encodeToString(secret); }
+
     static Room parse(String code) {
         if (code == null) return null;
         boolean drill = code.startsWith(DRILL);
-        String prefix = drill ? DRILL : PREFIX;
+        boolean androidOwner = code.startsWith(ANDROID);
+        String prefix = drill ? DRILL : androidOwner ? ANDROID : PREFIX;
         if (!code.startsWith(prefix) || code.length() != prefix.length() + 44) return null;
         try {
             byte[] bytes = Base64.getDecoder().decode(code.substring(prefix.length()));
-            return bytes.length == 32 ? new Room(bytes, drill) : null;
+            return bytes.length == 32 ? new Room(bytes, drill, androidOwner) : null;
         } catch (IllegalArgumentException invalid) {
             return null;
         }
     }
 
-    private Room(byte[] bytes, boolean drill) {
+    private Room(byte[] bytes, boolean drill, boolean androidOwner) {
+        this.androidOwner = androidOwner;
         this.drill = drill;
         secret = bytes;
         name = identifier("PB-", "");

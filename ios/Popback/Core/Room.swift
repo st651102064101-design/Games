@@ -7,8 +7,11 @@ struct Room: Equatable {
     static let service = "_popback._tcp"
     let key: Data
     let drill: Bool
+    private static let androidPrefix = "popback/android/1/"
+    let androidOwner: Bool
 
     init(drill: Bool = false) {
+        androidOwner = false
         self.drill = drill
         key = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
     }
@@ -16,13 +19,14 @@ struct Room: Equatable {
     init?(code: String) {
         // iOS joins manual duels only. The drill camera is an Android guest.
         drill = false
-        let prefix = "popback/3/"
+        androidOwner = code.hasPrefix(Self.androidPrefix)
+        let prefix = androidOwner ? Self.androidPrefix : "popback/3/"
         guard code.hasPrefix(prefix), code.utf8.count < 80,
               let bytes = Data(base64Encoded: String(code.dropFirst(prefix.count))), bytes.count == 32 else { return nil }
         key = bytes
     }
 
-    var code: String { (drill ? "popback/drill/1/" : "popback/3/") + key.base64EncodedString() }
+    var code: String { (drill ? "popback/drill/1/" : androidOwner ? Self.androidPrefix : "popback/3/") + key.base64EncodedString() }
     var name: String {
         "PB-" + SHA256.hash(data: key).prefix(5).map { String(format: "%02X", $0) }.joined()
     }
@@ -57,6 +61,10 @@ struct Room: Equatable {
 
 // All callbacks and API calls are on the main queue. TLS binds the connection to the scanned QR.
 final class RoomLink {
+    var interrupted: () -> Void = {}
+    var restored: () -> Void = {}
+    private var room: Room?
+    private var recovering = false
     var connected: () -> Void = {}
     var received: (Packet) -> Void = { _ in }
     var failed: (String) -> Void = { _ in }
@@ -71,8 +79,11 @@ final class RoomLink {
     private(set) var online = false
     private var clock: TimeInterval { GameClock.now }
 
-    func host(_ room: Room) {
+    func host(_ room: Room) { listen(room) }
+
+    private func listen(_ room: Room) {
         stop()
+        self.room = room
         do {
             let server = try NWListener(using: room.parameters)
             listener = server
@@ -98,8 +109,20 @@ final class RoomLink {
     }
 
     func join(_ room: Room) {
+        // Network direction is independent of who owns the referee and shows the QR.
+        if room.androidOwner {
+            listen(room)
+            deadline = clock + 24
+            return
+        }
         stop()
+        self.room = room
         deadline = clock + 24
+        search(room)
+        monitor()
+    }
+
+    private func search(_ room: Room) {
         let config = NWParameters.tcp
         config.includePeerToPeer = true
         let search = NWBrowser(for: .bonjour(type: Room.service, domain: nil), using: config)
@@ -107,8 +130,16 @@ final class RoomLink {
         search.stateUpdateHandler = { [weak self, weak search] state in
             guard let self, let search, self.browser === search else { return }
             switch state {
-            case .failed, .waiting(.dns(Int32(kDNSServiceErr_PolicyDenied))):
-                self.fail("ค้นหาห้องไม่ได้ ตรวจสอบสิทธิ์เครือข่ายภายใน")
+            case .waiting(.dns(Int32(kDNSServiceErr_PolicyDenied))):
+                self.fail("เปิดสิทธิ์เครือข่ายภายในของ Popback แล้วสแกนใหม่")
+            case .failed:
+                self.browser = nil
+                if self.peer == nil {
+                    DispatchQueue.main.asyncAfter(deadline:.now()+0.75) { [weak self] in
+                        guard let self, self.room == room, self.browser == nil, self.peer == nil else { return }
+                        self.search(room)
+                    }
+                }
             default: break
             }
         }
@@ -122,13 +153,12 @@ final class RoomLink {
             }
         }
         search.start(queue: .main)
-        monitor()
     }
 
     private func attach(_ link: NWConnection) {
         peer = link
         input = PacketBuffer()
-        deadline = clock + 12
+        if !recovering && listener != nil && room?.androidOwner != true { deadline = clock + 12 }
         link.stateUpdateHandler = { [weak self, weak link] state in
             guard let self, let link, self.peer === link else { return }
             switch state {
@@ -139,10 +169,12 @@ final class RoomLink {
                 self.lastRead = self.clock
                 self.browser?.cancel()
                 self.browser = nil
-                self.listener?.cancel()
-                self.listener = nil
+                // Keep the original Bonjour service for a short, authenticated reconnect.
                 self.read(link)
-                self.connected()
+                if self.recovering {
+                    self.recovering = false
+                    self.restored()
+                } else { self.connected() }
             case .failed, .cancelled:
                 self.lost()
             default: break
@@ -159,6 +191,7 @@ final class RoomLink {
                     for packet in try self.input.append(bytes) {
                         guard self.peer === link else { return }
                         self.lastRead = self.clock
+                        if packet == .leave { self.fail("เพื่อนออกจากห้องแล้ว"); return }
                         if packet != .ping { self.received(packet) }
                     }
                 } catch { self.fail("ข้อมูลไม่ตรงกัน กรุณาใช้แอปรุ่นเดียวกัน"); return }
@@ -184,7 +217,8 @@ final class RoomLink {
         timer.setEventHandler { [weak self] in
             guard let self else { return }
             if let deadline = self.deadline, self.clock > deadline {
-                self.lost()
+                if self.recovering { self.fail("เชื่อมต่อใหม่ไม่สำเร็จ กรุณาสแกนอีกครั้ง") }
+                else { self.lost() }
             } else if self.online {
                 if self.clock - self.lastRead > 8 { self.lost() }
                 else if self.clock >= self.nextPing {
@@ -197,12 +231,31 @@ final class RoomLink {
     }
 
     private func lost() {
-        if listener != nil && !online {
-            peer?.cancel()
-            peer = nil
-            deadline = nil
-        } else {
-            fail(online ? "เพื่อนออกจากห้องหรือสัญญาณขาด" : "ไม่พบห้อง ตรวจสอบ Wi-Fi และสิทธิ์เครือข่ายภายในทั้งสองเครื่อง")
+        let live = online
+        online = false
+        peer?.cancel()
+        peer = nil
+        if live {
+            recovering = true
+            deadline = clock + 20
+            interrupted()
+        }
+        if listener != nil {
+            if !recovering {
+                if room?.androidOwner != true { deadline = nil }
+                else if (deadline ?? 0) <= clock { fail("ไม่พบห้อง ตรวจสอบ Wi-Fi แล้วสแกนอีกครั้ง") }
+            }
+            return
+        }
+        guard let room, recovering || (deadline ?? 0) > clock else {
+            fail("ไม่พบห้อง ตรวจสอบ Wi-Fi และสิทธิ์เครือข่ายภายในทั้งสองเครื่อง")
+            return
+        }
+        browser?.cancel()
+        browser = nil
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.6) { [weak self] in
+            guard let self, self.room == room, self.peer == nil, self.browser == nil else { return }
+            self.search(room)
         }
     }
 
@@ -212,6 +265,12 @@ final class RoomLink {
     }
 
     func stop() {
+        if online, let link = peer {
+            peer = nil
+            link.send(content:Data("{\"leave\":{}}\n".utf8),completion:.contentProcessed { _ in link.cancel() })
+        }
+        room = nil
+        recovering = false
         watchdog?.cancel()
         watchdog = nil
         browser?.cancel()

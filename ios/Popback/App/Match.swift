@@ -15,6 +15,14 @@ final class Match: ObservableObject {
     @Published private(set) var effectTime: Double = 0
     @Published private(set) var error = ""
     @Published var sound = true
+    @Published var recovering = false
+    @Published var torch = false
+    @Published var numbers: [DamageNumber] = []
+    var solo = false
+    private var tag: AVAudioPlayer?
+    private var hurt: AVAudioPlayer?
+    private var rifle: AVAudioPlayer?
+    private var bolt: AVAudioPlayer?
     @Published var confirmLeave = false
     let camera = Lens()
     let link = RoomLink()
@@ -66,15 +74,43 @@ final class Match: ObservableObject {
                 self.publish(self.judge.snapshot(now: self.clock))
             }
         }
+        link.interrupted = { [weak self] in
+            guard let self else { return }
+            self.recovering = true
+            self.shots = ShotQueue()
+            self.held = false
+            self.setTorch(false)
+            if self.side == .host, let state = self.judge.apply(.pause,from:.host,now:self.clock) {
+                self.install(state)
+            }
+        }
+        link.restored = { [weak self] in
+            guard let self else { return }
+            self.recovering = false
+            if self.game.scanning == self.side {
+                self.verifying = false
+                self.camera.identify(self.room?.badge(self.side.other))
+            }
+            if self.side == .host { self.publish(self.judge.snapshot(now:self.clock)) }
+        }
         link.failed = { [weak self] message in self?.fail(message) }
         link.received = { [weak self] packet in self?.receive(packet) }
         camera.onError = { [weak self] message in self?.fail(message) }
+        camera.onInterrupted = { [weak self] in
+            guard let self else { return }
+            self.setTorch(false)
+            self.submit(.pause)
+            self.shots = ShotQueue()
+            self.held = false
+            self.sight = Sight()
+            self.cameraReady = false
+        }
         camera.onReady = { [weak self] in self?.cameraReady = true }
         camera.onSight = { [weak self] sample in
             guard let self, self.page == .arena else { return }
             self.sight = sample
             self.resolveShots()
-            if sample.verified && self.game.scanning == self.side && !self.verifying {
+            if !self.recovering && sample.verified && self.game.scanning == self.side && !self.verifying {
                 self.verifying = true
                 self.submit(.verified)
             }
@@ -89,6 +125,33 @@ final class Match: ObservableObject {
         }
         pulse = load("pulse")
         charge = load("charge")
+        rifle = load("carbine")
+        bolt = load("bolt")
+        tag = load("tag")
+        hurt = load("hurt")
+    }
+
+    var torchAvailable: Bool {
+        AVCaptureDevice.default(.builtInWideAngleCamera,for:.video,position:.back)?.hasTorch == true
+    }
+
+    func setTorch(_ enabled: Bool) {
+        guard enabled != torch else { return }
+        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera,for:.video,position:.back),
+              device.hasTorch else { torch = false; return }
+        do {
+            try device.lockForConfiguration()
+            defer { device.unlockForConfiguration() }
+            if enabled { try device.setTorchModeOn(level:0.5) }
+            else { device.torchMode = .off }
+            torch = enabled
+        } catch { torch = device.isTorchActive }
+    }
+
+    func confirmed(_ loss: Int, point: CGPoint = CGPoint(x:0.5,y:0.5), now: Double) {
+        numbers.removeAll { now - $0.at > 0.85 }
+        numbers.append(DamageNumber(loss:loss,point:point,at:now,lane:numbers.count%3))
+        play(tag,volume:0.65)
     }
 
     func host() { startRoom(drill:false) }
@@ -129,6 +192,10 @@ final class Match: ObservableObject {
     }
 
     func leave() {
+        setTorch(false)
+        recovering = false
+        numbers = []
+        solo = false
         confirmLeave = false
         timer?.invalidate()
         timer = nil
@@ -206,6 +273,7 @@ final class Match: ObservableObject {
     private func install(_ state: Snapshot) {
         revision = state.revision
         if state.duel.round != game.round {
+            numbers = []
             effect = nil
             hurtTime = -10
             lastHit = nil
@@ -216,12 +284,20 @@ final class Match: ObservableObject {
             camera.identify(room?.badge(side.other))
         }
         if !state.duel.drill && ((state.duel.scanning == nil && game.scanning == side.other) ||
-            (state.duel.phase == .live && game.phase == .countdown)) {
+            (state.duel.phase == .live && game.phase == .countdown) ||
+            (game.paused && !state.duel.paused)) {
             sight = Sight()
             camera.resumeTracking()
         }
         if state.duel.drill && game.scanning != nil && state.duel.scanning == nil {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
+        }
+        if state.duel.paused || state.duel.phase == .finished { setTorch(false) }
+        if state.duel.round == game.round {
+            let count = game[side.other].hits.count
+            for loss in state.duel[side.other].hits.dropFirst(count) {
+                confirmed(loss,now:clock)
+            }
         }
         if state.duel[side].hp < game[side].hp {
             let damage = game[side].hp - state.duel[side].hp
@@ -252,12 +328,13 @@ final class Match: ObservableObject {
         let kind: UIImpactFeedbackGenerator.FeedbackStyle
         switch e {
         case .reload(let who):
-            if who == side { play(charge, volume: 0.86) }
+            if who == side { play(solo ? bolt : charge, volume: 0.86) }
             return
         case .fire(let who, _):
-            play(pulse, volume: who == side ? 0.8 : 0.38)
+            play(solo ? rifle : pulse, volume: who == side ? 0.8 : 0.38)
             kind = who == side ? .medium : .light
         case .impact(let victim):
+            play(hurt,volume:0.93)
             kind = victim == side ? .heavy : .light
         }
         UIImpactFeedbackGenerator(style: kind).impactOccurred()
@@ -274,7 +351,7 @@ final class Match: ObservableObject {
     }
 
     func trigger() {
-        guard !game.drill, game.phase == .live, game.bothAlive, game.scanning == nil,
+        guard cameraReady, !recovering, !game.paused, !game.drill, game.phase == .live, game.bothAlive, game.scanning == nil,
               game[side].refillAt == nil else { return }
         let now = clock
         shots.tap(game.active && grip.held(now) ? sight.damageZone(now) : .miss, at:now)

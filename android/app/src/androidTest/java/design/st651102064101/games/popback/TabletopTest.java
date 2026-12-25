@@ -55,17 +55,37 @@ public class TabletopTest implements Lens.Listener, SensorEventListener {
                 lens.aim();
                 lens.start();
             });
-            boolean arrived = frames.await(12,TimeUnit.SECONDS);
-            activity.onActivity(owner -> {
-                lens.close();
-                owner.getSystemService(SensorManager.class).unregisterListener(this);
-                android.util.Log.i("PopbackTable","frames fresh="+fresh+" flat="+flat+"/"+samples+" armed="+armed);
-                assertNull(error);
-                assertTrue("No camera frames",arrived);
-                assertTrue("Camera frames arriving too late",fresh >= 16);
-                assertTrue("Phone should be face up",flat >= 3 && flat >= samples*.9);
-                assertFalse(armed);
-            });
+            try {
+                boolean arrived = frames.await(12,TimeUnit.SECONDS);
+                activity.onActivity(owner -> {
+
+                    android.util.Log.i("PopbackTable","frames fresh="+fresh+" flat="+flat+"/"+samples+" armed="+armed);
+                    assertNull(error);
+                    assertTrue("No camera frames",arrived);
+                    assertTrue("Camera frames arriving too late",fresh >= 16);
+                    assertTrue("Phone should be face up",flat >= 3 && flat >= samples*.9);
+                    assertFalse(armed);
+                });
+                if ("yes".equals(InstrumentationRegistry.getArguments().getString("torch"))) {
+                    activity.onActivity(owner -> {
+                        assertTrue(lens.hasTorch());
+                        assertFalse(lens.torchOn());
+                        lens.torch(true);
+                    });
+                    Thread.sleep(450);
+                    activity.onActivity(owner -> {
+                        assertTrue(lens.torchOn());
+                        lens.torch(false);
+                    });
+                    Thread.sleep(450);
+                    activity.onActivity(owner -> assertFalse(lens.torchOn()));
+                }
+            } finally {
+                activity.onActivity(owner -> {
+                    lens.close();
+                    owner.getSystemService(SensorManager.class).unregisterListener(this);
+                });
+            }
         }
     }
 }

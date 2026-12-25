@@ -10,15 +10,24 @@ import android.graphics.RectF;
 
 // SceneKit keyframes shared with the iOS model.
 final class Blaster {
-    private static final int W = 608, H = 416;
-    private final Bitmap sheet;
+    private static final int W = 672, H = 336;
+    private final Resources resources;
+    private Bitmap sheet;
+    private boolean rifle;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Rect source = new Rect();
     private final RectF frame = new RectF(0, 0, W, H);
     private double kick = -10, reload = -10;
 
     Blaster(Resources res) {
-        sheet = BitmapFactory.decodeResource(res, R.drawable.blaster);
+        resources = res;
+    }
+
+    void select(boolean carbine) {
+        if (sheet != null && rifle == carbine) return;
+        rifle = carbine;
+        kick = reload = -10;
+        sheet = BitmapFactory.decodeResource(resources,carbine ? R.drawable.carbine : R.drawable.blaster);
     }
 
     void animate(boolean charging, double now) {
@@ -27,13 +36,14 @@ final class Blaster {
     }
 
     void draw(Canvas c, float x, float bottom, float scale, double now) {
+        if (sheet == null) select(false);
         int n = 0;
         if (now - kick < .27) n = Math.min(8, 1 + (int)((now - kick)*30));
         if (now - reload < .90) n = Math.min(35, 9 + (int)((now - reload)*30));
         int left = (n % 6) * W, top = (n / 6) * H;
         source.set(left, top, left + W, top + H);
         c.save();
-        c.translate(x, bottom - H * scale);
+        c.translate(x - 224*scale, bottom - H * scale);
         c.scale(scale, scale);
         c.drawBitmap(sheet, source, frame, paint);
         c.restore();

@@ -53,6 +53,10 @@ public class TrainingTest {
                 Canvas canvas = new Canvas(rendered);
                 canvas.scale(2,2);
                 game.draw(canvas,720,360,Game.clock());
+                assertTrue(game.counting());
+                assertFalse(game.canFire());
+                game.round.advance(5,false);
+                game.draw(canvas,720,360,Game.clock());
                 assertTrue(game.canFire());
                 if ("yes".equals(InstrumentationRegistry.getArguments().getString("render"))) {
                     try (java.io.FileOutputStream stream = new java.io.FileOutputStream(

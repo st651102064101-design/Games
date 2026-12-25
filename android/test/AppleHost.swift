@@ -46,7 +46,7 @@ struct AppleHost {
                 if referee.duel.round == 2 {
                     complete = referee.duel.phase == .countdown
                 } else {
-                    now += 3.1
+                    now += 5.1
                     send(referee.tick(now))
                 }
             case .fire(let zone):

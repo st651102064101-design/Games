@@ -9,6 +9,7 @@ final class TrainingRound {
     private double nextAttack = 2;
     private int wave;
     double elapsed, launch, impact, refill;
+    static final double COUNTDOWN = 5;
     boolean finished() { return hp == 0 || elapsed >= LENGTH; }
 
     float approach() {
@@ -26,6 +27,7 @@ final class TrainingRound {
     void advance(double dt, boolean dodged) {
         if (finished()) return;
         elapsed += dt;
+        if (elapsed < 0) return;
         if (finished()) return;
         if (refill > 0 && elapsed >= refill) { ammo = 6; refill = 0; }
         for (int i=0;i<3;i++) if (health[i] == 0 && elapsed >= respawn[i]) health[i] = 50;
@@ -48,13 +50,13 @@ final class TrainingRound {
     }
 
     boolean reload() {
-        if (finished() || ammo == 6 || refill > 0) return false;
+        if (elapsed < 0 || finished() || ammo == 6 || refill > 0) return false;
         refill = elapsed+.9;
         return true;
     }
 
     boolean fire(int target) {
-        if (finished() || refill > 0 || ammo == 0) return false;
+        if (elapsed < 0 || finished() || refill > 0 || ammo == 0) return false;
         if (--ammo == 0) reload();
         if (target >= 0 && target < health.length && health[target] > 0) {
             health[target] -= Game.Zone.TORSO.damage;

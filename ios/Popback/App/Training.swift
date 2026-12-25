@@ -15,6 +15,13 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     @Published var stamp = -10.0
     @Published var direction: String?
     @Published var tracked = false
+    @Published var paused = false
+    @Published var hurtAt = -10.0
+    var onHit: (Int, CGPoint, Double) -> Void = { _,_,_ in }
+    func pause(_ value: Bool) {
+        paused = value
+        clock.track(tracked && !paused, at:GameClock.now)
+    }
     private var running = false
     @Published private(set) var meters = 0.0
     private var shotStart = SIMD3<Float>.zero
@@ -96,7 +103,11 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     }
 
     nonisolated func sessionWasInterrupted(_ session: ARSession) {
-        Task { @MainActor in self.interrupted() }
+        Task { @MainActor in
+            guard self.running else { return }
+            self.tracked = false
+            if self.phase == .playing { self.pause(true) }
+        }
     }
 
     private func interrupted() {
@@ -148,7 +159,9 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
             return bot
         }
         clock = PracticeClock()
-        start = time
+        paused = false
+        hurtAt = -10
+        start = time + Duel.countdown
         round = TrainingRound(start: start)
         stamp = -10
         lastEffect = nil
@@ -262,15 +275,16 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         if phase == .scanning { scan(); return }
         #endif
         guard phase == .playing else { return }
-        clock.track(tracked, at: GameClock.now)
-        guard tracked else {
+        clock.track(tracked && !paused, at: GameClock.now)
+        guard tracked && !paused else {
             if lock != nil { lock = nil }
             return
         }
         let now = time
+        guard now >= start else { return }
         let eye = view.pointOfView?.simdWorldPosition ?? destination
         let dodged = simd_distance(eye, destination) > 0.35
-        if let e = round.tick(now, dodged:dodged) { emit(e) }
+        if let e = round.tick(now, dodged:dodged) { hurtAt = now; feedback(e) }
         move(now)
         if let due = round.impactAt, let attacker = round.attacking {
             if orb == nil {
@@ -298,11 +312,15 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     }
 
     func trigger(reload: Bool = false) {
-        guard phase == .playing, tracked else { return }
+        guard phase == .playing, !paused, time >= start, tracked else { return }
         let now = time
         let index = target()
         let action = reload ? round.reload(now) : round.fire(at:index, now:now)
         guard let action else { return }
+        if let index, case .fire(_, .torso) = action {
+            let p = view.projectPoint(SCNVector3(sentries[index].simdWorldPosition))
+            onHit(25,CGPoint(x:CGFloat(p.x)/max(1,view.bounds.width),y:CGFloat(p.y)/max(1,view.bounds.height)),now)
+        }
         if let index, round.respawn[index] > now {
             let center = sentries[index].position
             sentries[index].isHidden = true
@@ -360,10 +378,13 @@ struct Training: View {
                     }.disabled(!deck.canPlace).opacity(deck.canPlace ? 1 : 0.5)
                 }.padding(.vertical, 14)
             case .playing:
-                Blaster(ammo:deck.round.ammo,event:deck.lastEffect,stamp:deck.stamp,side:.host,reducedMotion:reduced)
+                Blaster(ammo:deck.round.ammo,event:deck.lastEffect,stamp:deck.stamp,side:.host,reducedMotion:reduced,carbine:true)
                     .ignoresSafeArea().allowsHitTesting(false)
                 TimelineView(.animation(minimumInterval:1/30.0)) { _ in controls(deck.time) }
             case .results:
+                TimelineView(.animation(minimumInterval:1/30.0)) { _ in
+                    DamageLayer(match:match,now:deck.time,hurt:deck.time-deck.hurtAt)
+                }.allowsHitTesting(false)
                 VStack(spacing:16) {
                     Text(deck.round.hp == 0 ? "จบการฝึก" : "ครบเวลา").font(.title.bold())
                     Text("\(deck.round.score) คะแนน").font(.largeTitle.bold()).foregroundStyle(ice)
@@ -373,78 +394,46 @@ struct Training: View {
             case .error(let message):
                 Text(message).padding().background(.black.opacity(0.76),in:Capsule())
             }
-            VStack {
-                HStack {
-                    Button(action:close) { Image(systemName:"xmark").frame(width:48,height:48) }
-                        .background(.black.opacity(0.68),in:Circle()).accessibilityLabel("ออกจากโหมดฝึก")
+            if deck.phase != .playing {
+                VStack { HStack {
+                    Button(action:close) { Image(systemName:"xmark").frame(width:46,height:46) }
+                        .background(.black.opacity(0.55),in:Circle()).accessibilityLabel("ออกจากโหมดฝึก")
                     Spacer()
-                    Button { match.sound.toggle() } label: {
-                        Image(systemName: match.sound ? "speaker.wave.2.fill" : "speaker.slash.fill").frame(width:48,height:48)
-                    }.background(.black.opacity(0.68),in:Circle()).accessibilityLabel(match.sound ? "ปิดเสียง" : "เปิดเสียง")
-                }
-                Spacer()
-            }.padding(10)
+                }; Spacer() }.padding(10)
+            }
         }
-        .onAppear { deck.open(feedback:match.feedback) }
-        .onDisappear { deck.stop() }
-        .onChange(of: phase) { _, state in if state == .background { deck.stop(); close() } }
+        .onAppear {
+            match.solo = true
+            match.numbers = []
+            deck.onHit = { loss, point, time in match.confirmed(loss,point:point,now:time) }
+            deck.open(feedback:match.feedback)
+        }
+        .onChange(of:deck.paused) { _, paused in
+            if paused { match.setTorch(false) }
+        }
+        .onChange(of:deck.phase) { _, state in
+            if state != .playing { match.setTorch(false) }
+            if state == .playing { match.numbers = [] }
+        }
+        .onDisappear { match.setTorch(false); match.solo = false; match.numbers = []; deck.stop() }
+        .onChange(of: phase) { _, state in
+            if state == .inactive && deck.phase == .playing { deck.pause(true); match.setTorch(false) }
+            if state == .background { deck.stop(); close() }
+        }
     }
 
-    private func controls(_ now: Double) -> some View {
+    @ViewBuilder private func controls(_ now: Double) -> some View {
         let round = deck.round
-        let busy = round.refillAt != nil
-        let color = deck.lock == nil ? Color.white : ice
-        let age = max(0, now - deck.stamp)
-        return ZStack {
-            if age < 0.25 {
-                if deck.lastEffect == .impact(.host) {
-                    ember.opacity(0.35 * (1-age/0.25)).ignoresSafeArea().allowsHitTesting(false)
-                } else if deck.lastEffect != .reload(.host) {
-                    Circle().stroke(ice.opacity(1-age/0.25),lineWidth:3).frame(width:40+age*290)
-                    if !reduced {
-                        Path { path in
-                            path.move(to: CGPoint(x: 45, y: 29))
-                            path.addLine(to: .zero)
-                        }
-                        .stroke(ice.opacity(1-age/0.25),style:StrokeStyle(lineWidth: 5,lineCap: .round))
-                        .frame(width:0,height:0).shadow(color:ice,radius:6)
-                    }
-                }
-            }
-            Image(systemName:"scope").font(.system(size:40)).foregroundStyle(color).shadow(radius:3)
-            VStack {
-                HStack(spacing:20) {
-                    Label("\(round.hp)%", systemImage:"heart.fill").foregroundStyle(ember)
-                    Text("\(max(0,Int(ceil(round.until-now)))) s").monospacedDigit()
-                    Label("\(round.score)",systemImage:"star.fill").foregroundStyle(ice)
-                }.font(.title3.bold()).padding(.horizontal,20).padding(.vertical,9)
-                    .background(.black.opacity(0.76), in:Capsule())
-                Spacer()
-                HStack(alignment:.bottom) {
-                    Button { deck.trigger(reload:true) } label: {
-                        VStack {
-                            Text("\(round.ammo) / 6").font(.headline)
-                            Image(systemName:"arrow.clockwise").font(.title2)
-                        }.frame(width:80,height:80).background(.black.opacity(0.66),in:Circle())
-                    }.accessibilityLabel("เติมกระสุน").disabled(busy || round.ammo == 6)
-                    Spacer()
-                    if !deck.tracked || busy || deck.direction != nil {
-                        HStack {
-                            if !deck.tracked { Text("หยุดเวลา • ส่องพื้นเดิม") }
-                            else if busy { Text("กำลังเติม") }
-                            else if let arrow = deck.direction { Image(systemName:arrow); Text("เป้า") }
-                        }.padding(12).background(.black.opacity(0.7),in:Capsule())
-                    }
-                    Spacer()
-                    Button { deck.trigger() } label: {
-                        Text("ยิง")
-                            .font(.title2.bold()).frame(width:88,height:88)
-                            .foregroundStyle(color)
-                            .background(Color.black.opacity(0.65),in:Circle())
-                            .overlay(Circle().stroke(color,lineWidth:3))
-                    }.disabled(!deck.tracked || busy)
-                }
-            }.padding(.horizontal,70).padding(.vertical,14)
-        }.ignoresSafeArea()
+        if now < round.start && !deck.paused {
+            StartCount(seconds:round.start-now)
+        } else {
+            PlayHUD(match:match, hp:round.hp, ammo:round.ammo, now:now,
+                    seconds:max(0,min(45,Int(ceil(round.until-now)))), score:round.score,
+                    locked:deck.lock != nil, busy:round.refillAt != nil, paused:deck.paused,
+                    hurt:now-deck.hurtAt, flash:now-deck.stamp, canShoot:deck.tracked,
+                    note:!deck.tracked ? "ส่องพื้นเดิม" : (deck.direction == nil ? nil : "หันกลับไปทางเป้า"),
+                    pause:{ deck.pause(!deck.paused) }, leave:close, reload:{ deck.trigger(reload:true) },
+                    fire:{ deck.trigger() })
+        }
     }
 }

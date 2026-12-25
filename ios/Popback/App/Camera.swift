@@ -8,6 +8,7 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     var onError: (String) -> Void = { _ in }
     var onSight: (Sight) -> Void = { _ in }
     var onScan: (Room) -> Void = { _ in }
+    var onInterrupted: () -> Void = {}
     var onReady: () -> Void = {}
 
     let session = AVCaptureSession()
@@ -45,8 +46,18 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     override init() {
         super.init()
         barcode.symbologies = [.qr]
-        for name in [AVCaptureSession.wasInterruptedNotification, AVCaptureSession.runtimeErrorNotification] {
-            NotificationCenter.default.addObserver(self, selector: #selector(lost), name: name, object: session)
+        let center = NotificationCenter.default
+        center.addObserver(self, selector:#selector(lost), name:AVCaptureSession.runtimeErrorNotification, object:session)
+        center.addObserver(self, selector:#selector(suspendCapture), name:AVCaptureSession.wasInterruptedNotification, object:session)
+    }
+
+    // Capture resumes automatically after a temporary interruption. Wait for a new
+    // video frame before allowing any more shots from this camera.
+    @objc private func suspendCapture(_ notification: Notification) {
+        DispatchQueue.main.async {
+            guard self.requested else { return }
+            self.onInterrupted()
+            self.queue.async { self.waitingForFrame = true }
         }
     }
 

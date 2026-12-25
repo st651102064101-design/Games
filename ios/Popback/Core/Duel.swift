@@ -41,6 +41,7 @@ struct Player: Equatable, Codable {
     static let reloadTime = 0.9
     var hp = 100
     var ammo = capacity
+    var hits: [Int] = []
     var verified = false
     var ready = false
     var refillAt: Double?
@@ -101,6 +102,8 @@ struct Duel: Equatable, Codable {
     private(set) var paused = false
     enum Tracking: String, Codable { case searching, visible, locked }
     private(set) var tracking = Tracking.searching
+    static let countdown = 5.0
+    private(set) var pausedAt: Double?
     private var nextDrillShot = 0.0
 
     init(drill: Bool = false) {
@@ -128,13 +131,18 @@ struct Duel: Equatable, Codable {
     // The referee resolves all previously fired bolts, including shots already
     // in flight when the shooter is eliminated. A double knockout is a draw.
     mutating func advance(_ time: Double) {
+        guard !paused else { return }
         if phase == .countdown && time >= beginAt { phase = .live }
         guard phase == .live else { return }
         a.advance(time)
         b.advance(time)
         while let hit = bolts.first, time >= hit.due {
             bolts.removeFirst()
-            self[hit.target].hp = max(0, self[hit.target].hp - hit.damage)
+            let loss = min(self[hit.target].hp,hit.damage)
+            if loss > 0 {
+                self[hit.target].hp -= loss
+                self[hit.target].hits.append(loss)
+            }
         }
         if !bothAlive && bolts.isEmpty {
             phase = .finished
@@ -149,20 +157,27 @@ struct Duel: Equatable, Codable {
 
     mutating func apply(_ move: Move, from side: Side, now: Double) -> Effect? {
         advance(now)
-        if drill {
-            if side == .host, phase == .live, scanning == nil, bothAlive {
-                if move == .pause || move == .rescan {
-                    paused = true
-                    setActive(false)
-                    if move == .rescan { b.verified = false }
-                    return nil
-                }
-                if move == .resume && paused {
-                    paused = false
-                    nextDrillShot = now + 0.6
-                    return nil
-                }
+        if phase == .live, scanning == nil, bothAlive, !drill || side == .host {
+            if move == .pause || (drill && move == .rescan) {
+                if !paused { pausedAt = now }
+                paused = true
+                setActive(false)
+                if move == .rescan { b.verified = false }
+                return nil
             }
+            if move == .resume && paused {
+                let delay = max(0,now-(pausedAt ?? now))
+                beginAt += delay
+                if let t = a.refillAt { a.refillAt = t + delay }
+                if let t = b.refillAt { b.refillAt = t + delay }
+                paused = false
+                pausedAt = nil
+                if drill { nextDrillShot = now + 0.6 }
+                return nil
+            }
+        }
+        if paused && move != .verified { return nil }
+        if drill {
             if side == .guest, active {
                 switch move {
                 case .locked: tracking = .locked
@@ -192,7 +207,7 @@ struct Duel: Equatable, Codable {
                 b = Player(verified:true)
                 winner = nil
                 phase = .countdown
-                beginAt = now + 3
+                beginAt = now + Self.countdown
                 if drill { nextDrillShot = beginAt + 0.6 }
             }
             return nil
@@ -274,7 +289,7 @@ struct Referee {
 enum Packet: Codable, Equatable {
     case input(Request)
     case state(Snapshot)
-    case ping
+    case ping, leave
 }
 
 // Newline-delimited JSON. A single TCP read can contain any fraction of any number of messages.

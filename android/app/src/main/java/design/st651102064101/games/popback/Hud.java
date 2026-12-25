@@ -23,16 +23,20 @@ import android.widget.FrameLayout;
 import java.util.Objects;
 
 final class Hud extends FrameLayout {
-    enum Screen { HOME, CREDITS, SCAN, CONNECT, ARENA, PRACTICE, ERROR }
+    enum Screen { HOME, HOST, SOLO, CREDITS, SCAN, CONNECT, ARENA, PRACTICE, ERROR }
     static final int MINT = 0xff64ffe3, ORANGE = 0xffff824d;
     private static final int INK = 0xff06151c, WHITE = Color.WHITE, PALE = 0xffb7d0d2, GLASS = 0xc008151e;
     private final Typeface heavy = Typeface.create("sans-serif-black", Typeface.NORMAL);
     private final Typeface title = Typeface.create("sans-serif-black", Typeface.ITALIC);
     private final Typeface regular = Typeface.create("sans-serif", Typeface.NORMAL);
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF roomFrame = new RectF();
     private final MainActivity owner;
     private final Blaster blaster;
     private final Button primary, close, mute, fire, refill, guide, credits, rescan, training;
+    private final Button create, pause, torch, resume, quit;
+    private final CombatOverlay overlay = new CombatOverlay();
+    boolean lit, recovering;
     private Practice practice;
     private final ImageView portrait;
     private float w, h, unit;
@@ -74,7 +78,14 @@ final class Hud extends FrameLayout {
             else if (game != null && game.canReload()) owner.submit(Game.Action.RELOAD);
         });
         rescan = button("สแกนเพื่อนใหม่", () -> owner.submit(Game.Action.RESCAN));
-        training = button("ฝึกเดี่ยว AR", owner::train);
+        create = button("สร้างห้อง",owner::host);
+        training = button("เล่นคนเดียว", () -> {
+            if (screen == Screen.HOME) show(Screen.SOLO); else owner.train();
+        });
+        pause = button("พักเกม",this::togglePause);
+        torch = button("เปิดไฟฉาย",() -> owner.torch(!lit));
+        resume = button("เล่นต่อ",this::togglePause);
+        quit = button("ออกจากเกม",owner::back);
         guide = button("วิธีเล่น", owner::showGuide);
         credits = button("ผู้สร้าง", () -> show(Screen.CREDITS));
         portrait = new ImageView(owner);
@@ -90,6 +101,23 @@ final class Hud extends FrameLayout {
         portrait.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         addView(portrait);
         show(Screen.HOME);
+    }
+
+    void pauseTraining() {
+        if (practice != null && practice.playing() && !practice.counting()) practice.paused = true;
+    }
+
+    void connection(boolean reconnecting) {
+        if (reconnecting == recovering) return;
+        recovering = reconnecting;
+        position();
+        invalidate();
+    }
+
+    private void togglePause() {
+        owner.torch(false);
+        if (practice != null) practice.paused = !practice.paused;
+        else if (game != null) owner.submit(game.paused ? Game.Action.RESUME : Game.Action.PAUSE);
     }
 
     private void updateMuteLabel() {
@@ -125,13 +153,13 @@ final class Hud extends FrameLayout {
         if (Integer.valueOf(key).equals(button.getTag())) return;
         button.setTag(key);
         GradientDrawable shape = new GradientDrawable();
-        shape.setCornerRadius((button == primary ? 15 : 60) * unit);
+        shape.setCornerRadius((button == primary || button == create || button == training || button == resume || button == mute ? 15 : 60) * unit);
         shape.setColor(fill);
         shape.setStroke(Math.round((button == fire ? 2.5f : 1)*unit),
-                button == fire ? (fill == MINT ? WHITE : color) : 0x44ffffff);
+                button == fire || button == pause || button == torch || button == refill ? color : 0x44ffffff);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x558acaff), shape, null));
         button.setText(label);
-        if (button == primary || button == fire) button.setContentDescription(label);
+        if (button == primary || button == fire || button == training || button == mute) button.setContentDescription(label);
         button.setTextColor(color);
         button.setEnabled(enabled);
         button.setAlpha(enabled ? 1 : .66f);
@@ -145,6 +173,8 @@ final class Hud extends FrameLayout {
     void show(Screen next) {
         screen = next;
         if (next == Screen.HOME) {
+            overlay.clear();
+            hurtAt = -10;
             practice = null;
             retryTraining = false;
             offset = Double.NEGATIVE_INFINITY;
@@ -171,7 +201,14 @@ final class Hud extends FrameLayout {
     void install(Game next, double receivedAt) {
         offset = Math.max(offset, next.time - receivedAt);
         if (game == null || game.round != next.round || !next.active) flash = null;
-        boolean transition = game == null || game.phase != next.phase || game.scanning() != next.scanning();
+        boolean transition = game == null || screen != Screen.ARENA || game.phase != next.phase || game.scanning() != next.scanning() || recovering;
+        if (game == null || game.round != next.round) {
+            overlay.clear();
+            hurtAt = -10;
+            blaster.select(false);
+        } else {
+            for (int j=game.hits.length; j<next.hits.length; j++) overlay.hit(next.hits[j],receivedAt,.5f,.5f);
+        }
         if (game != null && game.me.hp() > next.me.hp()) hurtAt = receivedAt;
         game = next;
         if (next.effect != null && next.effect.mine()) {
@@ -206,40 +243,50 @@ final class Hud extends FrameLayout {
         if (unit == 0) return;
         boolean home = screen == Screen.HOME;
         boolean about = screen == Screen.CREDITS;
-        training.setVisibility(home ? VISIBLE : GONE);
-        place(training,w*.07f+121,h/2+68,242,44,17);
-        style(training,"ฝึกเดี่ยว AR",0xffb6dbff,INK,true);
-        guide.setVisibility(home ? VISIBLE : GONE);
-        credits.setVisibility(home ? VISIBLE : GONE);
-        portrait.setVisibility(home || about ? VISIBLE : GONE);
+        boolean solo = screen == Screen.SOLO;
+        float column = w*.747f;
+        create.setVisibility(home ? VISIBLE : GONE);
+        place(create,column,h/2-64,240,51,17);
+        style(create,"สร้างห้อง",MINT,INK,true);
+        training.setVisibility(home || solo ? VISIBLE : GONE);
+        place(training,solo ? w/2 : column,h/2+(solo ? -25 : 64),240,51,17);
+        style(training,solo ? "ฝึกยิงโดรน" : "เล่นคนเดียว",solo ? MINT : ORANGE,INK,true);
+        guide.setVisibility(solo ? VISIBLE : GONE);
+        credits.setVisibility(solo ? VISIBLE : GONE);
+        portrait.setVisibility(about ? VISIBLE : GONE);
         int size = Math.round(unit * (about ? 171 : 31));
         LayoutParams photo = new LayoutParams(size, about ? Math.round(size * 1.07f) : size);
         photo.leftMargin = Math.round((about ? w/2-266 : w*.07f+132)*unit);
         photo.topMargin = Math.round(h*unit/2-photo.height/2f + (about ? 0 : 117*unit));
         portrait.setLayoutParams(photo);
         portrait.invalidateOutline();
-        place(guide,w*.07f+54,h/2+117,108,45,16);
-        place(credits,w*.07f+182,h/2+117,120,45,16);
+        place(guide,w/2-62,h/2+109,110,45,16);
+        place(credits,w/2+62,h/2+109,110,45,16);
         style(guide,"▶  วิธีเล่น",0xff0a383c,MINT,true);
         style(credits,"ผู้สร้าง",GLASS,WHITE,true);
-        credits.setPadding(Math.round(34*unit),0,0,0);
+        credits.setPadding(0,0,0,0);
         close.setContentDescription(about ? "ปิดเครดิต" : "ออกจากห้อง");
         boolean arena = screen == Screen.ARENA;
-        boolean live = arena && !game.drill && !game.scanning() && game.phase == Game.Phase.LIVE;
+        boolean live = arena && !game.drill && !game.scanning() && game.phase == Game.Phase.LIVE && !game.paused && !recovering;
         boolean card = arena && !game.drill && !game.scanning() && (game.phase == Game.Phase.LOBBY || game.phase == Game.Phase.FINISHED);
-        primary.setVisibility(screen == Screen.HOME || screen == Screen.ERROR || card ? VISIBLE : GONE);
+        primary.setVisibility(home || solo || screen == Screen.ERROR || card ? VISIBLE : GONE);
         close.setVisibility(screen == Screen.HOME ? GONE : VISIBLE);
-        mute.setVisibility(arena || practice != null ? VISIBLE : GONE);
+        for (Button b : new Button[]{pause,torch,resume,quit,mute}) b.setVisibility(GONE);
+        place(pause,36,34,45,45,18);
+        place(torch,w-36,34,45,45,22);
+        place(resume,w/2,h/2-22,228,49,17);
+        place(mute,w/2,h/2+36,228,49,17);
+        place(quit,w/2,h/2+94,228,46,17);
         fire.setVisibility(live ? VISIBLE : GONE);
         refill.setVisibility(live ? VISIBLE : GONE);
-        place(primary, screen == Screen.HOME ? w*.07f+121 : w/2, h/2+(home ? 18 : 83), 242, home ? 45 : 55, 18);
+        place(primary, home ? column : w/2, h/2+(home ? 0 : solo ? 37 : 83), 240, 51, 17);
         place(close, 36, 34, 48, 48, 27);
-        place(mute, w-36, 34, 48, 48, 14);
+
         rescan.setVisibility(GONE);
         place(rescan,w/2,h-45,184,48,16);
         style(rescan,"สแกนเพื่อนใหม่",GLASS,WHITE,true);
-        place(fire, w-75, h-72, 100, 100, 24);
-        place(refill, 60, h-56, 68, 68, 17);
+        place(fire, w-94, h-71, 88, 88, 22);
+        place(refill, 86, h-71, 72, 72, 30);
         style(close, "×", GLASS, WHITE, true);
     }
 
@@ -256,6 +303,18 @@ final class Hud extends FrameLayout {
         p.setShader(null);
         switch (screen) {
             case HOME -> home(c);
+            case SOLO -> {
+                label(c,"เล่นคนเดียว",w/2,h/2-84,28,WHITE);
+                style(primary,"ฝึกหลบ • สแกน iPhone",ORANGE,INK,true);
+            }
+            case HOST -> {
+                float x = w/2-155,y=h/2,r=Math.min(111,h*.31f);
+                roomFrame.set(x-r,y-r,x+r,y+r);
+                if (badge != null) c.drawBitmap(badge,null,roomFrame,null);
+                label(c,"รอเพื่อนเข้าห้อง",w/2+126,y-37,25,WHITE);
+                label(c,"เลือก สแกนเข้าห้อง แล้วส่องรหัสนี้",w/2+126,y+7,16,MINT);
+                label(c,"ใช้ Wi-Fi เดียวกัน",w/2+126,y+44,15,PALE);
+            }
             case CREDITS -> credits(c);
             case SCAN -> scan(c, now);
             case ERROR, CONNECT -> status(c, now);
@@ -263,16 +322,47 @@ final class Hud extends FrameLayout {
             case PRACTICE -> {
                 practice.draw(c,w,h,now);
                 boolean playing = practice.playing();
-                fire.setVisibility(playing ? VISIBLE : GONE);
-                refill.setVisibility(playing ? VISIBLE : GONE);
+                if (!playing && lit) owner.torch(false);
                 primary.setVisibility(playing ? GONE : VISIBLE);
-                style(mute,muted ? "เงียบ" : "เสียง",GLASS,muted ? PALE : MINT,true);
+
                 if (playing) {
-                    style(fire,"ยิง",GLASS,MINT,practice.canFire());
-                    style(refill,"เติม",GLASS,WHITE,practice.canFire() && practice.round.ammo < 6);
+                    style(fire,"ยิง",0x50000000,MINT,practice.canFire());
+                    style(refill,"↻",0x60000000,WHITE,practice.canFire() && practice.round.ammo < 6);
                 } else {
                     style(primary,practice.round == null ? "วางเป้า" : "เล่นอีก",MINT,INK,practice.ready());
                 }
+            }
+        }
+        boolean solo = practice != null;
+        boolean live = solo ? practice.playing() && !practice.counting() :
+                game != null && game.phase == Game.Phase.LIVE && !game.scanning();
+        boolean paused = live && (solo ? practice.paused : game.paused);
+        boolean drill = !solo && game != null && game.drill;
+        if ((live && !drill) || recovering || solo) {
+            close.setVisibility(recovering || (solo && !practice.playing()) ? VISIBLE : GONE);
+            boolean play = live && !paused && !recovering && !drill;
+            fire.setVisibility(play ? VISIBLE : GONE);
+            refill.setVisibility(play ? VISIBLE : GONE);
+            if (!play) rescan.setVisibility(GONE);
+            pause.setVisibility(play ? VISIBLE : GONE);
+            torch.setVisibility(play ? VISIBLE : GONE);
+            if (play) {
+                style(pause,"Ⅱ",0x55000000,WHITE,true);
+                style(torch,"",0x55000000,lit ? MINT : WHITE,owner.hasTorch());
+                torch.setContentDescription(lit ? "ปิดไฟฉาย" : "เปิดไฟฉาย");
+                flashlight(c,w-36,34,lit ? MINT : WHITE);
+            }
+            if (recovering) primary.setVisibility(GONE);
+            boolean menu = paused && !recovering && !drill;
+            resume.setVisibility(menu ? VISIBLE : GONE);
+            quit.setVisibility(menu ? VISIBLE : GONE);
+            mute.setVisibility(menu ? VISIBLE : GONE);
+            if (recovering || menu) {
+                c.drawColor(0xcc02090f);
+                label(c,recovering ? "กำลังเชื่อมต่ออีกครั้ง" : "พักเกม",w/2,h/2-(menu ? 72 : 0),25,WHITE);
+                style(resume,"เล่นต่อ",MINT,INK,solo || cameraReady);
+                style(mute,muted ? "เปิดเสียง" : "ปิดเสียง",WHITE,INK,true);
+                style(quit,"ออกจากเกม",GLASS,ORANGE,true);
             }
         }
         c.restore();
@@ -314,28 +404,25 @@ final class Hud extends FrameLayout {
         c.drawCircle(x,y,r*.13f,p);
     }
 
+    private void flashlight(Canvas c,float x,float y,int color) {
+        ink(color,0);
+        c.drawRoundRect(x-7,y-10,x+7,y-7,1,1,p);
+        c.drawRoundRect(x-7,y-5,x+7,y-1,1,1,p);
+        c.drawRoundRect(x-4,y-2,x+4,y+11,2,2,p);
+        ink(INK,0);
+        c.drawCircle(x,y+3,1.7f,p);
+    }
+
     private void home(Canvas c) {
-        float x = w*.07f, mid = h/2, dial = w*.754f;
-        ink(0x2761e9d4, 1);
-        c.drawCircle(dial,mid,132,p);
-        c.drawCircle(dial,mid,109,p);
-        for (int i=0; i<72; i++) {
-            ink(i%6 == 0 ? 0xa564ffe3 : 0x4664ffe3, i%6 == 0 ? 2 : 1);
-            c.drawLine(dial,mid-127,dial,mid-(i%6 == 0 ? 118 : 123),p);
-            c.rotate(5,dial,mid);
-        }
-        reticle(c, x+11, mid-144, 8, MINT);
-        text(c, "LASER TAG    /    1 V 1", x+34, mid-139, 14, WHITE, heavy,false);
-        text(c,"POP",x-3,mid-71,63,MINT,title,false);
-        float pop = p.measureText("POP");
-        text(c,"BACK",x-3+pop,mid-71,63,WHITE,title,false);
-        text(c,"แตะยิงได้พร้อมกัน  •  กระสุนเติมเอง",x,mid-36,19,WHITE,Typeface.DEFAULT_BOLD,false);
-        text(c,"ให้เพื่อนสร้างห้องบน iPhone แล้วต่อ Wi-Fi เดียวกัน",x,mid-13,14,PALE,regular,false);
-        style(primary,"สแกนเข้าห้อง",MINT,INK,true);
-        text(c,"เล่นในที่โล่ง ยืนอยู่กับที่ ไม่ต้องวิ่ง",x,mid+161,13,PALE,regular,false);
-        blaster.draw(c, dial-184, mid+173,.78f,Game.clock());
-        rect(c,dial-67,mid-145,134,24,12,0xff0a292c);
-        text(c,"  PB–06    /    COMPACT  ",dial,mid-129,11,MINT,heavy,true);
+        float x=w*.09f,y=h/2;
+        reticle(c,x+10,y-61,8,MINT);
+        text(c,"LASER TAG   /   AR",x+31,y-57,13,MINT,heavy,false);
+        float size=Math.min(w*.078f,61);
+        text(c,"POP",x,y+12,size,MINT,title,false);
+        float offset=p.measureText("POP");
+        text(c,"BACK",x+offset,y+12,size,WHITE,title,false);
+        text(c,"ต่อ Wi-Fi เดียวกันเพื่อเล่นกับเพื่อน",x,y+53,15,PALE,regular,false);
+        style(primary,"สแกนเข้าห้อง",WHITE,INK,true);
     }
 
     private void credits(Canvas c) {
@@ -364,7 +451,7 @@ final class Hud extends FrameLayout {
         float line = y + (float)Math.sin(now*2.7)*102;
         ink(0x9c64ffe3,1.6f);
         c.drawLine(x-r+5,line,x+r-5,line,p);
-        label(c,"ส่อง QR จากหน้าจอ iPhone",x,y-136,20,WHITE);
+        label(c,"ส่อง QR จากเครื่องที่สร้างห้อง",x,y-136,20,WHITE);
         label(c,"ให้รหัสอยู่ในกรอบ",x,y+150,16,WHITE);
     }
 
@@ -378,14 +465,14 @@ final class Hud extends FrameLayout {
             ink(MINT,4);
             c.drawArc(x-27,y-80,x+27,y-26,(float)(now*250%360),245,false,p);
             label(c,"กำลังเชื่อมต่อกับเพื่อน",x,y+28,23,WHITE);
-            label(c,"เปิดหน้าห้องบน iPhone ค้างไว้",x,y+61,15,PALE);
+            label(c,"เปิดหน้าห้องบนเครื่องเจ้าห้องค้างไว้",x,y+61,15,PALE);
         }
     }
 
     private void arena(Canvas c, double now) {
         float x = w/2, y = h/2;
         double time = now+offset;
-        style(mute, muted ? "เงียบ" : "เสียง", GLASS, muted ? PALE : MINT, true);
+
         if (game.scanning()) {
             if (game.myScan()) {
                 rect(c,x-205,20,410,42,18,GLASS);
@@ -404,9 +491,7 @@ final class Hud extends FrameLayout {
         } else if (game.phase == Game.Phase.LIVE) {
             combat(c,now);
         } else if (game.phase == Game.Phase.COUNTDOWN) {
-            ink(GLASS,0);
-            c.drawCircle(x,y,74,p);
-            label(c,""+Math.max(1,(int)Math.ceil(game.beginAt-time)),x,y+30,86,MINT);
+            overlay.count(c,x,y,game.beginAt-time);
         } else if (game.drill) {
             rect(c,x-184,y-62,368,124,26,GLASS);
             label(c,"ฝึกหลบ • ยิงอัตโนมัติ",x,y-10,23,MINT);
@@ -421,6 +506,7 @@ final class Hud extends FrameLayout {
                 label(c,"หันกล้องหาเพื่อน • แตะหนึ่งครั้งยิงหนึ่งนัด",x,y-44,16,WHITE);
                 label(c,"หัว 50     ตัว 25     แขน 15     ขา 12",x,y-18,16,WHITE);
             }
+            if (ended) overlay.effects(c,w,h,now,hurtAt);
             boolean ready = game.friend.ready();
             label(c,ready ? "เพื่อนพร้อมแล้ว" : "กำลังรอเพื่อน",x,y+26,15,ready ? MINT : PALE);
             style(primary,!cameraReady ? "เปิดกล้อง…" : game.me.ready() ? "รออีกเครื่อง" : ended ? "เล่นอีก" : "พร้อม",
@@ -433,12 +519,10 @@ final class Hud extends FrameLayout {
         boolean locked = game.active && sight.damageZone(now) != Game.Zone.MISS;
         boolean busy = game.me.reloading();
         int accent = locked ? MINT : WHITE;
-        blaster.draw(c,x,h,Math.min(h/640f,(w/2-103)/428f),now);
-        if (now-hurtAt < .65) {
-            c.drawColor(Color.argb((int)(80*(1-(now-hurtAt)/.65)),255,65,30));
-            rect(c,x-44,y+43,88,36,18,GLASS);
-            label(c,"♥ "+game.me.hp()+"%",x,y+68,18,WHITE);
-        }
+        if (!game.drill) blaster.draw(c,x,h,h/448f,now);
+        overlay.effects(c,w,h,now,hurtAt);
+        if (!game.drill) overlay.bars(c,w,h,game.me.hp(),game.me.ammo(),
+                (int)Math.max(0,(game.paused ? game.pausedAt : now+offset)-game.beginAt),-1);
         if (game.active && sight.fresh(now)) {
             float height = Math.max(h,w/sight.aspect());
             float left = x+(sight.label().x-.5f)*height*sight.aspect();
@@ -460,9 +544,6 @@ final class Hud extends FrameLayout {
                 c.drawLine(x+43,y+38,x,y,p);
                 ink(WHITE,2);
                 c.drawLine(x+43,y+38,x,y,p);
-            } else if (game.active && age >= .14 && flash.zone() != Game.Zone.MISS) {
-                rect(c,x+31,y-age*65-18,90,30,15,GLASS);
-                label(c,flash.zone().title+" −"+flash.zone().damage,x+76,y-age*65+3,17,MINT);
             }
         }
         p.setShadowLayer(3,0,1,Color.BLACK);
@@ -486,9 +567,7 @@ final class Hud extends FrameLayout {
             rect(c,x-116,h-62,232,35,18,GLASS);
             label(c,"ยกมือถือขึ้นทั้งสองเครื่อง",x,h-39,16,WHITE);
         }
-        rect(c,22,h-133,76,32,14,GLASS);
-        label(c,game.me.ammo()+" / 6",60,h-111,18,WHITE);
-        style(refill,busy ? "…" : "เติม",GLASS,WHITE,game.canReload());
-        style(fire,"ยิง",GLASS,accent,game.trigger() != null && cameraReady);
+        style(refill,"↻",0x60000000,WHITE,game.canReload());
+        style(fire,"ยิง",0x50000000,accent,game.trigger() != null && cameraReady);
     }
 }

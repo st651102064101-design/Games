@@ -9,6 +9,9 @@ import android.os.Handler;
 import android.os.Looper;
 
 import org.bouncycastle.tls.CipherSuite;
+import org.bouncycastle.tls.TlsServerProtocol;
+import org.bouncycastle.tls.PSKTlsServer;
+import org.bouncycastle.tls.TlsPSKIdentityManager;
 import org.bouncycastle.tls.PSKTlsClient;
 import org.bouncycastle.tls.ProtocolVersion;
 import org.bouncycastle.tls.TlsClientProtocol;
@@ -23,10 +26,12 @@ import java.io.OutputStream;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.Executors;
@@ -38,6 +43,7 @@ final class RoomLink implements AutoCloseable {
     interface Listener {
         void update(Game game, double receivedAt);
         void failed(String reason);
+        default void connection(boolean recovering) {}
     }
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -48,7 +54,126 @@ final class RoomLink implements AutoCloseable {
     private final Room room;
     private volatile boolean closed;
     private volatile Socket socket;
-    private OutputStream output;
+    private volatile OutputStream output;
+    private volatile ServerSocket server;
+    private Referee judge;
+    private boolean recovering, registered;
+    private final Runnable timeout = () -> fail("เชื่อมต่อใหม่ไม่สำเร็จ กรุณาสแกนอีกครั้ง");
+    private boolean hosting() { return judge != null; }
+    private final NsdManager.RegistrationListener registration = new NsdManager.RegistrationListener() {
+        public void onServiceRegistered(NsdServiceInfo info) {}
+        public void onRegistrationFailed(NsdServiceInfo info,int error) { main.post(() -> fail("เปิดห้องไม่ได้ ตรวจ Wi-Fi")); }
+        public void onServiceUnregistered(NsdServiceInfo info) {}
+        public void onUnregistrationFailed(NsdServiceInfo info,int error) {}
+    };
+
+    void host() {
+        // The owner referees the game. On mixed devices the iPhone always listens.
+        judge = new Referee();
+        discover();
+    }
+
+    void join() {
+        main.postDelayed(() -> { if (revision == 0) fail(NOT_FOUND); }, 24000);
+        if (room.androidOwner) listen();
+        else discover();
+    }
+
+    private void listen() {
+        new Thread(() -> {
+            try (ServerSocket local = new ServerSocket(0)) {
+                server = local;
+                main.post(() -> {
+                    if (closed) return;
+                    NsdServiceInfo info = new NsdServiceInfo();
+                    info.setServiceName(room.name);
+                    info.setServiceType("_popback._tcp");
+                    info.setPort(local.getLocalPort());
+                    try {
+                        multicast.acquire();
+                        nsd.registerService(info,NsdManager.PROTOCOL_DNS_SD,registration);
+                        registered = true;
+                    } catch (RuntimeException error) { fail("เปิดห้องไม่ได้ ตรวจ Wi-Fi"); }
+                });
+                while (!closed) {
+                    try (Socket tcp = local.accept()) {
+                        socket = tcp;
+                        if (closed) return;
+                        tcp.setTcpNoDelay(true);
+                        tcp.setSoTimeout(8500);
+                        TlsServerProtocol tls = new TlsServerProtocol(tcp.getInputStream(),tcp.getOutputStream());
+                        tls.accept(new PSKTlsServer(new BcTlsCrypto(new SecureRandom()),new TlsPSKIdentityManager() {
+                            public byte[] getHint() { return null; }
+                            public byte[] getPSK(byte[] id) {
+                                return Arrays.equals(room.identity(),id) ? room.secret.clone() : null;
+                            }
+                        }) {
+                            @Override protected ProtocolVersion[] getSupportedVersions() { return ProtocolVersion.TLSv12.only(); }
+                            @Override protected int[] getSupportedCipherSuites() { return new int[]{CipherSuite.TLS_PSK_WITH_AES_128_GCM_SHA256}; }
+                        });
+                        attach(tls.getOutputStream());
+                        read(new BufferedInputStream(tls.getInputStream()));
+                    } catch (JSONException invalid) {
+                        main.post(() -> fail("ใช้ Popback รุ่นเดียวกันทั้งคู่"));
+                        return;
+                    } catch (IOException | RuntimeException interrupted) {
+                        if (closed || local.isClosed()) return;
+                    }
+                    main.post(this::lost);
+                }
+            } catch (IOException e) { main.post(() -> fail("เปิดห้องไม่ได้ ตรวจ Wi-Fi")); }
+        },"Popback host").start();
+    }
+
+    private void attach(OutputStream stream) {
+        main.post(() -> {
+            if (closed) return;
+            output = stream;
+            if (!hosting()) return; // Guests wait for a fresh authoritative snapshot.
+            connected();
+            try { publish(judge.snapshot(Game.clock())); }
+            catch (JSONException e) { fail("เปิดห้องไม่สำเร็จ"); }
+        });
+    }
+
+    private void publish(JSONObject state) throws JSONException {
+        if (state == null || closed) return;
+        Game game = new Game(state,true);
+        revision = game.revision;
+        if (output != null) write(new JSONObject().put("state",new JSONObject().put("_0",state)).toString());
+        listener.update(game,Game.clock());
+    }
+
+    void tick() {
+        if (closed || judge == null || revision == 0 || recovering) return;
+        try { publish(judge.tick(Game.clock())); }
+        catch (JSONException invalid) { fail("สถานะห้องไม่ถูกต้อง"); }
+    }
+
+    private void connected() {
+        main.removeCallbacks(timeout);
+        recovering = false;
+        listener.connection(false);
+        main.removeCallbacks(heartbeat);
+        ping();
+    }
+
+    private void lost() {
+        if (closed || output == null) return;
+        if (revision == 0) { fail(NOT_FOUND); return; }
+        output = null;
+        if (recovering) return;
+        recovering = true;
+        main.removeCallbacks(heartbeat);
+        main.postDelayed(timeout,20000);
+        listener.connection(true);
+        if (hosting()) {
+            try { publish(judge.apply(true,Game.Action.PAUSE,Game.Zone.MISS,Game.clock())); }
+            catch (JSONException e) { fail("เชื่อมต่อใหม่ไม่สำเร็จ"); }
+        }
+    }
+
+    private final Runnable heartbeat = this::ping;
     private boolean searching, resolving;
     private int revision, serial;
     private static final String NOT_FOUND = "ไม่พบห้อง ลองต่อ Wi-Fi เดียวกันแล้วสร้างห้องใหม่";
@@ -61,8 +186,7 @@ final class RoomLink implements AutoCloseable {
         this.listener = listener;
     }
 
-    void join() {
-        main.postDelayed(() -> { if (revision == 0) fail(NOT_FOUND); }, 24000);
+    private void discover() {
         try {
             multicast.acquire();
             nsd.discoverServices(Room.SERVICE, NsdManager.PROTOCOL_DNS_SD, discovery);
@@ -120,48 +244,35 @@ final class RoomLink implements AutoCloseable {
     }
 
     void connect(List<InetAddress> addresses, int port) {
-        // A just-advertised service may be visible before the first connection succeeds.
-        // Use the same ephemeral room, with a bounded retry under join()'s deadline.
-        for (int i = 0; i < addresses.size() * 2; i++) {
-            InetAddress address = addresses.get(i % addresses.size());
-            if (closed) return;
-            boolean connected = false;
+        if (addresses.isEmpty()) { main.post(() -> fail(NOT_FOUND)); return; }
+        int i = 0;
+        while (!closed) {
+            InetAddress address = addresses.get(i++ % addresses.size());
+            boolean linked = false;
             try (Socket tcp = new Socket()) {
                 socket = tcp;
                 if (closed) return;
-                tcp.connect(new InetSocketAddress(address, port), 3500);
+                tcp.connect(new InetSocketAddress(address,port),3500);
                 tcp.setSoTimeout(8500);
                 tcp.setTcpNoDelay(true);
-                TlsClientProtocol tls = new TlsClientProtocol(tcp.getInputStream(), tcp.getOutputStream());
-                tls.connect(new PSKTlsClient(new BcTlsCrypto(new SecureRandom()), room.identity(), room.secret) {
-                    @Override protected ProtocolVersion[] getSupportedVersions() {
-                        return ProtocolVersion.TLSv12.only();
-                    }
-                    @Override protected int[] getSupportedCipherSuites() {
-                        return new int[]{ CipherSuite.TLS_PSK_WITH_AES_128_GCM_SHA256 };
-                    }
+                TlsClientProtocol tls = new TlsClientProtocol(tcp.getInputStream(),tcp.getOutputStream());
+                tls.connect(new PSKTlsClient(new BcTlsCrypto(new SecureRandom()),room.identity(),room.secret.clone()) {
+                    @Override protected ProtocolVersion[] getSupportedVersions() { return ProtocolVersion.TLSv12.only(); }
+                    @Override protected int[] getSupportedCipherSuites() { return new int[]{CipherSuite.TLS_PSK_WITH_AES_128_GCM_SHA256}; }
                 });
-                connected = true;
-                OutputStream stream = tls.getOutputStream();
-                main.post(() -> {
-                    if (closed) return;
-                    output = stream;
-                    ping();
-                });
+                linked = true;
+                attach(tls.getOutputStream());
                 read(new BufferedInputStream(tls.getInputStream()));
-                break;
-            } catch (JSONException | RuntimeException malformed) {
-                main.post(() -> fail("เชื่อมต่อไม่สำเร็จ ตรวจสอบรุ่นของ Popback ทั้งสองเครื่อง"));
+            } catch (JSONException | RuntimeException invalid) {
+                main.post(() -> fail("ใช้ Popback รุ่นเดียวกันทั้งคู่"));
                 return;
-            } catch (IOException e) {
-                if (connected) break;
-                if (!closed && i + 1 == addresses.size()) {
-                    try { Thread.sleep(450); }
-                    catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); break; }
-                }
+            } catch (IOException interrupted) {
+                if (closed) return;
             }
+            if (linked) main.post(this::lost);
+            try { Thread.sleep(550); }
+            catch (InterruptedException stop) { Thread.currentThread().interrupt(); return; }
         }
-        main.post(() -> fail(revision == 0 ? NOT_FOUND : "เพื่อนออกจากห้องหรือสัญญาณขาด"));
     }
 
     private void read(InputStream input) throws IOException, JSONException {
@@ -176,10 +287,24 @@ final class RoomLink implements AutoCloseable {
             JSONObject packet = new JSONObject(new String(line, 0, size, StandardCharsets.UTF_8));
             size = 0;
             if (packet.has("ping")) continue;
+            if (packet.has("leave")) {
+                main.post(() -> fail("เพื่อนออกจากห้องแล้ว"));
+                return;
+            }
+            if (hosting()) {
+                JSONObject request = packet.getJSONObject("input").getJSONObject("_0");
+                main.post(() -> {
+                    if (closed || recovering) return;
+                    try { publish(judge.receive(request,Game.clock())); }
+                    catch (JSONException invalid) { fail("ข้อมูลห้องไม่ถูกต้อง"); }
+                });
+                continue;
+            }
             Game game = new Game(packet.getJSONObject("state").getJSONObject("_0"));
             double at = Game.clock();
             main.post(() -> {
                 if (closed || game.revision <= revision) return;
+                if (revision == 0 || recovering) connected();
                 revision = game.revision;
                 listener.update(game, at);
             });
@@ -187,23 +312,29 @@ final class RoomLink implements AutoCloseable {
     }
 
     void send(Game game, Game.Action move, Game.Zone zone) {
-        if (!closed && output != null && game.revision == revision && move != null)
-            write(game.input(++serial, move, zone));
+        if (closed || recovering || output == null || game.revision != revision || move == null) return;
+        if (hosting()) {
+            try { publish(judge.apply(true,move,zone,Game.clock())); }
+            catch (JSONException e) { fail("สถานะห้องไม่ถูกต้อง"); }
+        } else write(game.input(++serial,move,zone));
     }
 
     private void ping() {
         if (closed) return;
         write("{\"ping\":{}}");
-        main.postDelayed(this::ping, 2000);
+        main.postDelayed(heartbeat, 2000);
     }
 
     private void write(String packet) {
+        OutputStream stream = output;
+        if (stream == null || closed) return;
         writer.execute(() -> {
             try {
-                output.write((packet + "\n").getBytes(StandardCharsets.UTF_8));
-                output.flush();
+                stream.write((packet + "\n").getBytes(StandardCharsets.UTF_8));
+                stream.flush();
             } catch (IOException e) {
-                main.post(() -> fail("ขาดการเชื่อมต่อกับเพื่อน"));
+                Socket peer = socket;
+                if (stream == output && peer != null) try { peer.close(); } catch (IOException ignored) {}
             }
         });
     }
@@ -219,8 +350,18 @@ final class RoomLink implements AutoCloseable {
         closed = true;
         main.removeCallbacksAndMessages(null);
         stopDiscovery();
-        writer.shutdownNow();
+        if (registered) try { nsd.unregisterService(registration); } catch (IllegalArgumentException ignored) {}
+        ServerSocket local = server;
+        if (local != null) try { local.close(); } catch (IOException ignored) {}
         Socket tcp = socket;
-        if (tcp != null) try { tcp.close(); } catch (IOException ignored) {}
+        OutputStream stream = output;
+        writer.execute(() -> {
+            if (stream != null) try {
+                stream.write("{\"leave\":{}}\n".getBytes(StandardCharsets.UTF_8));
+                stream.flush();
+            } catch (IOException ignored) {}
+            if (tcp != null) try { tcp.close(); } catch (IOException ignored) {}
+        });
+        writer.shutdown();
     }
 }

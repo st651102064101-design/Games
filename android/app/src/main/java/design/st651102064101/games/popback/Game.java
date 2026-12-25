@@ -5,10 +5,10 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import java.util.Locale;
 
-// iPhone owns the clock, ammo, damage and round transitions. Android is always side b.
+// Each client maps the authoritative snapshot to its own side.
 final class Game {
     enum Phase { LOBBY, COUNTDOWN, LIVE, FINISHED }
-    enum Action { VERIFIED, RESCAN, READY, HELD, FLAT, FIRE, RELOAD, SEARCHING, VISIBLE, LOCKED }
+    enum Action { VERIFIED, RESCAN, READY, HELD, FLAT, FIRE, RELOAD, PAUSE, RESUME, SEARCHING, VISIBLE, LOCKED }
     enum Zone {
         MISS("",0), HEAD("หัว",50), TORSO("ตัว",25), ARM("แขน",15), LEG("ขา",12);
         final String title;
@@ -24,31 +24,40 @@ final class Game {
     }
     record Effect(String type, boolean mine, Zone zone) {}
     final int revision, round;
-    final double time, beginAt;
+    final double time, beginAt, pausedAt;
+    final boolean host;
     final Phase phase;
     final Player me, friend;
+    final int[] hits;
     final boolean won, draw, active, drill, paused;
     final Effect effect;
 
-    Game(JSONObject state) throws JSONException {
+    Game(JSONObject state) throws JSONException { this(state,false); }
+    Game(JSONObject state, boolean host) throws JSONException {
+        this.host = host;
         revision = state.getInt("revision");
         time = state.getDouble("time");
         JSONObject duel = state.getJSONObject("duel");
         drill = duel.optBoolean("drill",false);
+        pausedAt = duel.optDouble("pausedAt",time);
         paused = duel.optBoolean("paused",false);
         active = duel.optBoolean("active",false);
         round = duel.getInt("round");
         beginAt = duel.getDouble("beginAt");
         phase = Phase.valueOf(duel.getString("phase").toUpperCase(Locale.ROOT));
-        me = new Player(duel.getJSONObject("b"));
-        friend = new Player(duel.getJSONObject("a"));
-        won = "guest".equals(duel.optString("winner"));
+        me = new Player(duel.getJSONObject(host ? "a" : "b"));
+        friend = new Player(duel.getJSONObject(host ? "b" : "a"));
+        org.json.JSONArray damage = duel.getJSONObject(host ? "b" : "a").optJSONArray("hits");
+        hits = new int[damage == null ? 0 : damage.length()];
+        for (int j=0; j<hits.length; j++) hits[j] = damage.getInt(j);
+        won = (host ? "host" : "guest").equals(duel.optString("winner"));
         draw = phase == Phase.FINISHED && me.hp() == 0 && friend.hp() == 0;
         JSONObject event = state.optJSONObject("event");
         if (event != null) {
+            if (event.length() != 1) throw new JSONException("Expected one event");
             String type = event.keys().next();
             JSONObject args = event.getJSONObject(type);
-            effect = new Effect(type, "guest".equals(args.getString("_0")), Zone.valueOf(args.optString("_1","miss").toUpperCase(Locale.ROOT)));
+            effect = new Effect(type, (host ? "host" : "guest").equals(args.getString("_0")), Zone.valueOf(args.optString("_1","miss").toUpperCase(Locale.ROOT)));
         } else {
             effect = null;
         }
@@ -57,7 +66,7 @@ final class Game {
     static double clock() { return SystemClock.elapsedRealtimeNanos() / 1e9; }
 
     boolean scanning() { return !me.verified() || !friend.verified(); }
-    boolean myScan() { return friend.verified() && !me.verified(); }
+    boolean myScan() { return !me.verified() && (host || friend.verified()); }
 
     Action trigger() {
         if (paused || phase != Phase.LIVE || scanning() || me.hp() == 0 || friend.hp() == 0 ||

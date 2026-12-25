@@ -11,7 +11,11 @@ struct NetworkCheck {
     static func main() {
         let room = Room()
         let scanned = Room(code: room.code)!
-        precondition(scanned == room)
+        precondition(scanned == room && !scanned.androidOwner)
+        let android = Room(code:"popback/android/1/" + room.key.base64EncodedString())!
+        precondition(android.androidOwner && !android.drill && android.name == room.name)
+        precondition(Room(code:android.code) == android)
+        precondition(Room(code:"popback/android/1/x") == nil)
         precondition(Room(code: "https://example.com") == nil)
         let fail: (String) -> Void = { reason in print("FAIL:", reason); exit(1) }
         host.failed = fail
@@ -22,25 +26,25 @@ struct NetworkCheck {
         }
         host.received = { packet in
             guard case .input(let request) = packet else { fatalError("Invalid direction") }
-            let t: Double = request.serial <= 2 ? 5 : 8.1
+            let t: Double = request.serial <= 2 ? 5 : 10.1
             guard let state = judge.receive(request,now:t) else { fatalError("Invalid move") }
             host.send(.state(state))
             switch request.serial {
             case 1: host.send(.state(judge.apply(.ready,from:.host,now:t)!))
             case 2:
-                host.send(.state(judge.tick(8)!))
-                _ = judge.apply(.held,from:.host,now:8.01)
+                host.send(.state(judge.tick(10)!))
+                _ = judge.apply(.held,from:.host,now:10.01)
             case 3: precondition(state.duel.active)
             case 4:
                 host.send(.state(judge.apply(.fire(zone:.arm),from:.host,now:t)!))
-                host.send(.state(judge.tick(8.3)!))
+                host.send(.state(judge.tick(10.3)!))
             default: fatalError("Extra input")
             }
         }
         guest.received = { packet in
             guard case .state(let state) = packet else { fatalError("Expected state") }
             step += 1
-            precondition(state.revision == step)
+            precondition(state.revision == (step == 10 ? 11 : step))
             switch step {
             case 1:
                 precondition(state.duel.scanning == .guest)
@@ -61,13 +65,23 @@ struct NetworkCheck {
             case 9:
                 precondition(state.duel[.guest].hp == 85 && state.duel[.host].hp == 50)
                 precondition(state.duel == judge.duel)
-                guest.stop()
                 print("PASS: pairing, ready, countdown, simultaneous fire and matching HP")
+                // Drop only this test socket. The listener and both room keys remain live.
+                let peer = Mirror(reflecting:guest).children.first { $0.label == "peer" }!.value as! NWConnection
+                peer.cancel()
+            case 10:
+                precondition(state.duel.paused && !state.duel.active)
+                precondition(state.duel[.guest].hp == 85 && state.duel[.host].hp == 50)
+                precondition(state.duel[.guest].ammo == 5 && state.duel[.host].ammo == 5)
+                print("PASS: rejoined original room after socket loss with HP and ammo intact")
+                guest.stop()
             default: fatalError("Extra state")
             }
         }
+        host.interrupted = { _ = judge.apply(.pause,from:.host,now:10.31) }
+        host.restored = { host.send(.state(judge.snapshot(now:10.5))) }
         host.failed = { message in
-            if step == 9 { print("PASS: disconnect"); exit(0) }
+            if step == 10 { print("PASS: disconnect"); exit(0) }
             fail(message)
         }
         host.host(room)

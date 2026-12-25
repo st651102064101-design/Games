@@ -26,6 +26,8 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
         void scanned(Room room);
         void sample(Sight sight);
         void failed(String message);
+        default void torchFailed() {}
+        default void cameraInterrupted() {}
     }
 
     private final ComponentActivity owner;
@@ -89,9 +91,12 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
                 analysis.setAnalyzer(worker, this::analyze);
                 camera = provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis);
                 camera.getCameraInfo().getCameraState().observe(owner, state -> {
-                    if (state.getError() != null && !closed) {
+                    if (closed || state.getError() == null) return;
+                    if (state.getError().getType() == androidx.camera.core.CameraState.ErrorType.RECOVERABLE) {
+                        listener.cameraInterrupted();
+                    } else {
                         main.post(() -> {
-                            if (!closed) listener.failed("กล้องถูกขัดจังหวะ กรุณาเปิดห้องแล้วสแกนใหม่");
+                            if (!closed) listener.failed("เปิดกล้องไม่ได้ ลองปิดแอปอื่นที่ใช้กล้อง");
                         });
                     }
                 });
@@ -102,6 +107,22 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
     }
 
     void aim() { aiming = true; }
+
+    boolean hasTorch() { return camera != null && camera.getCameraInfo().hasFlashUnit(); }
+
+    boolean torchOn() {
+        return camera != null && Integer.valueOf(androidx.camera.core.TorchState.ON)
+                .equals(camera.getCameraInfo().getTorchState().getValue());
+    }
+
+    void torch(boolean enable) {
+        if (!hasTorch()) return;
+        var request = camera.getCameraControl().enableTorch(enable);
+        request.addListener(() -> {
+            try { request.get(); }
+            catch (Exception failed) { if (!closed && enable) listener.torchFailed(); }
+        },owner.getMainExecutor());
+    }
 
     private void analyze(ImageProxy proxy) {
         try {

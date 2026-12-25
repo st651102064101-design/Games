@@ -1,0 +1,165 @@
+package design.st651102064101.games.popback;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Locale;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+// Android-hosted manual duel. Times and Codable keys follow Core/Duel.swift.
+final class Referee {
+    private static final class Player {
+        int hp = 100, ammo = 6;
+        double reload, held;
+        boolean verified, ready;
+        final ArrayList<Integer> hits = new ArrayList<>();
+        JSONObject json() throws JSONException {
+            return new JSONObject().put("hp",hp).put("ammo",ammo).put("verified",verified)
+                    .put("hits",new org.json.JSONArray(hits)).put("ready",ready)
+                    .put("refillAt",reload > 0 ? reload : null);
+        }
+    }
+    private record Bolt(Player target,int amount,double due) {}
+    private final ArrayDeque<Bolt> bolts = new ArrayDeque<>();
+    private Player a = new Player(), b = new Player();
+    private int revision, round = 1, serial;
+    private boolean active, paused;
+    private Game.Phase phase = Game.Phase.LOBBY;
+    private double begin, pause;
+    private JSONObject effect;
+
+    private boolean scanning() { return !a.verified || !b.verified; }
+    private boolean playing() { return phase == Game.Phase.LIVE && !scanning() && !paused; }
+    private void disarm() {
+        a.held = b.held = 0;
+        active = false;
+        bolts.clear();
+    }
+
+    private boolean advance(double now) {
+        if (paused) return false;
+        boolean dirty = false;
+        if (phase == Game.Phase.COUNTDOWN && now >= begin) {
+            phase = Game.Phase.LIVE;
+            dirty = true;
+        }
+        if (!playing()) return dirty;
+        if (active && Math.min(a.held,b.held) <= now) {
+            active = false;
+            bolts.clear();
+            dirty = true;
+        }
+        for (Player p : new Player[]{a,b}) {
+            if (p.reload > 0 && p.reload <= now) {
+                p.ammo = 6;
+                p.reload = 0;
+                dirty = true;
+            }
+        }
+        while (!bolts.isEmpty() && bolts.peek().due <= now) {
+            Bolt hit = bolts.remove();
+            int loss = Math.min(hit.target.hp,hit.amount);
+            if (loss > 0) hit.target.hits.add(loss);
+            hit.target.hp -= loss;
+            dirty = true;
+        }
+        if (bolts.isEmpty() && Math.min(a.hp,b.hp) == 0) {
+            phase = Game.Phase.FINISHED;
+            disarm();
+            a.ready = b.ready = false;
+            a.reload = b.reload = 0;
+            dirty = true;
+        }
+        return dirty;
+    }
+
+    JSONObject snapshot(double now) throws JSONException {
+        String winner = phase != Game.Phase.FINISHED || a.hp == b.hp ? null : a.hp > b.hp ? "host" : "guest";
+        JSONObject duel = new JSONObject().put("round",round).put("phase",phase.name().toLowerCase(Locale.ROOT))
+                .put("a",a.json()).put("b",b.json()).put("active",active).put("winner",winner)
+                .put("beginAt",begin).put("drill",false).put("paused",paused).put("pausedAt",paused ? pause : null)
+                .put("bolts",new org.json.JSONArray()).put("tracking","searching").put("nextDrillShot",0);
+        JSONObject state = new JSONObject().put("duel",duel).put("time",now).put("revision",++revision).put("event",effect);
+        effect = null;
+        return state;
+    }
+
+    JSONObject receive(JSONObject input,double now) throws JSONException {
+        if (input.getInt("round") != round || input.getInt("serial") <= serial) return null;
+        serial = input.getInt("serial");
+        JSONObject move = input.getJSONObject("move");
+        if (move.length() != 1) throw new JSONException("Expected one move");
+        String name = move.keys().next();
+        try {
+            return apply(false,Game.Action.valueOf(name.toUpperCase(Locale.ROOT)),
+                    Game.Zone.valueOf(move.getJSONObject(name).optString("zone","miss").toUpperCase(Locale.ROOT)),now);
+        } catch (IllegalArgumentException invalid) { throw new JSONException("Unknown move"); }
+    }
+
+    JSONObject tick(double now) throws JSONException { return advance(now) ? snapshot(now) : null; }
+
+    JSONObject apply(boolean host, Game.Action move, Game.Zone zone, double now) throws JSONException {
+        boolean dirty = advance(now);
+        Player me = host ? a : b, other = host ? b : a;
+        if (move == Game.Action.VERIFIED && scanning() && host == !a.verified && !me.verified) {
+            me.verified = true;
+            dirty = true;
+        } else if (move == Game.Action.READY && !scanning() && !me.ready &&
+                (phase == Game.Phase.LOBBY || phase == Game.Phase.FINISHED)) {
+            me.ready = true;
+            if (a.ready && b.ready) {
+                if (phase == Game.Phase.FINISHED) round++;
+                a = new Player(); b = new Player();
+                a.verified = b.verified = true;
+                phase = Game.Phase.COUNTDOWN;
+                begin = now + 5;
+            }
+            dirty = true;
+        } else if (move == Game.Action.RESUME && paused) {
+            paused = false;
+            begin += now-pause;
+            if (a.reload > 0) a.reload += now-pause;
+            if (b.reload > 0) b.reload += now-pause;
+            dirty = true;
+        } else if (playing() && Math.min(a.hp,b.hp) > 0) {
+            switch (move) {
+                case PAUSE -> {
+                    paused = true;
+                    pause = now;
+                    disarm();
+                    dirty = true;
+                }
+                case RESCAN -> {
+                    if (bolts.isEmpty()) {
+                        me.verified = false;
+                        disarm();
+                        dirty = true;
+                    }
+                }
+                case HELD, FLAT -> {
+                    me.held = move == Game.Action.HELD ? now+.5 : 0;
+                    boolean armed = Math.min(a.held,b.held) > now;
+                    dirty |= active != armed;
+                    active = armed;
+                    if (!active) bolts.clear();
+                }
+                case RELOAD, FIRE -> {
+                    boolean fire = move == Game.Action.FIRE;
+                    if (me.reload > 0 || (fire ? me.ammo == 0 : me.ammo == 6)) break;
+                    JSONObject args = new JSONObject().put("_0",host ? "host" : "guest");
+                    if (fire) {
+                        me.ammo--;
+                        if (!active) zone = Game.Zone.MISS;
+                        args.put("_1",zone.name().toLowerCase(Locale.ROOT));
+                        if (zone != Game.Zone.MISS) bolts.add(new Bolt(other,zone.damage,now+.14));
+                    }
+                    if (!fire || me.ammo == 0) me.reload = now+.9;
+                    effect = new JSONObject().put(fire ? "fire" : "reload",args);
+                    dirty = true;
+                }
+                default -> { }
+            }
+        }
+        return dirty ? snapshot(now) : null;
+    }
+}

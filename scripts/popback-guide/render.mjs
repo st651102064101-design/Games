@@ -168,7 +168,7 @@ function phone(x,host,t) {
       if(t<2.56) line(-42,y,42,y,'#00cbbb',3)
       if(t>2.53) group(0,-3,()=>{disc(0,0,27,mint);check(0,0,ink,1.5)},ease((t-2.53)/.16))
     }
-    text(host?'iPhone':'เครื่องเพื่อน',0,108,19,host?mint:white)
+    text(host?'เจ้าห้อง':'เครื่องเพื่อน',0,108,19,host?mint:white)
   },1,0)
 }
 function link(t) {
@@ -178,7 +178,7 @@ function link(t) {
     disc(x,193,2+1.1*Math.sin(i-t*8),t>2.53?mint:'#6dbec4')
   }
   phone(181,true,t); phone(539,false,t)
-  caption(t,t<1.27?'ใช้ Wi-Fi เดียวกัน':t<2.94?'สแกน QR จาก iPhone':'กดพร้อมทั้งคู่')
+  caption(t,t<1.27?'ใช้ Wi-Fi เดียวกัน':t<2.94?'สแกน QR จากเจ้าห้อง':'กดพร้อมทั้งคู่ • รอ 5 วินาที')
 }
 
 // A player holding a phone with both hands. Legs plant at the floor while
@@ -274,9 +274,9 @@ function scope(col,locked) {
 function gun(kick,reload) {
   const n=reload>=0 && reload<.9 ? Math.min(35,9+Math.floor(30*reload)):
     kick>=0 && kick<.27 ? Math.min(8,1+Math.floor(30*kick)):0
-  group(381,319-416*.46,()=>{
-    c.drawImage(sheet,n%6*608,Math.floor(n/6)*416,608,416,0,0,608,416)
-  },.46)
+  group(360-224*.64,324-336*.64,()=>{
+    c.drawImage(sheet,n%6*672,Math.floor(n/6)*336,672,336,0,0,672,336)
+  },.64)
 }
 function health(x,hp,lift) {
   group(x,66+lift,()=>{
@@ -300,8 +300,6 @@ function reloadButton(ammo,age,focus) {
   const x=120,y=231,busy=age>=0 && age<.90
   group(x,y,()=>{
     if(focus) glow(0,0,80,'#62ffdf63')
-    box(-41,-80,82,31,14,'#05141fdd')
-    text(ammo+' / 6',0,-58,18,focus?mint:white,'Arial')
     disc(0,0,38,'#071920ea',focus?mint:'#54808a',focus?3:1.7)
     const col=focus?mint:white
     if(busy) arc(0,0,30,-Math.PI/2,-Math.PI/2+tau*age/.9,mint,4)
@@ -361,17 +359,28 @@ function demo(t) {
   gun(shot,reload)
   if (locked && shots>0 && hit>=0 && hit<.52 && impacts[shots-1]) {
     burst(360,180,hit,mint)
-    const damage=['ตัว −25','แขน −15','หัว −50'][shots-1]
-    box(404,138-43*hit,104,34,15,ink)
-    text(damage,456,162-43*hit,19,mint)
+    group(412,147-74*hit,()=>{
+      c.shadowColor=ink; c.shadowBlur=5; c.shadowOffsetY=2
+      text('−'+impacts[shots-1],0,0,34,white,'Arial',900)
+    },1+.2*clamp(1-hit*5))
   }
   if(incoming>.13 && incoming<.8) {
     alpha(1-(incoming-.13)/.67,()=>{
-      box(0,0,720,360,0,'#ff641c35')
-      box(318,240,84,34,17,ink)
-      text('♥ 75%',360,265,20,orange,'Arial')
+      const red=c.createRadialGradient(360,166,68,360,166,307)
+      red.addColorStop(0,'#ff00220a'); red.addColorStop(1,'#ff0022dd')
+      box(0,0,720,360,0,red)
     })
   }
+  const hpLeft=incoming>.13?75:100
+  for(const [x,col,value,unit] of [[38,mint,hpLeft/100,hpLeft+'%'],[682,white,ammo/6,ammo+'/6']]){
+    disc(x,81,18,'#06161e99',white,1.2)
+    text(unit,x,125,16,white,'Arial')
+    box(x-5,134,10,82,5,ink,white,1)
+    if(value) box(x-3,214-78*value,6,78*value,3,col)
+  }
+  for(const x of [32,40]) box(x,74,4,14,1,white)
+  draw('M675 72 H689 V77 L685 82 V91 H679 V82 L675 77 Z',white)
+  line(676,76,688,76,ink,1.5)
   box(0,312,720,18,0,gradient(0,312,0,326,'#06161e00',ink))
   box(0,325,720,35,0,ink)
   const accent=locked?mint:white
