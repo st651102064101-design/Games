@@ -149,6 +149,3 @@ plate.addChildNode(mount)
 let digits=FieldKit.counter(plate)
 try pack(plate,"panel",nil)
 try pack(DroneModel.build(),"aircraft",nil)
-let spark=SCNNode(geometry:SCNSphere(radius:0.05))
-spark.geometry?.firstMaterial?.diffuse.contents=NSColor.orange
-try pack(spark,"spark",nil)

@@ -78,6 +78,7 @@ final class ModelRenderer {
             }
             vec4 eye=model*vec4(p,1.0);
             gl_Position=projection*eye;
+            if (kind==6 && part!=3.0) gl_Position=vec4(0.,0.,2.,1.);
             if (kind==0 && part==3.0 && moving.z<-.74) gl_Position=vec4(0.,0.,2.,1.);
             if (kind==0 && part==5.0 && pose.z>0.5) gl_Position=vec4(0.,0.,2.,1.);
             N=normalize(mat3(model)*n);
@@ -94,6 +95,7 @@ final class ModelRenderer {
     private static final String FRAGMENT="""
         precision mediump float;
         uniform sampler2D fieldKit;
+        uniform float glow;
         varying mediump vec3 N,V,C,L;
         varying highp vec2 texCoord;
         varying mediump float surface;
@@ -126,14 +128,19 @@ final class ModelRenderer {
                     +(.059+.235*metal)*gloss+edge*vec3(.06,.07,.08)+worn*edge;
             }
             if (surface>2.5 && surface<3.5) base=C;
-            if (kind==2) base=vec3(1.0,0.65,0.14)+0.58*abs(dot(n,v));
-            if (kind==3) base=vec3(0.17,0.19,0.12)*light+0.13*gloss;
+            if (kind==4) {
+                float fade=1.0-min(1.0,length(L.xy)/.235);
+                float a=glow*(surface>9.5 ? .57*fade*fade : surface>8.5 ? 1.0:.85);
+                gl_FragColor=vec4(C*a,a);
+                return;
+            }
+            if (kind==2 && surface>8.5) base=C;
             gl_FragColor=surface>3.5 && surface<4.5 ? vec4(0.011,0.012,0.014,0.16):vec4(base,1.0);
         }
         """;
     private final AssetManager assets;
     private final float[] projection=new float[16],model=new float[16],joint=new float[16],inverse=new float[16];
-    private final float[] from=new float[4], origin=new float[4];
+    private final int uGlow;
     private final int uProjection,uModel,uJoint,uPose,uKind,uSegments,uLed,uAimed,uAction,uMoving;
     private static final int[] MASK={0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f};
     private final float[] segments=new float[14];
@@ -195,6 +202,7 @@ final class ModelRenderer {
         uAimed=glGetUniformLocation(program,"aimed");
         uMoving=glGetUniformLocation(program,"moving");
         uAction=glGetUniformLocation(program,"action");
+        uGlow=glGetUniformLocation(program,"glow");
         // The image is NPOT. GLES 2 requires clamp + non-mipmapped filtering.
         try (var stream=assets.open("FieldKit.png")) {
             var kit=BitmapFactory.decodeStream(stream);
@@ -273,8 +281,6 @@ final class ModelRenderer {
         Matrix.rotateM(m,0,x*57.29578f,1,0,0);
     }
 
-    private double previousKick=-1;
-    private Game.Weapon previousItem;
     void draw(Blaster.Frame f) {
         glViewport(0,0,f.pixelsX(),f.pixelsY());
         glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
@@ -286,8 +292,6 @@ final class ModelRenderer {
         Game.Weapon item=f.weapon();
         boolean rifle=item.rifle(), lob=item.lob();
         boolean sidearm=item.rigged();
-        if (bullet==null) bullet=new Mesh("spark");
-        double t=f.kick();
         if (sidearm) {
             if (pistol==null) pistol=new Sidearm(assets);
             if (panel==null) panel=new Mesh("panel");
@@ -298,12 +302,7 @@ final class ModelRenderer {
             panel.draw(0);
             pistol.barrel(model);
         } else drawLongGunOrGrenade(f,item,lob,rifle);
-        if (f.reduced() || f.paused()) return;
-        float flight=(float)(lob ? (t-.21)/.44:t/.14);
-        if (flight<0 || flight>1) { previousKick=-1; return; }
-        from[1]=lob?-.08f:sidearm?-.081f:.03f;
-        from[2]=lob?.13f:-item.muzzle;
-        flight(item,lob,rifle,t,flight);
+        fireEffects(f);
     }
 
     private void drawLongGunOrGrenade(Blaster.Frame f,Game.Weapon item,boolean lob,boolean rifle) {
@@ -344,26 +343,111 @@ final class ModelRenderer {
         kit.draw(0);
     }
 
-    private void flight(Game.Weapon item,boolean lob,boolean rifle,double t,float flight) {
-        from[3]=1;
-        if (t<previousKick || previousKick<0 || previousItem!=item) {
-            Matrix.multiplyMV(origin,0,model,0,from,0);
-            previousItem=item;
+    private static final class Flight {
+        final float[] muzzle=new float[4], port=new float[4];
+        boolean released,ejected;
+        double time=-10;
+        float seed;
+    }
+    private final Flight[] flights=new Flight[10];
+    private int slot,count,generation=-1;
+    private double lastShot=-10;
+    private final Mesh[] bursts=new Mesh[3],casings=new Mesh[3];
+    private final float[] barrel=new float[16];
+    private final float[] source=new float[4];
+
+    private void fireEffects(Blaster.Frame f) {
+        Game.Weapon item=f.weapon();
+        if (generation!=f.generation() || f.paused() || f.reduced()) {
+            generation=f.generation();
+            lastShot=-10;
+            for (var shot:flights) if (shot!=null) shot.time=-10;
+            if (f.paused() || f.reduced()) {
+                lastShot=f.now()-f.kick();
+                return;
+            }
         }
-        previousKick=t;
-        Matrix.setIdentityM(model,0);
-        if (!lob && t<.048) {
-            Matrix.translateM(model,0,origin[0],origin[1],origin[2]);
-            float radius=(float)(1-t/.048)*(rifle?1.68f:1.18f);
-            Matrix.scaleM(model,0,radius,radius,radius*1.9f);
-            bullet.draw(2);
+        double at=f.now()-f.kick();
+        if (at>lastShot+.0001 && f.kick()<.25) {
+            if (flights[slot]==null) flights[slot]=new Flight();
+            Flight active=flights[slot];
+            slot=(slot+1)%flights.length;
+            count=(count+1)%71;
+            active.seed=(float)Math.sin(count*3.9711);
+            active.time=lastShot=at;
+            active.released=active.ejected=false;
+        }
+        if (f.now()-lastShot>.9) return;
+        System.arraycopy(model,0,barrel,0,16);
+        boolean lob=item.lob(),longGun=item.rifle();
+        double delay=switch(item.action) {
+            case "bolt" -> .385;
+            case "pump" -> .255;
+            case "wheel","coach","cylinder","tube","rocket" -> -1;
+            default -> lob?-1:.027;
+        };
+        int style=item.group==3 || item.group==5 ? 1:item.group==6 || item.group==4 ? 2:0;
+        int shell=item.group==3 ? 2:item.group<2 ? 0:1;
+        for (Flight shot:flights) {
+            if (shot==null) continue;
+            double age=f.now()-shot.time;
+            if (age<0 || age>Math.max(lob?.65:.14,delay+.46)) continue;
+            float t=(float)(lob?(age-.21)/.44:age/.14);
+            if (t>=0 && t<1) {
+                if (!shot.released) {
+                    float height=lob?-.08f:item.rigged()?-.081f:item==Game.Weapon.MINI?0:item.group==6?.012f:longGun?.03f:.042f;
+                    point(shot.muzzle,0,height,lob?.13f:-item.muzzle);
+                    shot.released=true;
+                }
+                float[] m=shot.muzzle;
+                if (!lob && age<.058) {
+                    if (bursts[style]==null) bursts[style]=new Mesh("Sidearm/Effects/flare"+style+".pbw");
+                    Matrix.setIdentityM(model,0);
+                    Matrix.translateM(model,0,m[0],m[1],m[2]);
+                    rotate(model,0,0,shot.seed*.69f);
+                    float glow=(float)(1-age/.058);
+                    float radius=(longGun?1.33f:.98f)*(.42f+.58f*glow);
+                    Matrix.scaleM(model,0,radius,radius,radius);
+                    glUniform1f(uGlow,glow);
+                    glDepthMask(false);
+                    bursts[style].draw(4);
+                    glDepthMask(true);
+                }
+                Matrix.setIdentityM(model,0);
+                Matrix.translateM(model,0,m[0]*(1-t),(m[1]+(lob?2.7f*t:0))*(1-t),m[2]*(1-t)-7*t);
+                if (lob) {
+                    rotate(model,10*t,3*t,2*t);
+                    Matrix.translateM(model,0,0,.08f,-.13f);
+                    body.draw(3);
+                } else if (item==Game.Weapon.RPG) {
+                    Matrix.translateM(model,0,0,-.012f,item.muzzle);
+                    body.draw(6);
+                } else {
+                    if (bullet==null) bullet=new Mesh("Sidearm/Effects/tracer.pbw");
+                    if (item.group==6) Matrix.scaleM(model,0,3,3,3);
+                    bullet.draw(2);
+                }
+            }
+            float dt=(float)(age-delay);
+            if (delay<0 || dt<0 || dt>.46) continue;
+            if (!shot.ejected) {
+                if (item.rigged()) point(shot.port,.074f,-.074f,-.221f);
+                else point(shot.port,.101f,.039f,longGun?-.15f:-.061f);
+                shot.ejected=true;
+            }
+            if (casings[shell]==null) casings[shell]=new Mesh("Sidearm/Effects/case"+shell+".pbw");
             Matrix.setIdentityM(model,0);
+            float[] p=shot.port;
+            Matrix.translateM(model,0,p[0]+(2.38f+shot.seed*.39f)*dt,p[1]+(2.16f+shot.seed*.39f-8*dt)*dt,
+                    p[2]+(.57f+.24f*shot.seed)*dt);
+            rotate(model,dt*15,dt*27,dt*17+shot.seed);
+            casings[shell].draw(5);
         }
-        Matrix.translateM(model,0,origin[0]*(1-flight),(origin[1]+(lob?2.7f*flight:0))*(1-flight),
-                origin[2]*(1-flight)-7*flight);
-        if (lob) Matrix.rotateM(model,0,570*flight,1,0,0);
-        Matrix.scaleM(model,0,lob?2.3f:.28f,lob?2.3f:.28f,lob?3.1f:2.1f);
-        bullet.draw(lob?3:2);
+    }
+
+    private void point(float[] out,float x,float y,float z) {
+        source[0]=x;source[1]=y;source[2]=z;source[3]=1;
+        Matrix.multiplyMV(out,0,barrel,0,source,0);
     }
 
     private void aircraft(Blaster.Frame f,int i) {

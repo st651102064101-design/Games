@@ -175,6 +175,54 @@ public class HudTest {
         }
     }
 
+    @Test public void flashAndEjectionLeaveTheCameraClear() throws Exception {
+        try (var activity=ActivityScenario.launch(MainActivity.class)) {
+            Blaster[] gun=new Blaster[1];
+            android.view.TextureView[] texture=new android.view.TextureView[1];
+            activity.onActivity(owner -> {
+                var parent=new android.widget.FrameLayout(owner);
+                gun[0]=new Blaster(owner.getResources());
+                gun[0].mount(parent);
+                texture[0]=(android.view.TextureView)parent.getChildAt(0);
+                owner.setContentView(parent);
+                gun[0].visible(true);
+                gun[0].select(Game.Weapon.RIFLE);
+            });
+            try {
+                Thread.sleep(320);
+                for (int step=0;step<5;step++) {
+                    double now=21+step*.25;
+                    activity.onActivity(owner -> gun[0].draw(720,360,now,false,24));
+                    Thread.sleep(240);
+                }
+                for (double dt:new double[]{0,.012,.068,.116,.198,.58}) {
+                    activity.onActivity(owner -> {
+                        if (dt==0) gun[0].animate(false,true,22);
+                        if (dt==.116) gun[0].animate(false,true,22.1);
+                        gun[0].draw(720,360,22+dt,false,dt<.1?23:22);
+                    });
+                    Thread.sleep(240);
+                    activity.onActivity(owner -> {
+                        Bitmap pixels=texture[0].getBitmap(960,480);
+                        int hot=0;
+                        for (int y=150;y<325;y++) for (int x=365;x<545;x++) {
+                            int c=pixels.getPixel(x,y);
+                            if ((c>>>24)>85 && ((c>>16)&255)>193 && ((c>>8)&255)>92) hot++;
+                        }
+                        if ("yes".equals(InstrumentationRegistry.getArguments().getString("render"))) {
+                            try (var out=new FileOutputStream(new File(owner.getCacheDir(),"burst-"+Math.round(1000*dt)+".png"))) {
+                                pixels.compress(Bitmap.CompressFormat.PNG,100,out);
+                            } catch(IOException e) { throw new AssertionError(e); }
+                        }
+                        if (dt==.012 || dt==.116) assertTrue("no flash at "+dt+", pixels "+hot,hot>9);
+                        if (dt==.58) assertTrue("flash should have cleared",hot<5);
+                        pixels.recycle();
+                    });
+                }
+            } finally { activity.onActivity(owner -> gun[0].close()); }
+        }
+    }
+
     @Test public void magazineColours() {
         int[] bands={0,0,0,1,1,1,2,2,2,3,3,3,3,3,3,3,3,3};
         for (int n=0;n<bands.length;n++) assertEquals(bands[n],Game.Weapon.P17.ammoBand(n));

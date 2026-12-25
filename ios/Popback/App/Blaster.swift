@@ -218,10 +218,13 @@ struct Blaster: UIViewRepresentable {
         // The packed body is shared byte for byte with the Android OpenGL
         // renderer. SceneKit needs float positions and normals on input.
         private func attachWeapon() {
+            attachMesh("Armory/\(weapon.rawValue)")
+        }
+        private func attachMesh(_ path:String,to destination:SCNNode?=nil) {
             #if os(macOS)
-            let url=URL(fileURLWithPath:"../ios/Popback/Resources/Sidearm/Armory/\(weapon.rawValue).pbw")
+            let url=URL(fileURLWithPath:"../ios/Popback/Resources/Sidearm/\(path).pbw")
             #else
-            let url=Bundle.main.bundleURL.appendingPathComponent("Sidearm/Armory/\(weapon.rawValue).pbw")
+            let url=Bundle.main.bundleURL.appendingPathComponent("Sidearm/\(path).pbw")
             #endif
             let data=try! Data(contentsOf:url,options:.mappedIfSafe)
             let joints:[Int:SCNNode]=[0:model,1:slide,2:support,3:cell,4:finger,5:thrown,
@@ -235,7 +238,7 @@ struct Blaster: UIViewRepresentable {
                 let count=word()
                 for _ in 0..<count {
                     let vertices=word(), indices=word()
-                    let target=joints[Int(raw[offset+12])]!
+                    let target=destination ?? joints[Int(raw[offset+12])]!
                     let finish=raw[offset+13]
                     var p=[SCNVector3](), n=[SCNVector3](), uv=[CGPoint]()
                     p.reserveCapacity(vertices)
@@ -259,12 +262,38 @@ struct Blaster: UIViewRepresentable {
                     material.lightingModel = .blinn
                     material.shininess = finish==5 ? 0.47:0.24
                     material.specular.contents=UIColor(white:finish==5 ? 0.34:0.089,alpha:1)
-                    Self.surface(material,color,finish==5 ? 2:finish==7 ? 3:0)
+                    if destination == nil {
+                        Self.surface(material,color,finish==5 ? 2:finish==7 ? 3:0)
+                    } else {
+                        let tint=UIColor(red:CGFloat(color.x),green:CGFloat(color.y),blue:CGFloat(color.z),alpha:1)
+                        material.diffuse.contents=tint
+                        if finish>=8 {
+                            material.lightingModel = .constant
+                            material.writesToDepthBuffer=false
+                            material.blendMode = .alpha
+                            material.transparency=finish==8 ? 0.85:1
+                            if finish==10 {
+                                material.diffuse.contents=UIColor.white
+                                material.isDoubleSided=true
+                            }
+                        }
+                    }
                     let triangles=SCNGeometryElement(data:data.subdata(in:offset..<offset+2*indices),
                                                      primitiveType:.triangles,primitiveCount:indices/3,bytesPerIndex:2)
                     offset += 2*indices
-                    let geo=SCNGeometry(sources:[SCNGeometrySource(vertices:p),SCNGeometrySource(normals:n),
-                                                 SCNGeometrySource(textureCoordinates:uv)],elements:[triangles])
+                    var sources=[SCNGeometrySource(vertices:p),SCNGeometrySource(normals:n),
+                                 SCNGeometrySource(textureCoordinates:uv)]
+                    if finish==10 {
+                        let colors=p.map { v -> SIMD4<Float> in
+                            let r=min(1,Float(hypot(v.x,v.y))/0.235)
+                            return SIMD4(1,0.48,0.088,0.57*(1-r)*(1-r))
+                        }
+                        let pixels=colors.withUnsafeBytes { Data($0) }
+                        sources.append(SCNGeometrySource(data:pixels,semantic:.color,vectorCount:vertices,
+                                       usesFloatComponents:true,componentsPerVector:4,bytesPerComponent:4,
+                                       dataOffset:0,dataStride:16))
+                    }
+                    let geo=SCNGeometry(sources:sources,elements:[triangles])
                     geo.materials=[material]
                     target.addChildNode(SCNNode(geometry:geo))
                 }
@@ -326,40 +355,156 @@ struct Blaster: UIViewRepresentable {
             applyPose(hide:weapon.lob && ammo==0 && (reduced || motion.shotAge>=0.21))
         }
         private typealias V = SIMD3<Float>
+        // Each shot owns its own flight so a second recoil cannot teleport
+        // the casing or tracer already in the air. Nodes and meshes are reused.
+        private final class Flight {
+            let projectile: SCNNode
+            let casing: SCNNode?
+            var age=10.0
+            var muzzle=V.zero, port=V.zero
+            var released=false, ejected=false
+            var seed:Float=0
+            init(_ projectile:SCNNode,_ casing:SCNNode?) {
+                self.projectile=projectile
+                self.casing=casing
+            }
+        }
+        private var flights=[Flight]()
+        private var nextSlot=0, volley=0
+        private var lastTick:Double?
+        private let fireball=SCNNode()
+        private var flashTime=10.0
+        private var flashAngle:Float=0
+        private var flashPosition=V.zero
+        private var lamp:SCNLight?
+        private var caseDelay:Double {
+            switch weapon.action {
+            case "bolt": return 0.385
+            case "pump": return 0.255
+            case "wheel","coach","cylinder","tube","rocket": return -1
+            default: return weapon.lob ? -1:0.027
+            }
+        }
+        private var muzzle:V {
+            if let pistol=sidearm { return pistol.muzzle }
+            let y:Float=weapon == .mini ? 0 : weapon.group==6 ? 0.012 : weapon.long ? 0.03:0.042
+            return model.simdConvertPosition(weapon.lob ? V(0,-0.08,0.13):V(0,y,-weapon.muzzle),to:nil)
+        }
+        private var port:V {
+            sidearm?.ejection ?? model.simdConvertPosition(V(0.101,0.039,rifle ? -0.15:-0.061),to:nil)
+        }
+        private func prepareShots() {
+            guard flights.isEmpty else { return }
+            let bullet=SCNNode(), casing=SCNNode()
+            if weapon.lob {
+                let copy=thrown.clone()
+                copy.isHidden=false
+                copy.simdPosition=V(0,0.08,-0.13)
+                bullet.addChildNode(copy)
+            } else {
+                if weapon == .rpg {
+                    let rocket=cell.clone()
+                    rocket.isHidden=false
+                    rocket.simdPosition=V(0,-0.012,weapon.muzzle)
+                    bullet.addChildNode(rocket)
+                } else {
+                    attachMesh("Effects/tracer",to:bullet)
+                }
+                if caseDelay>=0 {
+                    let shell=weapon.group==3 ? 2:weapon.group<2 ? 0:1
+                    attachMesh("Effects/case\(shell)",to:casing)
+                }
+                let style=weapon.group==3 || weapon.group==5 ? 1:weapon.group==6 || weapon.group==4 ? 2:0
+                attachMesh("Effects/flare\(style)",to:fireball)
+                fireball.isHidden=true
+                let light=SCNLight()
+                light.type = .omni
+                light.color=UIColor.orange
+                light.attenuationEndDistance=1.25
+                light.intensity=0
+                fireball.light=light
+                lamp=light
+                scene.rootNode.addChildNode(fireball)
+            }
+            for _ in 0..<(weapon.lob ? 1:10) {
+                let shot=Flight(bullet.clone(),caseDelay<0 ? nil:casing.clone())
+                shot.projectile.isHidden=true
+                shot.casing?.isHidden=true
+                scene.rootNode.addChildNode(shot.projectile)
+                if let shell=shot.casing { scene.rootNode.addChildNode(shell) }
+                flights.append(shot)
+            }
+        }
         func launch() {
-            let lob = weapon.lob
-            let start = sidearm?.muzzle ?? model.simdConvertPosition(lob ? V(0,-0.08,0.13) : V(0,0.03,rifle ? -1.338:-0.45),to:nil)
-            if !lob {
-                let flare=SCNNode(geometry:SCNSphere(radius:rifle ? 0.066:0.047))
-                flare.geometry?.firstMaterial?.lightingModel = .constant
-                flare.geometry?.firstMaterial?.diffuse.contents=UIColor(red:1,green:0.84,blue:0.46,alpha:0.95)
-                flare.simdPosition=start
-                flare.simdScale=V(1,1,1.85)
-                let lamp=SCNLight()
-                lamp.type = .omni
-                lamp.color=UIColor.orange
-                lamp.intensity=230
-                lamp.attenuationEndDistance=1.2
-                flare.light=lamp
-                scene.rootNode.addChildNode(flare)
-                flare.runAction(.sequence([.fadeOut(duration:0.048),.removeFromParentNode()]))
+            prepareShots()
+            let shot=flights[nextSlot]
+            nextSlot=(nextSlot+1)%flights.count
+            volley=(volley+1)%71
+            shot.age=0
+            shot.released=false
+            shot.ejected=false
+            shot.seed=sin(Float(volley)*3.9711)
+            shot.casing?.isHidden=true
+            if !weapon.lob {
+                flashTime=0
+                flashPosition=muzzle
+                flashAngle=shot.seed*0.69
             }
-            let geo = SCNCapsule(capRadius:lob ? 0.115:0.012,height:lob ? 0.31:0.21)
-            let material=SCNMaterial()
-            material.diffuse.contents = lob ? UIColor.darkGray:UIColor.white
-            material.emission.contents = lob ? UIColor(white:0.12,alpha:1):UIColor.orange
-            geo.materials=[material]
-            let bullet=SCNNode(geometry:geo)
-            bullet.isHidden=true
-            scene.rootNode.addChildNode(bullet)
-            let duration:Double=lob ? 0.44:0.14
-            let travel=SCNAction.customAction(duration:duration) { n,t in
-                let f = Float(Double(t)/duration)
-                n.isHidden=false
-                n.simdPosition=start*(1-f)+V(0,lob ? 2.7*f*(1-f):0,-7*f)
-                n.simdEulerAngles.x=lob ? 10*f:Float.pi/2
+        }
+
+        func effects(now:Double,shot:Bool,paused:Bool,reduced:Bool) {
+            let dt=paused ? 0:min(0.25,max(0,now-(lastTick ?? now)))
+            lastTick=now
+            if reduced || paused {
+                fireball.isHidden=true
+                lamp?.intensity=0
+                for f in flights where f.age<10 {
+                    f.casing?.isHidden=true
+                    f.projectile.isHidden=true
+                    f.age=10
+                }
+                flashTime=10
+                return
             }
-            bullet.runAction(.sequence([.wait(duration:lob ? 0.21:0),travel,.removeFromParentNode()]))
+            flashTime+=dt
+            for f in flights where f.age<10 { f.age+=dt }
+            if shot { launch() }
+            if let lamp {
+                let glow=Float(max(0,1-flashTime/0.058))
+                if glow>0 {
+                    let scale=(rifle ? 1.33:0.98)*(0.42+0.58*glow)
+                    fireball.isHidden=false
+                    fireball.simdPosition=flashPosition
+                    fireball.simdEulerAngles=V(0,0,flashAngle)
+                    fireball.simdScale=V(repeating:scale)
+                    fireball.opacity=CGFloat(glow)
+                    lamp.intensity=CGFloat(205*glow)
+                } else if !fireball.isHidden {
+                    fireball.isHidden=true
+                    lamp.intensity=0
+                }
+            }
+            let lob=weapon.lob
+            for f in flights where f.age<10 {
+                let t=Float((f.age-(lob ? 0.21:0))/(lob ? 0.44:0.14))
+                if t>=0 && t<=1 {
+                    if !f.released { f.muzzle=muzzle; f.released=true }
+                    let p=f.projectile
+                    p.isHidden=false
+                    p.simdPosition=f.muzzle*(1-t)+V(0,lob ? 2.7*t*(1-t):0,-7*t)
+                    p.simdEulerAngles=lob ? V(10*t,3*t,2*t):V(0,0,0)
+                    if !lob { p.simdScale=V(repeating:weapon.group==6 && weapon != .rpg ? 3:1) }
+                } else { f.projectile.isHidden=true }
+                let age=Float(f.age-caseDelay)
+                if let shell=f.casing, age>=0 {
+                    if !f.ejected { f.port=port; f.ejected=true }
+                    shell.isHidden=age>0.46
+                    shell.simdPosition=f.port+V((2.38+f.seed*0.39)*age,(2.16+f.seed*0.39-8*age)*age,
+                                              (0.57+0.24*f.seed)*age)
+                    shell.simdEulerAngles=V(age*15,age*27,age*17+f.seed)
+                }
+                if f.age>max(weapon.flight,caseDelay+0.46) { f.age=10 }
+            }
         }
     }
     func makeCoordinator() -> Rig { Rig(carbine:carbine,item:weapon) }
@@ -397,7 +542,7 @@ struct Blaster: UIViewRepresentable {
             rig.update(now:time,walking:walking,aiming:aiming,paused:paused,
                        reduced:reducedMotion,shot:shot,reload:reload,ammo:ammo)
         }
-        if shot && !reducedMotion && !paused { rig.launch() }
+        rig.effects(now:time,shot:shot,paused:paused,reduced:reducedMotion)
         SCNTransaction.commit()
     }
 }

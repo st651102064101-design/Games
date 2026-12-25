@@ -173,6 +173,7 @@ final class Sidearm {
         render(.idle,0,aim:0)
     }
 
+    var ejection:V { bones[data.frame].simdConvertPosition(V(0.074,-0.074,-0.221),to:nil) }
     var muzzle:V { bones[data.frame].simdConvertPosition(V(0,-0.081,-length),to:nil) }
 
     // Interpolate the source at 24 fps. The rear and front iron sights share
