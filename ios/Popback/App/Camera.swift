@@ -58,7 +58,8 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private let context = CIContext(options:[.cacheIntermediates:false])
     private var converted: CVPixelBuffer?
     private var flip = false
-    func rotateWorld(_ reversed: Bool) { queue.async { self.flip = reversed } }
+    private var interfaceFlipped = false
+    func rotateWorld(_ reversed: Bool) { queue.async { self.interfaceFlipped = reversed } }
     #endif
     private let detector = PersonDetector()
     private let barcode = VNDetectBarcodesRequest()
@@ -378,6 +379,7 @@ extension Lens: ARSessionDelegate {
         guard now-lastFrame >= ((thermal == .critical || thermal == .serious) ? 0.075 : 0.049) else { return }
         let captured = now - max(0,CACurrentMediaTime()-frame.timestamp)
         // Keep one downsampled BGRA buffer. No ARFrames are retained by the UI or network.
+        flip = ExposureOrientation.inverted(upY:frame.camera.transform.columns.1.y,fallback:interfaceFlipped)
         let source = CIImage(cvPixelBuffer:frame.capturedImage).oriented(flip ? .down : .up)
         let scale = min(1,960/source.extent.width)
         let w = Int(source.extent.width*scale), h = Int(source.extent.height*scale)

@@ -257,6 +257,16 @@ struct TiltPause {
     }
 }
 
+// The camera's local Y axis in gravity-aligned space follows the hardware
+// even when the interface is locked, floating in a window or still rotating.
+enum ExposureOrientation {
+    static func inverted(upY: Float, fallback: Bool) -> Bool {
+        if upY > 0.55 { return false }
+        if upY < -0.55 { return true }
+        return fallback
+    }
+}
+
 // A horizontal phone (either face), stale sensor or violent movement disarms immediately.
 struct Grip {
     private var last = -Double.infinity
@@ -475,6 +485,12 @@ final class PersonDetector {
                     return Sight(crowded:true,capturedAt:captured)
                 }
             }
+        }
+        if singlePlayer, people.count == 1, let person=people.first, person.pose.hit() == .miss {
+            // A visible, off-axis player can receive positioning hints, never damage.
+            let pose=person.pose
+            return Sight(label:pose.label,aspect:pose.aspect,verified:true,capturedAt:captured,
+                         shoulder:pose.shoulder,span:pose.width,color:person.clothing.color)
         }
         return FreeAim.sample(people,at:captured)
     }

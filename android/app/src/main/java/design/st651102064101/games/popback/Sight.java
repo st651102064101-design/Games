@@ -398,6 +398,11 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
             if (uncertain) {
                 return new Sight(Game.Zone.MISS,null,1,false,true,capturedAt);
             }
+            if (singlePlayer && candidates.size()==1 && candidates.get(0).pose.hit(.5f,.5f)==Game.Zone.MISS) {
+                Candidate person=candidates.get(0);
+                Pose p=person.pose;
+                return new Sight(Game.Zone.MISS,p.label(),p.aspect,true,false,capturedAt,p.shoulder,p.width,person.clothing.color());
+            }
             return freeAim(candidates,capturedAt);
         }
 

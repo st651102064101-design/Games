@@ -333,8 +333,9 @@ private struct Arena: View {
             } else {
                 let live = game.phase == .live
                 let status = !live ? "รอผู้เล่นเริ่มฝึก" : game.paused ? "พักการฝึก" :
-                    !game.active ? "ยกเครื่องขึ้นทั้งคู่" : match.sight.crowded ? "มีหลายคนในภาพ" :
-                    game.tracking == .locked ? "อยู่ในเป้า" : "กำลังหาผู้เล่น"
+                    match.dark ? "มืดเกินไป • เปิดไฟเพิ่ม" : match.sight.crowded ? "ให้มีคนเดียวในภาพ" :
+                    !game.active ? "ยกเครื่องขึ้นทั้งคู่" : game.tracking == .locked ? "อยู่ในเป้า" :
+                    game.tracking == .visible ? "ขยับเข้ากลางภาพ" : "ถอยให้เห็นตั้งแต่หัวถึงเข่า"
                 VStack {
                     Spacer()
                     Label(status,systemImage:"video.fill").font(.headline)

@@ -195,6 +195,11 @@ struct Rules {
         data.append(10)
         let position = try decoder.append(data)
         precondition(position == [.position(peer)])
+        for fallback in [false,true] {
+            precondition(!ExposureOrientation.inverted(upY:0.9,fallback:fallback))
+            precondition(ExposureOrientation.inverted(upY:-0.92,fallback:fallback))
+            precondition(ExposureOrientation.inverted(upY:0.12,fallback:fallback) == fallback)
+        }
         var space = RoomSpace()
         var scene = RoomPose(x:1,y:1,z:2,yaw:0,focal:0.75,north:5,front:3,torso:3)
         var s = Sight(zone:.torso,label:.zero,verified:true,capturedAt:1,shoulder:.init(x:0.5,y:0.4),span:0.1)

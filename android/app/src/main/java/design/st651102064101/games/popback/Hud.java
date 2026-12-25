@@ -732,11 +732,11 @@ final class Hud extends FrameLayout {
         if (!game.drill) overlay.clock(c,
                 (int)Math.max(0,Math.ceil(Game.DURATION-(now+offset-game.beginAt))),-1,game.me.weapon());
         if (game.drill) {
-            String status = game.paused ? "พักการฝึก" : !game.active ? "ตั้งเครื่องขึ้นทั้งคู่" :
-                    sight.crowded() ? "มีหลายคนในภาพ" : locked ? "อยู่ในเป้า" :
-                    sight.fresh(now) ? "หลบพ้นแล้ว" : "กำลังหาผู้เล่น";
-            rect(c,x-121,h-62,242,38,19,GLASS);
-            label(c,"อัตโนมัติ  •  "+status,x,h-38,16,locked ? ORANGE : WHITE);
+            String status = game.paused ? "พักการฝึก" : owner.dark ? "มืดเกินไป • เปิดไฟเพิ่ม" :
+                    sight.crowded() ? "ให้มีคนเดียวในภาพ" : !game.active ? "ยกเครื่องขึ้นทั้งคู่" :
+                    locked ? "อยู่ในเป้า" : sight.fresh(now) ? "ขยับเข้ากลางภาพ" : "ถอยให้เห็นตั้งแต่หัวถึงเข่า";
+            rect(c,x-132,h-62,264,38,19,GLASS);
+            label(c,status,x,h-38,16,locked ? ORANGE : WHITE);
             return;
         }
 
