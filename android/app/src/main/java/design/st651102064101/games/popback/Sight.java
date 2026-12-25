@@ -57,6 +57,31 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
         }
     }
 
+    // Two spaced peaks reject taps. An expired or horizontal sample stops the carry.
+    static final class Gait {
+        private double peak=-1e9, last=-1e9, until=-1e9;
+        private boolean high;
+        void sample(double x,double y,double z,double at,boolean live) {
+            double g=Math.sqrt(x*x+y*y+z*z);
+            if (!live || at<=last || Math.abs(z)>=.8*g || !(g>=.55 && g<=1.65)) {
+                peak=last=until=-1e9;
+                high=false;
+                return;
+            }
+            if (at-last>.25) { peak=until=-1e9; high=false; }
+            last=at;
+            if (g<1.025) high=false;
+            if (g>1.075 && !high) {
+                high=true;
+                double gap=at-peak;
+                if (gap<.24) return;
+                if (gap<=.82) until=at+.83;
+                peak=at;
+            }
+        }
+        boolean moving(double at) { return at<=until && at>=last && at-last<=.25; }
+    }
+
     // Mirror Core/Target.swift. Trigger once per raised-to-flat gesture.
     static final class TiltPause {
         private double last=Double.NEGATIVE_INFINITY, since=Double.NaN;

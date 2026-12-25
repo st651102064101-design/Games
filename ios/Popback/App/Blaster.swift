@@ -11,6 +11,9 @@ struct Blaster: UIViewRepresentable {
     var carbine = false
     var aiming = false
     var weapon = Weapon.pistol
+    var walking=false
+    var paused=false
+    var time:Double=0
 
     final class Rig {
         let model = SCNNode()
@@ -20,6 +23,7 @@ struct Blaster: UIViewRepresentable {
         let camera = SCNNode()
         let rack = SCNNode()
         var lastEvent: Double = 0
+        var sidearm: Sidearm?
 
         let support = SCNNode()
         let finger = SCNNode()
@@ -114,6 +118,18 @@ struct Blaster: UIViewRepresentable {
             camera.camera?.zNear = 0.04
             base.addChildNode(camera)
             base.addChildNode(rack)
+            if weapon == .pistol || weapon == .compact {
+                let pistol=Sidearm()
+                sidearm=pistol
+                segments=pistol.segments
+                base.addChildNode(pistol.root)
+            } else {
+                makeLongGunOrGrenade(carbine)
+            }
+            showAmmo(weapon.capacity)
+            addLights(base)
+        }
+        private func makeLongGunOrGrenade(_ carbine:Bool) {
             stance(false)
             rack.addChildNode(model)
             model.addChildNode(cell)
@@ -360,7 +376,9 @@ struct Blaster: UIViewRepresentable {
                 FieldKit.sidePanel(carbine ? model:slide,long:carbine)
                 stance(false)
             }
-            showAmmo(weapon.capacity)
+        }
+
+        private func addLights(_ base:SCNNode) {
             func light(_ type: SCNLight.LightType, _ strength: CGFloat, _ pos: SCNVector3, _ hue: UIColor) {
                 let n = SCNNode()
                 let source = SCNLight()
@@ -408,7 +426,7 @@ struct Blaster: UIViewRepresentable {
         private typealias V = SIMD3<Float>
         func launch() {
             let lob = weapon == .grenade
-            let start = model.simdConvertPosition(lob ? V(0,-0.08,0.13) : V(0,0.03,rifle ? -1.338:-0.45),to:nil)
+            let start = sidearm?.muzzle ?? model.simdConvertPosition(lob ? V(0,-0.08,0.13) : V(0,0.03,rifle ? -1.338:-0.45),to:nil)
             if !lob {
                 let flare=SCNNode(geometry:SCNSphere(radius:rifle ? 0.066:0.047))
                 flare.geometry?.firstMaterial?.lightingModel = .constant
@@ -464,6 +482,26 @@ struct Blaster: UIViewRepresentable {
     func updateUIView(_ view: SCNView, context: Context) {
         let rig = context.coordinator
         rig.showAmmo(ammo)
+        if let pistol=rig.sidearm {
+            var shot=false, reload=false
+            if stamp > rig.lastEvent {
+                rig.lastEvent=stamp
+                switch event {
+                case .fire(let who, _) where who == side:
+                    shot=true
+                    reload=ammo==0
+                case .reload(let who) where who == side: reload=true
+                default: break
+                }
+            }
+            SCNTransaction.begin()
+            SCNTransaction.disableActions=true
+            pistol.update(now:time,walking:walking,aimed:aiming,paused:paused,
+                          reduced:reducedMotion,shot:shot,reload:reload,duration:weapon.reload)
+            if shot && !reducedMotion { rig.launch() }
+            SCNTransaction.commit()
+            return
+        }
         if rig.aimed != aiming {
             SCNTransaction.begin()
             SCNTransaction.animationDuration = reducedMotion ? 0 : 0.13

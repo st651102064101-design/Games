@@ -14,9 +14,9 @@ for name in ["blaster"] {
             // Six nine-frame shot sequences, one reload, then full magazine.
             let loading=(54..<81).contains(n)
             let index=n<54 ? n%9 : loading ? n-54 : 0
-            weapon.stance(n != 82)
             weapon.showAmmo(n<54 ? 16-n/9 : loading ? 11 : 17)
-            weapon.pose(at:Double(index)/30,reload:loading)
+            weapon.sidearm?.render(loading ? .reload : n<54 ? .shoot:.idle,
+                                   Double(index)/(loading ? 26:9),aim:n==82 || loading ? 0:1)
             SCNTransaction.flush()
             let image=renderer.snapshot(atTime:Double(n),with:CGSize(width:896,height:448),antialiasingMode:.multisampling4X)
             let rep=NSBitmapImageRep(data:image.tiffRepresentation!)!

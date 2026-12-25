@@ -94,6 +94,17 @@ public class HudTest {
                         rig[0].drone(0,198,110,.96f);
                         rig[0].draw(720,360,Game.clock(),item==Game.Weapon.M16,item.capacity);
                     });
+                    if (item==Game.Weapon.P17 || item==Game.Weapon.P12) {
+                        // Allow the asynchronous GPU upload, then finish the draw animation.
+                        if (item==Game.Weapon.P17) Thread.sleep(1300);
+                        for(int j=0;j<8;j++) {
+                            Thread.sleep(90);
+                            activity.onActivity(owner -> {
+                                rig[0].drone(0,198,110,.96f);
+                                rig[0].draw(720,360,Game.clock(),false,item.capacity);
+                            });
+                        }
+                    }
                     Thread.sleep(350);
                     activity.onActivity(owner -> {
                         Bitmap pixels=texture[0].getBitmap(960,480);
@@ -129,7 +140,7 @@ public class HudTest {
                     activity.onActivity(owner -> {
                         Bitmap frame=texture[0].getBitmap(960,480);
                         int red=0;
-                        for (int y=279;y<353;y++) for (int x=445;x<515;x++) {
+                        for (int y=257;y<305;y++) for (int x=445;x<515;x++) {
                             int rgb=frame.getPixel(x,y);
                             int r=(rgb>>16)&255, g=(rgb>>8)&255, b=rgb&255;
                             if (r>203 && g<120 && b<100) red++;
@@ -142,7 +153,9 @@ public class HudTest {
                         }
                         assertTrue("panel "+remaining+" red="+red+" cyan="+white[step],
                                 remaining<=3 ? red>35 && white[step]<10 : white[step]>35 && red<10);
-                        assertEquals("clear window",0,frame.getPixel(472,238)>>>24);
+                        assertEquals("clear above front post",0,frame.getPixel(480,234)>>>24);
+                        assertTrue("iron sight on axis",(frame.getPixel(480,246)>>>24)>100);
+                        assertTrue("support glove",(frame.getPixel(406,370)>>>24)>100);
                         frame.recycle();
                     });
                 }

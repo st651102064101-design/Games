@@ -108,6 +108,7 @@ final class Match: ObservableObject {
     private let motion = CMMotionManager()
     private var grip = Grip()
     private var tilt = TiltPause()
+    var gait = Gait()
     private let compass = CompassAccess()
     private var space = RoomSpace()
     @Published var explainCompass = false
@@ -176,6 +177,7 @@ final class Match: ObservableObject {
                 self.updateGrip()
                 let live=self.game.phase == .live && self.game.scanning == nil &&
                     !self.game.paused && !self.recovering && self.cameraReady && age<0.25
+                self.gait.sample(x:a.x,y:a.y,z:a.z,at:data.timestamp,live:live)
                 if self.tilt.sample(x:a.x,y:a.y,z:a.z,at:data.timestamp,live:live) {
                     self.submit(.pause)
                 }

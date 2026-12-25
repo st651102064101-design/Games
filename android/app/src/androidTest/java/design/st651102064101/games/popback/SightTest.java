@@ -11,6 +11,22 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class SightTest {
+    @Test public void walkingNeedsCadenceAndFreshSamples() {
+        Sight.Gait gait=new Sight.Gait();
+        for(int i=0;i<=40;i++) {
+            double t=i*.05;
+            gait.sample(i==6 || i==16?1.12:1,0,0,t,true);
+            assertEquals(i>=16 && i<=32,gait.moving(t));
+        }
+        gait.sample(1.1,0,0,2.05,true);
+        gait.sample(1,0,0,2.15,true);
+        gait.sample(1.1,0,0,2.35,true);
+        assertTrue(gait.moving(2.36));
+        assertFalse(gait.moving(2.7));
+        gait.sample(0,0,-1,2.4,true);
+        assertFalse(gait.moving(2.4));
+    }
+
     @Test public void tiltRequiresRaisedPhoneThenOneSteadyHold() {
         for (double sign:new double[]{-1,1}) {
             Sight.TiltPause tilt=new Sight.TiltPause();

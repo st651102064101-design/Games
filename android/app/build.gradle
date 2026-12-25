@@ -9,8 +9,8 @@ android {
         applicationId 'design.st651102064101.games.popback'
         minSdk 28
         targetSdk 35
-        versionCode 11
-        versionName '0.6.1'
+        versionCode 12
+        versionName '0.6.2'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     compileOptions {
@@ -58,7 +58,7 @@ tasks.register('copyPortrait', Sync) {
 }
 tasks.register('copyMaterials', Sync) {
     from '../../ios/Popback/Resources'
-    include 'FieldKit.png'
+    include 'FieldKit.png', 'Sidearm/**'
     into layout.buildDirectory.dir('popback/materials')
 }
 preBuild.dependsOn 'copyMaterials', 'fetchPose', 'copyEffects', 'copyPortrait'

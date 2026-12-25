@@ -119,9 +119,11 @@ final class ModelRenderer {
         else glUniform3f(uLed,.68f,.94f,1);
     }
     private final Mesh[] models=new Mesh[Game.Weapon.values().length];
-    private Mesh drone,bullet;
+    private Mesh drone,bullet,panel;
+    private Sidearm pistol;
+    private final int program;
 
-    private static int shader(int type,String source) {
+    static int shader(int type,String source) {
         int id=glCreateShader(type);
         glShaderSource(id,source);
         glCompileShader(id);
@@ -133,7 +135,7 @@ final class ModelRenderer {
 
     ModelRenderer(AssetManager assets) {
         this.assets=assets;
-        int program=glCreateProgram();
+        program=glCreateProgram();
         glAttachShader(program,shader(GL_VERTEX_SHADER,VERTEX));
         glAttachShader(program,shader(GL_FRAGMENT_SHADER,FRAGMENT));
         String[] inputs={"position","normal","color","part","finish","uv"};
@@ -223,7 +225,7 @@ final class ModelRenderer {
         float f=(float)Math.max(0,Math.min(1,(t-lo)/(hi-lo)));
         return f*f*(3-2*f);
     }
-    private static void rotate(float[] m,float x,float y,float z) {
+    static void rotate(float[] m,float x,float y,float z) {
         Matrix.rotateM(m,0,z*57.29578f,0,0,1);
         Matrix.rotateM(m,0,y*57.29578f,0,1,0);
         Matrix.rotateM(m,0,x*57.29578f,1,0,0);
@@ -241,10 +243,30 @@ final class ModelRenderer {
         glClear(GL_DEPTH_BUFFER_BIT);
         Game.Weapon item=f.weapon();
         boolean rifle=item.rifle(), lob=item==Game.Weapon.GRENADE;
+        boolean sidearm=!rifle && !lob;
+        if (bullet==null) bullet=new Mesh("spark");
+        double t=f.kick();
+        if (sidearm) {
+            if (pistol==null) pistol=new Sidearm(assets);
+            if (panel==null) panel=new Mesh("panel");
+            pistol.draw(f,projection,model);
+            glUseProgram(program);
+            glUniform4f(uPose,0,0,0,0);
+            counter(f.ammo());
+            panel.draw(0);
+            pistol.barrel(model);
+        } else drawLongGunOrGrenade(f,item,lob,rifle,t);
+        float flight=(float)(lob ? (t-.21)/.44:t/.14);
+        if (flight<0 || flight>1) { previousKick=-1; return; }
+        from[1]=lob?-.08f:sidearm?-.081f:.03f;
+        from[2]=lob?.13f:rifle?-1.338f:-.803f;
+        flight(item,lob,rifle,t,flight);
+    }
+
+    private void drawLongGunOrGrenade(Blaster.Frame f,Game.Weapon item,boolean lob,boolean rifle,double t) {
         int id=item.ordinal();
         if (models[id]==null) models[id]=new Mesh("model"+id);
-        if (bullet==null) bullet=new Mesh("spark");
-        double t=f.kick(), r=f.reload()*.9/item.reload;
+        double r=f.reload()*.9/item.reload;
         float aim=smooth(f.aim(),0,1), hip=1-aim;
         float tilt=smooth(r,0,.24)-smooth(r,.57,.89);
         float drop=smooth(r,.12,.36)-smooth(r,.42,.6);
@@ -277,10 +299,9 @@ final class ModelRenderer {
         glUniform1f(uAimed,aim);
         counter(f.ammo());
         models[id].draw(0);
-        float flight=(float)(lob ? (t-.21)/.44:t/.14);
-        if (flight<0 || flight>1) { previousKick=-1; return; }
-        from[1]=lob?-.08f:.03f;
-        from[2]=lob?.13f:rifle?-1.338f:-.45f;
+    }
+
+    private void flight(Game.Weapon item,boolean lob,boolean rifle,double t,float flight) {
         from[3]=1;
         if (t<previousKick || previousKick<0 || previousItem!=item) {
             Matrix.multiplyMV(origin,0,model,0,from,0);

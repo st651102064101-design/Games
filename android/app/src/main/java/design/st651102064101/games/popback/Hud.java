@@ -520,6 +520,8 @@ final class Hud extends FrameLayout {
         text(c,"Game Creator & Developer",x,y+30,17,MINT,Typeface.DEFAULT_BOLD,false);
         rect(c,x,y+50,330,1,0,0x4085dbdd);
         text(c,"© 2026 Kriangkrai Khongmueang. All rights reserved.",x,y+79,12,PALE,regular,false);
+        text(c,"AnimatedPistol · JUST (Sketchfab) · ดัดแปลงสำหรับเกม",x,y+102,12,MINT,regular,false);
+        text(c,"CC BY 4.0 · creativecommons.org/licenses/by/4.0/",x,y+120,12,PALE,regular,false);
     }
 
     private void scan(Canvas c, double now) {
@@ -605,6 +607,7 @@ final class Hud extends FrameLayout {
         boolean locked = game.active && !syncingAim() && sight.damageZone(now) != Game.Zone.MISS;
         boolean busy = game.me.reloading();
         int accent = locked ? MINT : WHITE;
+        blaster.paused=game.paused;
         if (!game.drill) blaster.draw(w,h,now,zoom>1 || game.paused,game.me.ammo());
         if (game.paused && !game.drill) return;
         overlay.effects(c,w,h,now,hurtAt,zoom,game.me.hp());

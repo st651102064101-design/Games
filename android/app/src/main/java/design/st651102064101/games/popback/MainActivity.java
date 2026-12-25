@@ -496,6 +496,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         double x=event.values[0]/g, y=event.values[1]/g, z=event.values[2]/g;
         double stamp=event.timestamp/1e9;
         boolean fresh=(android.os.SystemClock.elapsedRealtimeNanos()-event.timestamp)<250_000_000L;
+        hud.blaster.gait.sample(x,y,z,stamp,fresh && hud.canPause());
         if (tilt.sample(x,y,z,stamp,fresh && hud.canPause())) hud.requestPause();
         if (hud.practice!=null) return;
         grip.sample(x,y,z,stamp);

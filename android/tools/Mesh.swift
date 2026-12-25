@@ -24,6 +24,9 @@ func pack(_ root:SCNNode,_ name:String,_ rig:Rig?) throws {
                 id=(rig.rifle ? 20 : 6)+index
             }
         }
+        if name=="panel",node.name=="segment",let index=digits.firstIndex(where: { $0 === node }) {
+            id=20+index
+        }
         if node.name=="turret" { id=1 }
         if node.name=="cw" || node.name=="ccw" { id=2 }
         defer { for child in node.childNodes { visit(child,id) } }
@@ -130,10 +133,18 @@ func pack(_ root:SCNNode,_ name:String,_ rig:Rig?) throws {
     print(name,batches.reduce(0){$0+$1.count},"vertices",batches.reduce(0){$0+$1.elements.count/3},"triangles")
     try result.write(to:destination.appendingPathComponent(name+".bin"))
 }
-for item in Weapon.allCases {
+for item in Weapon.allCases where item.long || item == .grenade {
     let rig=Rig(carbine:item.long,item:item)
     try pack(rig.model,"model\(item.rawValue)",rig)
 }
+// The live sidearm palette moves the whole panel with the GLB slide.
+let plate=SCNNode()
+let mount=SCNNode(geometry:SCNBox(width:0.124,height:0.090,length:0.028,chamferRadius:0.006))
+mount.simdPosition=SIMD3(0,-0.007,0.006)
+mount.geometry?.firstMaterial?.diffuse.contents=NSColor(white:0.08,alpha:1)
+plate.addChildNode(mount)
+let digits=FieldKit.counter(plate)
+try pack(plate,"panel",nil)
 try pack(DroneModel.build(),"aircraft",nil)
 let spark=SCNNode(geometry:SCNSphere(radius:0.05))
 spark.geometry?.firstMaterial?.diffuse.contents=NSColor.orange

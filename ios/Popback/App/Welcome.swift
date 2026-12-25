@@ -102,6 +102,11 @@ struct Credits: View {
                         Text("© 2026 Kriangkrai Khongmueang. All rights reserved.")
                             .font(.caption).foregroundStyle(.white.opacity(0.74))
                             .lineLimit(2).minimumScaleFactor(0.8)
+                        HStack {
+                            Link("AnimatedPistol · JUST",destination:URL(string:"https://sketchfab.com/3d-models/animatedpistol-d52bd01ee951440294a73c40c830a541")!)
+                            Link("CC BY 4.0",destination:URL(string:"https://creativecommons.org/licenses/by/4.0/")!)
+                            Text("ดัดแปลงสำหรับเกม")
+                        }.font(.caption).tint(ice)
                     }.frame(maxWidth: 414, alignment: .leading)
                 }
                 .padding(.horizontal, 34)

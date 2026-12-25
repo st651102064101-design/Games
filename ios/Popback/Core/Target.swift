@@ -157,6 +157,28 @@ struct AimWarmup {
     }
 }
 
+// A pair of acceleration peaks in walking cadence starts the raised carry.
+// Use magnitude so rotating to aim or standing still cannot sustain a walk.
+struct Gait {
+    private var peak = -Double.infinity, last = -Double.infinity, until = -Double.infinity
+    private var high=false
+    mutating func sample(x:Double,y:Double,z:Double,at time:Double,live:Bool) {
+        let g=sqrt(x*x+y*y+z*z)
+        guard live, time>last, abs(z)<0.8*g, (0.55...1.65).contains(g) else { self=Gait(); return }
+        if time-last>0.25 { self=Gait() }
+        last=time
+        if g<1.025 { high=false }
+        if g>1.075 && !high {
+            high=true
+            let gap=time-peak
+            if gap<0.24 { return }
+            if gap<=0.82 { until=time+0.83 }
+            peak=time
+        }
+    }
+    func moving(_ time:Double) -> Bool { time<=until && (0...0.25).contains(time-last) }
+}
+
 // Arm only after the phone is raised. Both signs of gravity along the
 // screen normal count, but a flip, brief dip or stale reading cannot pause.
 struct TiltPause {

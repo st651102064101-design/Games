@@ -270,8 +270,12 @@ private struct Arena: View {
                     }.allowsHitTesting(false)
                 }
             } else if game.phase == .live || game.phase == .countdown {
-                Blaster(ammo:me.ammo,event:match.effect,stamp:match.effectTime,side:match.side,reducedMotion:reduced,carbine:match.weapon.long,aiming:match.aiming || game.paused,weapon:match.weapon).id(match.weapon)
-                    .ignoresSafeArea().allowsHitTesting(false)
+                TimelineView(.animation(minimumInterval:1/60.0,paused:game.paused || match.weapon.long || match.weapon == .grenade)) { tick in
+                    Blaster(ammo:me.ammo,event:match.effect,stamp:match.effectTime,side:match.side,
+                            reducedMotion:reduced,carbine:match.weapon.long,aiming:match.aiming || game.paused,
+                            weapon:match.weapon,walking:match.gait.moving(ProcessInfo.processInfo.systemUptime),
+                            paused:game.paused,time:tick.date.timeIntervalSinceReferenceDate).id(match.weapon)
+                }.ignoresSafeArea().allowsHitTesting(false)
                 TimelineView(.animation(minimumInterval:1.0/30)) { _ in
                     if game.phase == .countdown {
                         StartCount(seconds:game.beginAt-match.time)
@@ -502,23 +506,22 @@ struct PlayHUD: View {
             if !paused {
                 DamageLayer(match:match,now:now,hurt:hurt,hp:hp)
                 if match.dark { DarkWarning() }
-                VStack(spacing:0) {
-                    HStack {
-                        // Long press on the clock remains usable without motion hardware.
-                        Text(String(format:"%02d:%02d",seconds/60,seconds%60)).monospacedDigit()
-                            .frame(minWidth:62,minHeight:44).contentShape(Rectangle())
-                            .onLongPressGesture(minimumDuration:0.7,perform:pause)
-                            .accessibilityAction(named:"พักเกม",pause)
-                        Text(match.weapon.title).font(.caption.bold())
-                        if let score { Label("\(score)",systemImage:"star.fill").foregroundStyle(ice) }
-                        Spacer()
-                        Button { match.setTorch(!match.torch) } label: {
-                            ring(match.torch ? "flashlight.on.fill" : "flashlight.off.fill").foregroundStyle(match.torch ? ice : .white)
-                        }.accessibilityLabel(match.torch ? "ปิดไฟฉาย" : "เปิดไฟฉาย")
-                            .disabled(!match.torchAvailable).opacity(match.torchAvailable ? 0.5 : 0.2)
-                    }.font(.headline.bold()).shadow(radius:3)
+                HStack {
+                    // Long press on the clock remains usable without motion hardware.
+                    Text(String(format:"%02d:%02d",seconds/60,seconds%60)).monospacedDigit()
+                        .frame(minWidth:62,minHeight:44).contentShape(Rectangle())
+                        .onLongPressGesture(minimumDuration:0.7,perform:pause)
+                        .accessibilityAction(named:"พักเกม",pause)
+                    Text(match.weapon.title).font(.caption.bold())
+                    if let score { Label("\(score)",systemImage:"star.fill").foregroundStyle(ice) }
                     Spacer()
-                }.padding(.horizontal,14).padding(.top,11)
+                    Button { match.setTorch(!match.torch) } label: {
+                        ring(match.torch ? "flashlight.on.fill" : "flashlight.off.fill").foregroundStyle(match.torch ? ice : .white)
+                    }.accessibilityLabel(match.torch ? "ปิดไฟฉาย" : "เปิดไฟฉาย")
+                        .disabled(!match.torchAvailable).opacity(match.torchAvailable ? 0.5 : 0.2)
+                }.font(.headline.bold()).shadow(radius:3)
+                    .padding(.horizontal,14).padding(.top,11)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
                 VStack {
                     Spacer()
                     HStack(spacing:10) {

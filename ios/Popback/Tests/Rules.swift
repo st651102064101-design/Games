@@ -83,6 +83,19 @@ struct Rules {
 
     static func main() throws {
         tiltGesture()
+        var gait=Gait()
+        for i in 0...40 {
+            let t=Double(i)*0.05
+            gait.sample(x:i==6 || i==16 ? -1.12:-1,y:0,z:0,at:t,live:true)
+            precondition(gait.moving(t) == (i>=16 && i<=32))
+        }
+        gait.sample(x:1.1,y:0,z:0,at:2.05,live:true)
+        gait.sample(x:1,y:0,z:0,at:2.15,live:true)
+        gait.sample(x:1.1,y:0,z:0,at:2.35,live:true)
+        precondition(gait.moving(2.36) && !gait.moving(2.7))
+        gait.sample(x:0,y:0,z:-1,at:2.4,live:true)
+        precondition(!gait.moving(2.4))
+        print("PASS: walking requires repeated peaks, stops on rest, stale samples and tilt")
         dodgeDrill()
         var team=Squad(count:4)
         precondition(!team.apply(.ready,from:0,at:0))

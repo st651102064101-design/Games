@@ -1,0 +1,9 @@
+AnimatedPistol by JUST
+https://sketchfab.com/teenjust500
+https://sketchfab.com/3d-models/animatedpistol-d52bd01ee951440294a73c40c830a541
+
+The supplied GLB credits JUST and identifies the license as Creative Commons
+Attribution 4.0 International (https://creativecommons.org/licenses/by/4.0/).
+Popback re-encodes its skinned meshes, texture maps and motion clips for mobile
+use, adjusts the camera axis and timing, and adds sight alignment and a counter.
+These adaptations do not imply endorsement by the original creator.

@@ -29,6 +29,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     }
     private var running = false
     private var tilt = TiltPause()
+    var gait = Gait()
     private let motion = CMMotionManager()
     @Published private(set) var meters = 0.0
     private var shotStart = SIMD3<Float>.zero
@@ -97,6 +98,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
             let a=data.acceleration
             let live=self.phase == .playing && !self.paused && self.time>=self.start &&
                 ProcessInfo.processInfo.systemUptime-data.timestamp<0.25
+            self.gait.sample(x:a.x,y:a.y,z:a.z,at:data.timestamp,live:live)
             if self.tilt.sample(x:a.x,y:a.y,z:a.z,at:data.timestamp,live:live) { self.pause(true) }
         }
         timer = Timer.scheduledTimer(withTimeInterval: 1.0/30, repeats: true) { [weak self] _ in
@@ -414,9 +416,18 @@ struct Training: View {
                     }.disabled(!deck.canPlace).opacity(deck.canPlace ? 1 : 0.5)
                 }.padding(.vertical, 14)
             case .playing:
-                Blaster(ammo:deck.round.ammo,event:deck.lastEffect,stamp:deck.stamp,side:.host,reducedMotion:reduced,carbine:match.weapon.long,aiming:match.aiming || deck.paused,weapon:match.weapon)
-                    .ignoresSafeArea().allowsHitTesting(false)
-                TimelineView(.animation(minimumInterval:1/30.0)) { _ in controls(deck.time) }
+                TimelineView(.animation(minimumInterval:1/60.0,paused:deck.paused || match.weapon.long || match.weapon == .grenade)) { tick in
+                    Blaster(ammo:deck.round.ammo,event:deck.lastEffect,stamp:deck.stamp,side:.host,
+                            reducedMotion:reduced,carbine:match.weapon.long,aiming:match.aiming || deck.paused,
+                            weapon:match.weapon,walking:deck.gait.moving(ProcessInfo.processInfo.systemUptime),
+                            paused:deck.paused,time:tick.date.timeIntervalSinceReferenceDate).id(match.weapon)
+                }.ignoresSafeArea().allowsHitTesting(false)
+                // The wave badge and controls share one full camera viewport.
+                // TimelineView otherwise stacks the two flexible views vertically.
+                TimelineView(.animation(minimumInterval:1/30.0)) { _ in
+                    ZStack { controls(deck.time) }
+                        .frame(maxWidth:.infinity,maxHeight:.infinity)
+                }
             case .results:
                 TimelineView(.animation(minimumInterval:1/30.0)) { _ in
                     DamageLayer(match:match,now:deck.time,hurt:deck.time-deck.hurtAt)

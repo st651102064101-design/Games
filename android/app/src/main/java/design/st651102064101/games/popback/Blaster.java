@@ -26,11 +26,15 @@ final class Blaster implements TextureView.SurfaceTextureListener {
     private Game.Weapon weapon=Game.Weapon.P17;
     private double kick=-10, reload=-10, last;
     private float aim;
+    private int generation;
+    final Sight.Gait gait=new Sight.Gait();
+    boolean paused;
     private final float[] bots=new float[9];
     private boolean queued;
     private Frame newest;
     record Frame(Game.Weapon weapon, int ammo, double now, double kick, double reload, float aim,
-                 float width, float height, float[] bots, int pixelsX, int pixelsY) {}
+                 float width, float height, float[] bots, int pixelsX, int pixelsY,
+                 int generation, boolean walking, boolean aimed, boolean paused, boolean reduced) {}
 
     Blaster(Resources res) { resources=res; }
 
@@ -47,6 +51,7 @@ final class Blaster implements TextureView.SurfaceTextureListener {
     }
 
     void select(Game.Weapon next) {
+        generation++;
         weapon=next;
         aim=0;
         kick=reload=-10;
@@ -69,7 +74,8 @@ final class Blaster implements TextureView.SurfaceTextureListener {
         aim=aimed ? Math.min(1,aim+step):Math.max(0,aim-step);
         last=now;
         if (worker!=null && layer.isAvailable()) {
-            newest=new Frame(weapon,ammo,now,now-kick,now-reload,aim,w,h,bots.clone(),layer.getWidth(),layer.getHeight());
+            newest=new Frame(weapon,ammo,now,now-kick,now-reload,aim,w,h,bots.clone(),layer.getWidth(),layer.getHeight(),
+                    generation,gait.moving(now),aimed,paused,!android.animation.ValueAnimator.areAnimatorsEnabled());
             if (!queued) {
                 queued=true;
                 worker.post(this::render);

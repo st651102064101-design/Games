@@ -219,6 +219,7 @@ final class Practice {
             } else start=end=null;
         }
         last = now;
+        blaster.paused=paused;
         blaster.draw(w,h,now,zoom>1 || paused,round.ammo);
         if (paused) return;
         overlay.effects(c,w,h,now,hurt,zoom,round.hp);
