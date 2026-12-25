@@ -1,0 +1,78 @@
+import XCTest
+
+/// These tests use the simulator's existing virtual training room. They never
+/// request a camera feed, run a room server, or capture a player's surroundings.
+final class ArmoryUITests:XCTestCase {
+    @MainActor func testArmoryHoldTapAndDrag() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("UI test requires the virtual camera")
+        #else
+        continueAfterFailure=false
+        let app=XCUIApplication()
+        app.launchArguments=["-seenDuelGuideV2","YES"]
+        let device=XCUIDevice.shared
+        let previous=device.orientation
+        device.orientation = .landscapeRight
+        defer { device.orientation = previous }
+        app.launch()
+        func button(_ label:String,timeout:TimeInterval=12) -> XCUIElement {
+            let b=app.buttons[label].firstMatch
+            XCTAssertTrue(b.waitForExistence(timeout:timeout),"Missing \(label)")
+            return b
+        }
+        func photo(_ title:String) {
+            let proof=XCTAttachment(screenshot:XCUIScreen.main.screenshot())
+            proof.name=title
+            proof.lifetime = .keepAlways
+            add(proof)
+        }
+        button("เล่นคนเดียว").tap()
+        let picker=app.buttons.matching(NSPredicate(format:"label BEGINSWITH %@", "เลือกอาวุธ")).firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout:6))
+        picker.tap()
+        button("ไรเฟิล").tap()
+        button("M16").tap()
+        button("ฟังเสียง").tap()
+        photo("Armory")
+        button("ใช้อาวุธ M16").tap()
+        XCTAssertTrue(picker.waitForExistence(timeout:6))
+        XCTAssertTrue(picker.label.contains("M16"))
+        picker.tap()
+        button("ปืนพก").tap()
+        button("ปิดคลังอาวุธ").tap()
+        XCTAssertTrue(picker.waitForExistence(timeout:6))
+        XCTAssertTrue(picker.label.contains("M16"))
+        button("ฝึกยิงโดรน").tap()
+        let fire=button("ยิง",timeout:25)
+        func rounds() throws -> Int {
+            let text=try XCTUnwrap(fire.value as? String)
+            return try XCTUnwrap(Int(text.split(separator:" ").first ?? ""))
+        }
+        XCTAssertEqual(try rounds(),30)
+        fire.tap()
+        XCTAssertEqual(try rounds(),29)
+        photo("Tap")
+        fire.press(forDuration:0.74)
+        let left=try rounds()
+        // First shot after 145 ms, then 90 ms between shots. Allow some
+        // scheduling latency on the simulator, but reject a burst on release.
+        XCTAssertTrue((21...24).contains(left),"Expected 5–8 rounds, fired \(29-left)")
+        photo("Hold")
+        XCTAssertEqual(try rounds(),left)
+        let before=fire.frame
+        let center=fire.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+        let destination=fire.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:-0.75))
+        center.press(forDuration:0.03,thenDragTo:destination,withVelocity:.fast,thenHoldForDuration:0)
+        XCTAssertLessThan(fire.frame.midY,before.midY-30)
+        XCTAssertEqual(try rounds(),left)
+        button("เล็งขยาย 1.5 เท่า").tap()
+        XCTAssertTrue(button("กลับมุมปกติ").exists)
+        photo("Aim")
+        button("รีโหลด").tap()
+        let filled=NSPredicate(format:"value BEGINSWITH %@", "30 ")
+        let wait=XCTNSPredicateExpectation(predicate:filled,object:fire)
+        XCTAssertEqual(XCTWaiter.wait(for:[wait],timeout:6),.completed)
+        photo("Refilled")
+        #endif
+    }
+}

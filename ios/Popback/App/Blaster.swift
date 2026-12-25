@@ -148,6 +148,9 @@ struct Blaster: UIViewRepresentable {
             }
             showAmmo(weapon.capacity)
             addLights(base)
+            // Allocate the projectile ring and light before the first shot.
+            // No file reads or mesh cloning on the hot input path.
+            if !kitOnly { prepareShots() }
         }
         private func makeLongGunOrGrenade(_ carbine:Bool,kitOnly:Bool) {
             stance(false)
@@ -435,8 +438,15 @@ struct Blaster: UIViewRepresentable {
                 flights.append(shot)
             }
         }
+        func prewarm(in view:SCNView) {
+            guard let first = flights.first else { return }
+            // Clones share geometry and materials. Preparing one copy is
+            // sufficient for the entire ring, including the first ejection.
+            var resources = [fireball,first.projectile]
+            if let shell = first.casing { resources.append(shell) }
+            view.prepare(resources,completionHandler:nil)
+        }
         func launch() {
-            prepareShots()
             let shot=flights[nextSlot]
             nextSlot=(nextSlot+1)%flights.count
             volley=(volley+1)%71
@@ -516,6 +526,7 @@ struct Blaster: UIViewRepresentable {
         view.pointOfView = context.coordinator.camera
         view.antialiasingMode = .multisampling2X
         view.isUserInteractionEnabled = false
+        context.coordinator.prewarm(in:view)
         return view
     }
     func updateUIView(_ view: SCNView, context: Context) {

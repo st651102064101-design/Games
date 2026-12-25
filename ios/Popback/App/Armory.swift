@@ -43,7 +43,7 @@ struct WeaponPicker: View {
                 .foregroundStyle(.white).background(.white.opacity(0.12),in:RoundedRectangle(cornerRadius:14))
                 .overlay(RoundedRectangle(cornerRadius:14).stroke(ice.opacity(0.36)))
         }
-        .accessibilityLabel("เลือกอาวุธ \(match.weapon.title) \(match.weapon.capacity) นัด")
+        .accessibilityLabel("เลือกอาวุธ \(match.weapon.title) \(match.weapon.capacity) "+(match.weapon.lob ? "ลูก" : "นัด"))
         .fullScreenCover(isPresented:$showing) {
             Armory(initial:match.weapon, soundOn:match.sound,
                    preview:match.preview, close:{ showing=false }) { item in
@@ -82,7 +82,7 @@ struct Armory: View {
         GeometryReader { g in
             let small=g.size.height < 360
             let pad:CGFloat=small ? 10:16
-            let left=(g.size.width-3*pad)*0.42
+            let left=max(0,g.size.width-3*pad)*0.42
             VStack(spacing:small ? 6:11) {
                 HStack(spacing:12) {
                     Button(action:close) {

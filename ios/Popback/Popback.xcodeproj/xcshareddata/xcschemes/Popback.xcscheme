@@ -22,6 +22,9 @@
                ReferencedContainer = "container:Popback.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry buildForTesting="YES" buildForRunning="NO" buildForProfiling="NO" buildForArchiving="NO" buildForAnalyzing="NO">
+            <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="FE6500000000000000000001" BuildableName="PopbackUITests.xctest" BlueprintName="PopbackUITests" ReferencedContainer="container:Popback.xcodeproj"/>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction
@@ -40,6 +43,9 @@
          </BuildableReference>
       </MacroExpansion>
       <Testables>
+         <TestableReference skipped="NO">
+            <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="FE6500000000000000000001" BuildableName="PopbackUITests.xctest" BlueprintName="PopbackUITests" ReferencedContainer="container:Popback.xcodeproj"/>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction

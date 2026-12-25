@@ -32,11 +32,24 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: Info.plist
         SWIFT_EMIT_LOC_STRINGS: YES
+  PopbackUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: Popback
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: design.st651102064101.games.popback.uitests
+        TEST_TARGET_NAME: Popback
 schemes:
   Popback:
     build:
       targets:
         Popback: all
+    test:
+      targets: [PopbackUITests]
     run:
       config: Debug
     archive:

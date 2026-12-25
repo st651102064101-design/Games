@@ -6,6 +6,17 @@
 	objectVersion = 77;
 	objects = {
 
+		FE6500000000000000000001 = { isa = PBXNativeTarget; buildConfigurationList = FE6500000000000000000002; buildPhases = (FE6500000000000000000003,); buildRules = (); dependencies = (FE6500000000000000000004,); name = PopbackUITests; productName = PopbackUITests; productReference = FE6500000000000000000005; productType = "com.apple.product-type.bundle.ui-testing"; };
+		FE6500000000000000000002 = { isa = XCConfigurationList; buildConfigurations = (FE6500000000000000000006, FE6500000000000000000007,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		FE6500000000000000000003 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (FE6500000000000000000008,); runOnlyForDeploymentPostprocessing = 0; };
+		FE6500000000000000000004 = { isa = PBXTargetDependency; target = 7261E14BD164D5E27AFD559B; targetProxy = FE6500000000000000000009; };
+		FE6500000000000000000005 = { isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PopbackUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		FE6500000000000000000006 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = design.st651102064101.games.popback.uitests; TEST_TARGET_NAME = Popback; TARGETED_DEVICE_FAMILY = "1,2"; SDKROOT = iphoneos; ASSETCATALOG_COMPILER_APPICON_NAME = ""; }; };
+		FE6500000000000000000007 = { isa = XCBuildConfiguration; name = Release; buildSettings = { GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = design.st651102064101.games.popback.uitests; TEST_TARGET_NAME = Popback; TARGETED_DEVICE_FAMILY = "1,2"; SDKROOT = iphoneos; ASSETCATALOG_COMPILER_APPICON_NAME = ""; }; };
+		FE6500000000000000000008 = { isa = PBXBuildFile; fileRef = FE650000000000000000000A; };
+		FE6500000000000000000009 = { isa = PBXContainerItemProxy; containerPortal = BD4BCEC78B093998CAE68254; proxyType = 1; remoteGlobalIDString = 7261E14BD164D5E27AFD559B; remoteInfo = Popback; };
+		FE650000000000000000000A = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITests/ArmoryUITests.swift; sourceTree = "<group>"; };
+
 /* Begin PBXBuildFile section */
 		0FFDB630BC627324AB0A44A3 /* Target.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4C4140CDAFAF2BA8FD39CBE /* Target.swift */; };
 		AD91AF04B810B9C4C0000003 /* TrainingRound.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91B2F0BCAC0640E50000003 /* TrainingRound.swift */; };
@@ -65,6 +76,7 @@
 		39F6A8C8B24BA1399A515DCE = {
 			isa = PBXGroup;
 			children = (
+				FE650000000000000000000A /* ArmoryUITests.swift */,
 				4798F14300FE0B84A4793C59 /* App */,
 				5F7F885990EA0030288A5FEA /* Core */,
 				C98B21DE1E9E90CAB5BD93D5 /* Resources */,
@@ -75,6 +87,7 @@
 		3AA78743142C5701353202A2 /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				FE6500000000000000000005 /* PopbackUITests.xctest */,
 				A8DA6C209F93772A7C65499B /* Popback.app */,
 			);
 			name = Products;
@@ -155,6 +168,7 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
+					FE6500000000000000000001 = { TestTargetID = 7261E14BD164D5E27AFD559B; };
 					7261E14BD164D5E27AFD559B = {
 						ProvisioningStyle = Automatic;
 					};
@@ -175,6 +189,7 @@
 			projectRoot = "";
 			targets = (
 				7261E14BD164D5E27AFD559B /* Popback */,
+				FE6500000000000000000001 /* PopbackUITests */,
 			);
 		};
 /* End PBXProject section */

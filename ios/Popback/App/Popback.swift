@@ -514,8 +514,63 @@ struct DamageLayer: View {
     }
 }
 
-// A tap acts once. Movement is measured in screen coordinates so moving the
-// button itself never changes the drag distance. Cancellation discards the drag.
+// SwiftUI's drag recognizer may coalesce a stationary press until lift on
+// iPadOS. Start the trigger directly from the touch-down event. Use a fixed
+// window coordinate space even though the button follows the finger.
+private struct Contact: UIViewRepresentable {
+    let start: () -> Void
+    let motion: (CGSize) -> Void
+    let finish: (CGSize) -> Void
+    let cancel: () -> Void
+
+    final class Pad: UIView {
+        var owner: Contact
+        private var origin: CGPoint?
+        private weak var finger: UITouch?
+
+        init(owner:Contact) {
+            self.owner=owner
+            super.init(frame:.zero)
+            isAccessibilityElement=false
+            isMultipleTouchEnabled=true
+        }
+        required init?(coder:NSCoder) { nil }
+
+        override func point(inside point:CGPoint, with event:UIEvent?) -> Bool {
+            hypot(point.x-bounds.midX,point.y-bounds.midY)<=min(bounds.width,bounds.height)/2
+        }
+        override func touchesBegan(_ touches:Set<UITouch>,with event:UIEvent?) {
+            guard origin==nil, touches.count==1, let input=touches.first else { abort(); return }
+            finger=input
+            origin=input.location(in:window)
+            owner.start()
+        }
+        private func delta(_ touches:Set<UITouch>) -> CGSize? {
+            guard let input=finger, let origin, touches.contains(input) else { return nil }
+            let p=input.location(in:window)
+            return CGSize(width:p.x-origin.x,height:p.y-origin.y)
+        }
+        override func touchesMoved(_ touches:Set<UITouch>,with event:UIEvent?) {
+            if let d=delta(touches) { owner.motion(d) }
+        }
+        override func touchesEnded(_ touches:Set<UITouch>,with event:UIEvent?) {
+            guard let d=delta(touches) else { return }
+            finger=nil
+            origin=nil
+            owner.finish(d)
+        }
+        override func touchesCancelled(_ touches:Set<UITouch>,with event:UIEvent?) { abort() }
+        private func abort() {
+            guard origin != nil else { return }
+            finger=nil
+            origin=nil
+            owner.cancel()
+        }
+    }
+    func makeUIView(context:Context) -> Pad { Pad(owner:self) }
+    func updateUIView(_ pad:Pad, context:Context) { pad.owner=self }
+}
+
 private struct PlayControl<Face:View>: View {
     let key: ControlLayout.Key
     let size: CGSize
@@ -525,36 +580,31 @@ private struct PlayControl<Face:View>: View {
     var intervalMS = 0
     let action: () -> Void
     @ViewBuilder let face: () -> Face
-    @GestureState private var down = false
-    @State private var tracking = false
+    @State private var down = false
     @State private var trigger = TriggerPress()
     @State private var offset: CGSize?
 
     var body: some View {
         face().contentShape(Circle())
             .opacity(down ? 0.93 : (enabled ? 0.5 : 0.32))
-            .gesture(DragGesture(minimumDistance:0,coordinateSpace:.global)
-                .updating($down) { _,pressed,_ in pressed=true }
-                .onChanged { drag in
-                    if !tracking {
-                        tracking = true
-                        if enabled { trigger.begin(at:GameClock.now, intervalMS:intervalMS) }
-                    }
-                    let d = drag.translation
+            .overlay {
+                Contact(start:{
+                    down=true
+                    if enabled { trigger.begin(at:GameClock.now,intervalMS:intervalMS) }
+                },motion:{ d in
                     if offset != nil || hypot(d.width,d.height) >= 8 {
                         trigger.cancel()
-                        offset = d
+                        offset=d
                     }
-                }
-                .onEnded { drag in
-                    let d = drag.translation
+                },finish:{ d in
                     if offset != nil || hypot(d.width,d.height) >= 8 {
                         layout.move(key,in:size,by:d)
                     } else if enabled && trigger.end(at:GameClock.now) {
                         action()
                     }
                     reset()
-                })
+                },cancel:reset)
+            }
             .task(id:trigger.started) { @MainActor in
                 guard let start = trigger.started else { return }
                 while let next = trigger.due {
@@ -564,11 +614,10 @@ private struct PlayControl<Face:View>: View {
                     if trigger.tick(at:GameClock.now) { action() }
                 }
             }
-            .onChange(of:down) { _,pressed in if !pressed { reset() } }
             .onChange(of:enabled) { _,active in if !active { trigger.cancel() } }
             .onDisappear { reset() }
             .accessibilityElement(children:.ignore).accessibilityLabel(label)
-            .accessibilityHint(intervalMS > 0 ? "แตะยิงหนึ่งนัด กดค้างยิงต่อเนื่อง ลากเพื่อย้าย" : "แตะเพื่อใช้ ลากเพื่อย้าย")
+            .accessibilityHint(!enabled ? "ยังใช้ไม่ได้ ลากเพื่อย้าย" : intervalMS > 0 ? "แตะยิงหนึ่งนัด กดค้างยิงต่อเนื่อง ลากเพื่อย้าย" : "แตะเพื่อใช้ ลากเพื่อย้าย")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { if enabled { action() } }
             .position(layout.center(key,in:size,drag:offset ?? .zero))
@@ -578,7 +627,7 @@ private struct PlayControl<Face:View>: View {
     private func reset() {
         trigger.cancel()
         offset = nil
-        tracking = false
+        down = false
     }
 }
 
@@ -641,7 +690,7 @@ struct PlayHUD: View {
                                 intervalMS:match.weapon.intervalMS,action:fire) {
                         Text(match.weapon.lob ? "ปา" : "ยิง").font(.title2.bold()).frame(width:90,height:90)
                             .background(.black.opacity(0.26),in:Circle()).overlay(Circle().stroke(color,lineWidth:2))
-                    }
+                    }.accessibilityValue("\(ammo) "+(match.weapon.lob ? "ลูก" : "นัด"))
                 }
             } else {
                 // In pause the weapon returns to the optical axis. Dock the
