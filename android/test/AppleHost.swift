@@ -1,14 +1,67 @@
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import Foundation
+import CoreVideo
 
-// Run the production Apple listener and referee with a deterministic clock for the TC27 test.
+// Run the Apple listener and referee with a deterministic clock for Android crossplay.
 @main
 struct AppleHost {
     static let host = RoomLink()
     static var referee = Referee()
     static var now = 0.0
     static var complete = false
+    static var samples = [HitZone]()
+    static var step = 0
+
+    // Fixture mode keeps both camera files local. Only game events cross the
+    // room connection. Use the same detector and pre/post tap gate as the app.
+    static func classify(_ paths: [String]) -> [HitZone] {
+        let context=CIContext()
+        let detector=PersonDetector()
+        let rect=CGRect(x:0,y:0,width:960,height:720)
+        var buffer:CVPixelBuffer?
+        let options=[kCVPixelBufferIOSurfacePropertiesKey:[:] as NSDictionary] as CFDictionary
+        CVPixelBufferCreate(nil,960,720,kCVPixelFormatType_32BGRA,options,&buffer)
+        let pixels=buffer!
+        let background=CIImage(color:.black).cropped(to:rect)
+        context.render(background,to:pixels)
+        detector.prepare(pixels)
+        return paths.enumerated().map { i,path in
+            let image=CIImage(contentsOf:URL(fileURLWithPath:path))!
+            let scale=rect.height/image.extent.height
+            let scene=image.transformed(by:.init(translationX:-image.extent.midX,y:-image.extent.midY))
+                .transformed(by:.init(scaleX:scale,y:scale))
+                .transformed(by:.init(translationX:rect.midX,y:rect.midY))
+            context.render(scene.composited(over:background),to:pixels)
+            let time=10+Double(i)*0.4
+            var queue=ShotQueue()
+            queue.tap(detector.detect(pixels,captured:time),at:time+0.06)
+            let after=detector.detect(pixels,captured:time+0.1)
+            return queue.resolve(after,active:true,now:time+0.16).first!
+        }
+    }
+
+    static func exchange(_ guest:HitZone) {
+        let health=[500,475,450,450,425,425]
+        let expected:[HitZone]=[.miss,.torso,.torso,.miss,.torso,.miss]
+        precondition(step<samples.count && referee.duel.active)
+        let apple=samples[step]
+        precondition(guest==expected[step] && apple==expected[step])
+        send(referee.apply(.fire(zone:apple),from:.host,now:now))
+        now+=0.16
+        let result=referee.tick(now) ?? referee.snapshot(now:now)
+        send(result)
+        for side in [Side.host,.guest] {
+            precondition(result.duel[side].hp==health[step])
+            precondition(result.duel[side].ammo==16-step)
+        }
+        print("PASS photo",step+1,"Apple",apple,"Android",guest,"HP",health[step],"ammo",16-step)
+        step+=1
+        if step==samples.count {
+            precondition(result.duel[.host].hits == [25,25,25] && result.duel[.guest].hits == [25,25,25])
+            complete=true
+        }
+    }
 
     static func send(_ snapshot: Snapshot?) {
         guard let snapshot else { fatalError("Unexpected move") }
@@ -16,6 +69,10 @@ struct AppleHost {
     }
 
     static func main() throws {
+        if CommandLine.arguments.count==4 {
+            let person=CommandLine.arguments[2], desk=CommandLine.arguments[3]
+            samples=classify([desk,person,person,desk,person,desk])
+        }
         let room = Room()
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(room.code.utf8)
@@ -25,11 +82,14 @@ struct AppleHost {
         let path = URL(fileURLWithPath: CommandLine.arguments[1])
         try CIContext().writePNGRepresentation(of: image, to: path, format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
         host.failed = { _ in
-            if complete { print("PASS Apple host received rematch and disconnect"); exit(0) }
+            if complete { print("PASS Apple host completed the round and disconnected"); exit(0) }
             print("Connection dropped before round 2")
             exit(1)
         }
-        host.connected = { send(referee.snapshot(now:now)) }
+        host.connected = {
+            send(referee.snapshot(now:now))
+            if !samples.isEmpty { send(referee.apply(.ready,from:.host,now:now)) }
+        }
         host.interrupted = {
             _ = referee.apply(.pause,from:.host,now:now)
         }
@@ -63,6 +123,10 @@ struct AppleHost {
                     send(referee.tick(now))
                 }
             case .fire(let zone):
+                if !samples.isEmpty {
+                    exchange(zone)
+                    return
+                }
                 if zone == .miss || !referee.duel.active {
                     if referee.duel[.guest].ammo == 0 {
                         now += 1
@@ -80,7 +144,7 @@ struct AppleHost {
             case .flat: precondition(!referee.duel.active)
             case .resume:
                 precondition(!referee.duel.paused && !referee.duel.active)
-                print("PASS: TC27 resumed original Apple room after interruption")
+                print("PASS: Android resumed original Apple room after interruption")
             case .verified, .tag, .held, .rescan, .reload, .pause, .searching, .visible, .locked: fatalError("unexpected request")
             }
         }

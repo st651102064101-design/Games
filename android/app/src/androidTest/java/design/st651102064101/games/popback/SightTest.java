@@ -307,6 +307,23 @@ public class SightTest {
         } finally { pose.recycle(); }
     }
 
+    // Shared by the local referee and the encrypted two-client replay.
+    static Game.Zone classify(Sight.Detector detector,File source,double time) {
+        Bitmap original=BitmapFactory.decodeFile(source.getPath());
+        assertNotNull(original);
+        Bitmap frame=Bitmap.createScaledBitmap(original,480,480*original.getHeight()/original.getWidth(),true);
+        if (original!=frame) original.recycle();
+        Bitmap before=frame.copy(Bitmap.Config.ARGB_8888,false);
+        try {
+            Sight.ShotQueue shots=new Sight.ShotQueue();
+            shots.tap(detector.detect(before,time,false),time+.06,false);
+            return shots.poll(detector.detect(frame,time+.1,false),true,time+.16);
+        } finally {
+            before.recycle();
+            frame.recycle();
+        }
+    }
+
     @Test public void deskAndPersonThroughReferee() throws Exception {
         Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
         File desk=new File(context.getCacheDir(),"test-table.jpg");
@@ -323,12 +340,7 @@ public class SightTest {
                 room.apply(true,Game.Action.HELD,Game.Zone.MISS,time);
                 room.apply(false,Game.Action.HELD,Game.Zone.MISS,time);
                 File source=i%2==0 ? desk:person;
-                Bitmap original=BitmapFactory.decodeFile(source.getPath());
-                Bitmap frame=Bitmap.createScaledBitmap(original,480,480*original.getHeight()/original.getWidth(),true);
-                if (original!=frame) original.recycle();
-                Sight.ShotQueue shots=new Sight.ShotQueue();
-                shots.tap(detector.detect(frame.copy(Bitmap.Config.ARGB_8888,false),time,false),time+.06,false);
-                Game.Zone zone=shots.poll(detector.detect(frame,time+.1,false),true,time+.16);
+                Game.Zone zone=classify(detector,source,time);
                 assertEquals(i%2==0 ? Game.Zone.MISS:Game.Zone.TORSO,zone);
                 room.apply(false,Game.Action.FIRE,zone,time+.16);
                 room.tick(time+.33);

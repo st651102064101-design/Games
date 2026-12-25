@@ -37,6 +37,63 @@ public class CrossplayTest implements RoomLink.Listener {
         next();
     }
 
+    private void interruptRoom() throws Exception {
+        // Drop only the test socket. The production listener must restore
+        // the same room and advance once for pause and once for the snapshot.
+        var socket = RoomLink.class.getDeclaredField("socket");
+        socket.setAccessible(true);
+        ((java.net.Socket)socket.get(link)).close();
+        next(2);
+        assertTrue(game.paused);
+        assertFalse(game.active);
+    }
+
+    private void photoExchange() throws Exception {
+        var context=instrumentation.getTargetContext();
+        File desk=new File(context.getCacheDir(),"test-table.jpg");
+        File person=new File(context.getCacheDir(),"test-pose.jpg");
+        assertTrue(desk.isFile() && person.isFile());
+        File[] frames={desk,person,person,desk,person,desk};
+        int[] health={500,475,450,450,425,425};
+        next();
+        assertTrue(game.friend.ready());
+        act(Game.Action.READY,Game.Zone.MISS);
+        assertEquals(Game.Phase.COUNTDOWN,game.phase);
+        next();
+        assertEquals(Game.Phase.LIVE,game.phase);
+        try (var detector=new Sight.Detector(context)) {
+            for (int i=0;i<frames.length;i++) {
+                if (i==2) {
+                    interruptRoom();
+                    assertEquals(475,game.friend.hp());
+                    assertEquals(475,game.me.hp());
+                    assertEquals(15,game.me.ammo());
+                    assertEquals(15,game.friend.ammo());
+                    act(Game.Action.RESUME,Game.Zone.MISS);
+                    assertFalse(game.paused);
+                    assertFalse(game.active);
+                }
+                Game.Zone shot=SightTest.classify(detector,frames[i],10+i*.4);
+                assertEquals(frames[i]==desk ? Game.Zone.MISS:Game.Zone.TORSO,shot);
+                if (!game.active) act(Game.Action.HELD,Game.Zone.MISS);
+                else instrumentation.runOnMainSync(() -> link.send(game,Game.Action.HELD,Game.Zone.MISS));
+                assertTrue(game.active);
+                act(Game.Action.FIRE,shot);
+                assertTrue(game.effect.mine());
+                assertEquals(shot,game.effect.zone());
+                next();
+                assertFalse(game.effect.mine());
+                assertEquals(shot,game.effect.zone());
+                next();
+                assertEquals(health[i],game.friend.hp());
+                assertEquals(health[i],game.me.hp());
+                assertEquals(16-i,game.me.ammo());
+                assertEquals(16-i,game.friend.ammo());
+            }
+            assertArrayEquals(new int[]{25,25,25},game.hits);
+        }
+    }
+
     @Test public void joinAppleHost() throws Exception {
         File qr = new File(instrumentation.getTargetContext().getCacheDir(), "test-room.png");
         assumeTrue("Use test/crossplay.sh for the Apple host", qr.exists());
@@ -55,6 +112,10 @@ public class CrossplayTest implements RoomLink.Listener {
         try {
             next();
             assertFalse(game.myScan());
+            if ("yes".equals(InstrumentationRegistry.getArguments().getString("photoExchange"))) {
+                photoExchange();
+                return;
+            }
             var local = new RoomSpace.Point(-12,8,53,288,22,-1);
             instrumentation.runOnMainSync(() -> link.position(local));
             assertEquals(new RoomSpace.Point(3,7,-16,290,-18,180),positions.poll(4,TimeUnit.SECONDS));
@@ -98,14 +159,7 @@ public class CrossplayTest implements RoomLink.Listener {
                 assertEquals(hp,game.friend.hp());
                 assertEquals(488,game.me.hp());
                 if (hp==436) {
-                    // Drop the test connection after both hit reports arrived. The
-                    // host advances once for the pause, once for the new snapshot.
-                    var socket = RoomLink.class.getDeclaredField("socket");
-                    socket.setAccessible(true);
-                    ((java.net.Socket)socket.get(link)).close();
-                    next(2);
-                    assertTrue(game.paused);
-                    assertFalse(game.active);
+                    interruptRoom();
                     assertEquals(436,game.friend.hp());
                     assertEquals(488,game.me.hp());
                     assertEquals(11,game.me.ammo());
