@@ -11,6 +11,17 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class SightTest {
+    @Test public void lowLightIgnoresBriefDipsAndClearsWhenBright() {
+        Sight.LowLight light=new Sight.LowLight();
+        assertFalse(light.sample(.10,1));
+        assertFalse(light.sample(.10,1.4));
+        assertFalse(light.sample(.24,1.5));
+        assertFalse(light.sample(.11,1.6));
+        assertTrue(light.sample(.11,2.16));
+        assertTrue(light.sample(.18,2.2));
+        assertFalse(light.sample(.24,2.3));
+    }
+
     @Test public void walkingNeedsCadenceAndFreshSamples() {
         Sight.Gait gait=new Sight.Gait();
         for(int i=0;i<=40;i++) {
@@ -45,6 +56,30 @@ public class SightTest {
             for (int i=43;i<=47;i++) assertFalse(tilt.sample(0,0,sign,i/10.,true));
             assertTrue(tilt.sample(0,0,sign,4.8,true));
             for (int i=49;i<=61;i++) assertFalse(tilt.sample(0,0,sign,i/10.,true));
+        }
+    }
+
+    @Test public void onlyTiltCanAutoResume() {
+        for (double z:new double[]{-1,1}) {
+            Sight.TiltPause tilt=new Sight.TiltPause();
+            assertFalse(tilt.lift(1,0,0,0,true,true));
+            assertFalse(tilt.lift(1,0,0,.05,true,true));
+            for (int t:new int[]{1,3}) {
+                assertFalse(tilt.sample(1,0,0,t,true));
+                for (int i=1;i<=6;i++)
+                    assertEquals(i==6,tilt.sample(0,0,z,t+i/10.,true));
+                if (t==1) {
+                    assertFalse(tilt.lift(1,0,0,1.65,true,true));
+                    assertFalse(tilt.lift(1,0,0,1.65,true,true));
+                    assertFalse(tilt.lift(1,0,0,2.1,true,true));
+                    assertTrue(tilt.lift(1,0,0,2.15,true,true));
+                    assertFalse(tilt.lift(1,0,0,2.2,true,true));
+                } else {
+                    assertFalse(tilt.lift(1,0,0,3.7,true,false));
+                    assertFalse(tilt.lift(1,0,0,3.8,true,true));
+                    assertFalse(tilt.lift(1,0,0,3.9,true,true));
+                }
+            }
         }
     }
 

@@ -11,10 +11,10 @@ for name in ["blaster"] {
     // The offline first-run video uses this contact sheet only.
     for n in 0..<84 {
         autoreleasepool {
-            // Six nine-frame shot sequences, one reload, then full magazine.
+            // Start partly loaded to show the warning colours before the refill.
             let loading=(54..<81).contains(n)
             let index=n<54 ? n%9 : loading ? n-54 : 0
-            weapon.showAmmo(n<54 ? 16-n/9 : loading ? 11 : 17)
+            weapon.showAmmo(n<54 ? 7-n/9 : loading ? 2 : n==83 ? 8 : 17)
             weapon.sidearm?.render(loading ? .reload : n<54 ? .shoot:.idle,
                                    Double(index)/(loading ? 26:9),aim:n==82 || loading ? 0:1)
             SCNTransaction.flush()

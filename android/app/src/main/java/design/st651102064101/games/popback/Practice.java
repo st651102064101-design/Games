@@ -5,12 +5,10 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.opengl.Matrix;
-import java.util.Locale;
 
-// Camera-relative projection of three independent world-space targets, anchored to the floor.
+// Camera-relative projection of three independent world-space targets, anchored in front of the initial camera.
 final class Practice {
     private final java.util.function.Supplier<FloorView.Sample> samples;
-    private final Runnable placeAnchor;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float[] projected = new float[4];
     private final float[][] bots = new float[3][4];
@@ -21,7 +19,7 @@ final class Practice {
     private float yaw,hitX,hitY;
     private int target = -1;
     private double last, hurt = -10, flash = -10;
-    private boolean tracked, canPlace;
+    private boolean tracked;
     boolean paused;
     float zoom = 1;
     final CombatOverlay overlay = new CombatOverlay();
@@ -29,10 +27,9 @@ final class Practice {
     TrainingRound round;
 
     Practice(MainActivity owner, java.util.function.Supplier<FloorView.Sample> samples,
-             Runnable placeAnchor, Blaster blaster) {
+             Blaster blaster) {
         this.owner = owner;
         this.samples = samples;
-        this.placeAnchor = placeAnchor;
         this.blaster = blaster;
         paint.setTextAlign(Paint.Align.CENTER);
         paint.setTypeface(Typeface.DEFAULT_BOLD);
@@ -40,13 +37,16 @@ final class Practice {
     }
 
     boolean playing() { return round != null && !round.finished(); }
-    boolean ready() { return round == null ? canPlace : tracked; }
+    boolean preparing() { return round==null || counting(); }
+    boolean needsTracking() { return round==null || (!tracked && playing()); }
     boolean canFire() { return playing() && !paused && !counting() && tracked && round.refill == 0; }
 
-    void place() {
-        if (!ready()) return;
-        if (round == null) placeAnchor.run();
-        else if (round.finished()) reset(samples.get());
+    void replay() {
+        if (round!=null && round.finished()) {
+            round=null;
+            owner.marks.clear();
+            owner.resetTilt();
+        }
     }
 
     private void reset(FloorView.Sample s) {
@@ -146,30 +146,24 @@ final class Practice {
         float x=w/2, y=h/2;
         FloorView.Sample s = samples.get();
         tracked = s!=null && now-s.at() < .28 && s.tracked();
-        if (round == null && tracked && s.anchored()) reset(s);
-        if (round == null) {
-            canPlace = tracked && s.range() > 0;
-            label(c,canPlace ? String.format(Locale.ROOT,"พบพื้น • %.1f ม.",s.range()) :
-                    "ค่อย ๆ ส่องพื้นห่างออกไป 1–4 เมตร",x,35,17,Color.WHITE);
-            ring(c,x,y,22,3,canPlace ? Hud.MINT : Color.WHITE);
-            fill(Color.WHITE);
-            c.drawCircle(x,y,3,paint);
-            return;
-        }
+        if (round == null && tracked && s.anchored() && !owner.dark) reset(s);
+        if (round == null) return;
         if (round.finished()) {
             overlay.effects(c,w,h,now,hurt,zoom,round.hp);
             label(c,round.cleared() ? "ชนะบอส!" : round.score+" คะแนน",x,y-12,24,Hud.MINT);
             return;
         }
         target = -1;
+        int before = round.hp;
         if (tracked && !paused) {
-            int before = round.hp;
             round.advance(Math.min(.1,Math.max(0,now-last)),end != null && distance(end,s.eye()) > .35f);
-            if (counting()) {
-                last = now;
-                overlay.count(c,x,y,-round.elapsed);
-                return;
-            }
+        }
+        if (counting()) {
+            last = now;
+            overlay.count(c,x,y,-round.elapsed);
+            return;
+        }
+        if (tracked && !paused) {
             if (round.hp < before) {
                 hurt = now;
                 owner.feedback(true,false,false,true);
@@ -195,7 +189,7 @@ final class Practice {
                 }
                 drone(c,x+dx,y+dy,scale*.0047f*round.size(),i);
             }
-            if (!visible && !round.intermission() && !round.finished()) label(c,"หันกลับไปทางจุดวางโดรน",x,h-50,16,Color.WHITE);
+            if (!visible && !round.intermission() && !round.finished()) label(c,"หันกลับไปทางเป้า",x,h-50,16,Color.WHITE);
             if (round.impact > 0) {
                 if (start == null) {
                     start = bots[round.attacking].clone();
@@ -227,7 +221,6 @@ final class Practice {
         String stage = round.intermission() ? (round.wave == 2 ? "บอสกำลังมา" : "ระลอก 2") :
                     round.boss() ? "BOSS" : round.wave+" / 3";
         label(c,stage,x,35,16,round.boss() ? Hud.ORANGE : Color.WHITE);
-        if (!tracked) label(c,"ส่องพื้นเดิม",x,h-50,16,Hud.MINT);
-        else if (round.refill > 0) label(c,"กำลังเติม",x,y+66,16,Hud.MINT);
+        if (tracked && round.refill > 0) label(c,"กำลังเติม",x,y+66,16,Hud.MINT);
     }
 }

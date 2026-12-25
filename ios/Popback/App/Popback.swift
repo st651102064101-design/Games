@@ -245,11 +245,35 @@ private struct WeaponPicker: View {
     }
 }
 
+struct TorchControl: View {
+    @ObservedObject var match: Match
+    var body: some View {
+        let available=match.torchAvailable
+        Button { match.setTorch(!match.torch) } label: {
+            Image(systemName:match.torch ? "flashlight.on.fill" : "flashlight.off.fill")
+                .font(.system(size:18,weight:.bold)).foregroundStyle(match.torch ? ice : .white)
+                .frame(width:46,height:46).background(.black.opacity(0.32),in:Circle())
+                .overlay(Circle().stroke(.white.opacity(0.88),lineWidth:1.5))
+        }.accessibilityLabel(match.torch ? "ปิดไฟฉาย" : "เปิดไฟฉาย")
+            .disabled(!available).opacity(available ? 0.5 : 0.2)
+    }
+}
+
+struct TrackingWarning: View {
+    var body: some View {
+        Label("หาพื้นผิวที่มีลวดลาย แล้วขยับโทรศัพท์ช้า ๆ ไปทางซ้ายและขวา",systemImage:"arrow.left.and.right")
+            .font(.subheadline.bold()).foregroundStyle(.white).multilineTextAlignment(.center)
+            .padding(.horizontal,16).padding(.vertical,10).background(ink.opacity(0.92),in:RoundedRectangle(cornerRadius:15))
+            .frame(maxWidth:480,maxHeight:.infinity,alignment:.top).padding(.top,65)
+            .allowsHitTesting(false)
+    }
+}
+
 struct DarkWarning: View {
     var body: some View {
-        Label("มืดเกินไป อย่าเล่นในที่มืด",systemImage:"moon.fill")
+        Label("มืดเกินไป • เปิดไฟหรือย้ายไปที่สว่าง",systemImage:"moon.fill")
             .font(.headline).foregroundStyle(.black).padding(.horizontal,16).padding(.vertical,9)
-            .background(.yellow,in:Capsule()).frame(maxHeight:.infinity,alignment:.top).padding(.top,56)
+            .background(.yellow,in:Capsule()).frame(maxHeight:.infinity,alignment:.top).padding(.top,65)
             .allowsHitTesting(false)
     }
 }
@@ -290,6 +314,12 @@ private struct Arena: View {
                         DamageLayer(match:match,now:match.clock,hurt:match.clock-match.hurtTime)
                     }.allowsHitTesting(false)
                 }
+            }
+        }
+        .overlay {
+            if (game.phase == .live || game.phase == .countdown) && !game.paused {
+                if match.dark { DarkWarning() }
+                else if match.needsTracking { TrackingWarning() }
             }
         }
     }
@@ -483,6 +513,52 @@ struct DamageLayer: View {
     }
 }
 
+// A tap acts once. Movement is measured in screen coordinates so moving the
+// button itself never changes the drag distance. Cancellation discards the drag.
+private struct PlayControl<Face:View>: View {
+    let key: ControlLayout.Key
+    let size: CGSize
+    @Binding var layout: ControlLayout
+    let label: String
+    var enabled = true
+    let action: () -> Void
+    @ViewBuilder let face: () -> Face
+    @GestureState private var down = false
+    @State private var start: Date?
+    @State private var offset: CGSize?
+
+    var body: some View {
+        face().contentShape(Circle())
+            .opacity(down ? 0.93 : (enabled ? 0.5 : 0.32))
+            .gesture(DragGesture(minimumDistance:0,coordinateSpace:.global)
+                .updating($down) { _,pressed,_ in pressed=true }
+                .onChanged { drag in
+                    if start == nil { start=drag.time }
+                    let d=drag.translation
+                    if offset != nil || hypot(d.width,d.height)>=8 { offset=d }
+                }
+                .onEnded { drag in
+                    let d=drag.translation
+                    if offset != nil || hypot(d.width,d.height)>=8 {
+                        layout.move(key,in:size,by:d)
+                    } else if enabled && drag.time.timeIntervalSince(start ?? drag.time)<0.4 {
+                        action()
+                    }
+                    offset=nil
+                    start=nil
+                })
+            .onChange(of:down) { _,pressed in
+                if !pressed { offset=nil; start=nil }
+            }
+            .accessibilityElement(children:.ignore).accessibilityLabel(label)
+            .accessibilityHint("แตะเพื่อใช้ หรือกดค้างแล้วลากเพื่อย้าย")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { if enabled { action() } }
+            .position(layout.center(key,in:size,drag:offset ?? .zero))
+            .zIndex(down ? 1:0)
+    }
+}
+
 struct PlayHUD: View {
     @ObservedObject var match: Match
     let hp, ammo: Int
@@ -495,7 +571,7 @@ struct PlayHUD: View {
     let note: String?
     let pause, leave, reload, fire: () -> Void
 
-    private func ring(_ icon:String, size:CGFloat = 46) -> some View {
+    private func ring(_ icon:String, size:CGFloat) -> some View {
         Image(systemName:icon).font(.system(size:size*0.39,weight:.bold))
             .frame(width:size,height:size).background(.black.opacity(0.32),in:Circle())
             .overlay(Circle().stroke(.white.opacity(0.88),lineWidth:1.5))
@@ -505,7 +581,6 @@ struct PlayHUD: View {
         ZStack {
             if !paused {
                 DamageLayer(match:match,now:now,hurt:hurt,hp:hp)
-                if match.dark { DarkWarning() }
                 HStack {
                     // Long press on the clock remains usable without motion hardware.
                     Text(String(format:"%02d:%02d",seconds/60,seconds%60)).monospacedDigit()
@@ -515,35 +590,34 @@ struct PlayHUD: View {
                     Text(match.weapon.title).font(.caption.bold())
                     if let score { Label("\(score)",systemImage:"star.fill").foregroundStyle(ice) }
                     Spacer()
-                    Button { match.setTorch(!match.torch) } label: {
-                        ring(match.torch ? "flashlight.on.fill" : "flashlight.off.fill").foregroundStyle(match.torch ? ice : .white)
-                    }.accessibilityLabel(match.torch ? "ปิดไฟฉาย" : "เปิดไฟฉาย")
-                        .disabled(!match.torchAvailable).opacity(match.torchAvailable ? 0.5 : 0.2)
+                    TorchControl(match:match)
                 }.font(.headline.bold()).shadow(radius:3)
                     .padding(.horizontal,14).padding(.top,11)
                     .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
-                VStack {
-                    Spacer()
-                    HStack(spacing:10) {
-                        Button { match.aiming.toggle() } label: {
-                            Text(match.aiming ? "1.5×" : "เล็ง").font(.title3.bold())
-                                .frame(width:76,height:76)
-                                .foregroundStyle(match.aiming ? ink : .white)
-                                .background(match.aiming ? ice : .black.opacity(0.32),in:Circle())
-                                .overlay(Circle().stroke(.white.opacity(0.9),lineWidth:1.5))
-                        }.accessibilityLabel(match.aiming ? "กลับมุมปกติ" : "เล็งขยาย 1.5 เท่า")
-                        Button(action:reload) { ring("arrow.clockwise",size:52) }
-                            .accessibilityLabel("รีโหลด").disabled(busy || ammo == match.weapon.capacity || !canShoot)
-                        Spacer()
-                        if let text = busy ? "กำลังเติม" : note {
-                            Text(text).padding(10).background(.black.opacity(0.52),in:Capsule())
-                        }
-                        Spacer()
-                        Button(action:fire) {
-                            Text(match.weapon == .grenade ? "ปา" : "ยิง").font(.title2.bold()).frame(width:90,height:90)
-                                .background(.black.opacity(0.26),in:Circle()).overlay(Circle().stroke(color,lineWidth:2))
-                        }.disabled(!canShoot || busy).opacity(busy ? 0.46 : 1)
-                    }.opacity(0.5).padding(.horizontal,43).padding(.bottom,26)
+                GeometryReader { proxy in
+                    let size=proxy.size
+                    if let text = busy ? "กำลังเติม" : note {
+                        Text(text).padding(10).background(.black.opacity(0.52),in:Capsule())
+                            .position(x:size.width/2,y:size.height-55).allowsHitTesting(false)
+                    }
+                    PlayControl(key:.aim,size:size,layout:$match.controls,
+                                label:match.aiming ? "กลับมุมปกติ" : "เล็งขยาย 1.5 เท่า",
+                                action:{ match.aiming.toggle() }) {
+                        Text(match.aiming ? "1.5×" : "เล็ง").font(.title3.bold())
+                            .frame(width:76,height:76)
+                            .foregroundStyle(match.aiming ? ink : .white)
+                            .background(match.aiming ? ice : .black.opacity(0.32),in:Circle())
+                            .overlay(Circle().stroke(.white.opacity(0.9),lineWidth:1.5))
+                    }
+                    PlayControl(key:.reload,size:size,layout:$match.controls,label:"รีโหลด",
+                                enabled:canShoot && !busy && ammo<match.weapon.capacity,action:reload) {
+                        ring("arrow.clockwise",size:52)
+                    }
+                    PlayControl(key:.fire,size:size,layout:$match.controls,
+                                label:match.weapon == .grenade ? "ปา" : "ยิง",enabled:canShoot && !busy,action:fire) {
+                        Text(match.weapon == .grenade ? "ปา" : "ยิง").font(.title2.bold()).frame(width:90,height:90)
+                            .background(.black.opacity(0.26),in:Circle()).overlay(Circle().stroke(color,lineWidth:2))
+                    }
                 }
             } else {
                 // In pause the weapon returns to the optical axis. Dock the

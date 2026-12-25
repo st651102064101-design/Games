@@ -182,6 +182,23 @@ struct Gait {
 // Arm only after the phone is raised. Both signs of gravity along the
 // screen normal count, but a flip, brief dip or stale reading cannot pause.
 struct TiltPause {
+    private var fromTilt=false
+    private var upright=0
+
+    // Only the initiating phone may auto-resume its own tilt pause.
+    mutating func lift(x:Double,y:Double,z:Double,at time:Double,paused:Bool,enabled:Bool) -> Bool {
+        guard enabled else { self=TiltPause(); return false }
+        guard fromTilt && paused else { return false }
+        let g=sqrt(x*x+y*y+z*z)
+        guard time>last else { return false }
+        if time-last>0.25 { upright=0 }
+        last=time
+        upright = (0.75...1.25).contains(g) && abs(z)<0.70*g ? upright+1:0
+        guard upright>=2 else { return false }
+        self=TiltPause()
+        return true
+    }
+
     private var last = -Double.infinity
     private var armed = false
     private var since: Double?
@@ -205,6 +222,7 @@ struct TiltPause {
         guard let begin=since, time-begin>=0.45 else { return false }
         armed=false
         since=nil
+        fromTilt=true
         return true
     }
 }
@@ -252,6 +270,45 @@ enum FreeAim {
         let pose=p.pose
         return Sight(zone:pose.hit(),label:pose.label,aspect:pose.aspect,verified:true,capturedAt:time,
                      shoulder:pose.shoulder,span:pose.width,color:p.clothing.color)
+    }
+}
+
+// Store fractions of the playable area so controls stay on-screen after resizing.
+struct ControlLayout {
+    enum Key: CaseIterable {
+        case aim, reload, fire
+        var radius: CGFloat {
+            switch self { case .aim: return 38; case .reload: return 26; case .fire: return 45 }
+        }
+    }
+    private var positions: [Key:CGPoint] = [:]
+
+    func center(_ key:Key, in size:CGSize, drag:CGSize = .zero) -> CGPoint {
+        let x: CGFloat
+        switch key { case .aim: x=81; case .reload: x=155; case .fire: x=size.width-88 }
+        let home = positions[key].map { CGPoint(x:$0.x*size.width,y:$0.y*size.height) }
+            ?? CGPoint(x:x,y:size.height-71)
+        let r=key.radius
+        return CGPoint(x:max(r+6,min(size.width-r-6,home.x+drag.width)),
+                       y:max(r+61,min(size.height-r-6,home.y+drag.height)))
+    }
+
+    mutating func move(_ key:Key, in size:CGSize, by drag:CGSize) {
+        guard size.width>0 && size.height>0 else { return }
+        let candidate=center(key,in:size,drag:drag)
+        for other in Key.allCases where other != key {
+            let p=center(other,in:size)
+            guard hypot(p.x-candidate.x,p.y-candidate.y)>=key.radius+other.radius+4 else { return }
+        }
+        positions[key]=CGPoint(x:candidate.x/size.width,y:candidate.y/size.height)
+    }
+}
+
+enum DroneOrigin {
+    static func position(eye:SIMD3<Float>,forward:SIMD3<Float>) -> SIMD3<Float>? {
+        // Drones orbit 95 cm above the local origin, 2 m ahead of the eye.
+        guard hypot(forward.x,forward.z)>0.35 else { return nil }
+        return eye + forward*2 - SIMD3<Float>(0,0.95,0)
     }
 }
 

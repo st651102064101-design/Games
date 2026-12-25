@@ -57,6 +57,22 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
         }
     }
 
+    // Same hysteresis for CameraX and the ARCore luma sample.
+    static final class LowLight {
+        private double since=-1;
+        private boolean dark;
+        boolean sample(double level,double now) {
+            if (level<.15) {
+                if (since<0) since=now;
+                if (now-since>=.55) dark=true;
+            } else if (level>.22) {
+                since=-1;
+                dark=false;
+            }
+            return dark;
+        }
+    }
+
     // Two spaced peaks reject taps. An expired or horizontal sample stops the carry.
     static final class Gait {
         private double peak=-1e9, last=-1e9, until=-1e9;
@@ -85,7 +101,26 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
     // Mirror Core/Target.swift. Trigger once per raised-to-flat gesture.
     static final class TiltPause {
         private double last=Double.NEGATIVE_INFINITY, since=Double.NaN;
-        private boolean armed, positive;
+        private boolean armed, positive, fromTilt;
+        private int upright;
+        boolean lift(double x,double y,double z,double at,boolean paused,boolean enabled) {
+            if(!enabled) {
+                armed=fromTilt=false;
+                upright=0;
+                since=Double.NaN;
+                return false;
+            }
+            if(!fromTilt || !paused) return false;
+            double g=Math.sqrt(x*x+y*y+z*z);
+            if(at<=last) return false;
+            if(at-last>.25) upright=0;
+            last=at;
+            upright=g>=.75 && g<=1.25 && Math.abs(z)<.70*g ? upright+1:0;
+            if(upright<2) return false;
+            upright=0;
+            fromTilt=false;
+            return true;
+        }
 
         boolean sample(double x,double y,double z,double time,boolean live) {
             if (!live || time<=last || time-last>.25) {
@@ -108,6 +143,7 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
             if (time-since<.45) return false;
             armed=false;
             since=Double.NaN;
+            fromTilt=true;
             return true;
         }
     }

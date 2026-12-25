@@ -39,8 +39,13 @@ struct Blaster: UIViewRepresentable {
             displayed=value
             let amount=max(0,min(value,99))
             let mask=FieldKit.masks[amount/10] | (FieldKit.masks[amount%10]<<7)
-            let color=amount<=3 ? UIColor(red:1,green:0.29,blue:0.12,alpha:1) :
-                UIColor(red:0.68,green:0.94,blue:1,alpha:1)
+            let color:UIColor
+            switch weapon.ammoBand(amount) {
+            case 0: color=UIColor(red:1,green:0.19,blue:0.16,alpha:1)
+            case 1: color=UIColor(red:1,green:0.52,blue:0.08,alpha:1)
+            case 2: color=UIColor(red:1,green:0.89,blue:0.19,alpha:1)
+            default: color=UIColor(red:0.28,green:1,blue:0.57,alpha:1)
+            }
             SCNTransaction.begin()
             SCNTransaction.disableActions=true
             segments.first?.geometry?.firstMaterial?.diffuse.contents=color

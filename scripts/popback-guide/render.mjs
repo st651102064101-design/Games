@@ -261,14 +261,14 @@ function burst(x,y,t,col) {
 }
 function gun(kick,reload,shots,hip=false) {
   const n=hip ? 82 : reload>=0 && reload<.9 ? 54+Math.floor(30*reload) :
-    !shots || reload>=.9 ? 81 : (shots-1)*9+(kick>=0 && kick<.27 ? Math.min(8,1+Math.floor(30*kick)):0)
+    !shots ? 83 : reload>=.9 ? 81 : (shots-1)*9+(kick>=0 && kick<.27 ? Math.min(8,1+Math.floor(30*kick)):0)
   group(360-224*.74,180-112*.74,()=>{
     c.drawImage(sheet,n%6*672+1,Math.floor(n/6)*336+1,670,334,1,1,670,334)
   },.74)
 }
 function lowerPhone(t) {
   const down=ease((t-14.32)/.65)-ease((t-15.5)/.48)
-  const menu=ease((t-15.38)/.22)
+  const menu=ease((t-15.35)/.14)-ease((t-15.66)/.2)
   backdrop(t,0)
   group(360,188,()=>{
     const h=78-68*down
@@ -280,33 +280,36 @@ function lowerPhone(t) {
           disc(0,0,20,ink,white,2)
           disc(0,0,2,mint)
           box(-24,20,48,55,4,ink)
-          text('17',0,56,24,white,'Arial')
+          text('17',0,56,24,'#47ff91','Arial')
         })
       })
     }
     if (menu>0) alpha(menu,()=>{
-      box(-98,-57,196,56,12,ink,mint,1.5)
-      box(-86,-47,120,36,8,mint)
-      text('เล่นต่อ',-26,-23,20,ink)
-      text('•••',66,-22,19,white)
-      line(0,-1,0,12,mint,2)
+      box(-78,-28,156,56,12,ink,mint,1.5)
+      text('พักเกม',0,9,24,mint)
     })
   })
-  for(const s of [-1,1]) group(360+s*189,145+down*39,()=>{
+  const up=t>=15.5
+  for(const s of [-1,1]) group(360+s*189,(up?183:145)+down*39,()=>{
     line(0,-15,0,40,mint,4)
     line(-10,30,0,40,mint,4); line(10,30,0,40,mint,4)
-  })
-  caption(t,menu>0?'ยกเครื่องแล้วแตะ เล่นต่อ':'ก้มเครื่องค้างครึ่งวินาทีเพื่อพัก')
+  },1,up?Math.PI:0)
+  caption(t,up?'ยกเครื่องขึ้น เล่นต่อทันที':'ก้มเครื่องค้างครึ่งวินาทีเพื่อพัก')
 }
-function trigger(label,col,age,active) {
-  const x=600,y=225
+function trigger(label,col,age,active,t) {
+  const drag=ease((t-7.06)/.54)
+  const x=lerp(634,600,drag),y=lerp(259,225,drag)
+  if(t<7.65) {
+    line(634,259,600,225,mint,3)
+    disc(600,225,47,null,mint,1)
+  }
   if(active) glow(x,y,93,col+'55')
   group(x,y,()=>{
     disc(0,0,47,active?col:'#071920ed',col,3)
     if(active) disc(0,0,53,null,col+'99',1.7)
     text(label,0,10,26,active?ink:col)
   },1-.07*Math.exp(-age*age/.008))
-  hand(x-2,y+9,age)
+  hand(x-2,y+9,t<7.88 ? Math.max(-.38,Math.min(0,t-7.06))+Math.max(0,t-7.6) : age)
 }
 function reloadButton(age,focus) {
   const x=163,y=231,busy=age>=0 && age<.90
@@ -381,9 +384,9 @@ function demo(t) {
   beam(330,139,360,180,incoming,orange)
   const closest=times.reduce((a,b)=>Math.abs(t-a)<Math.abs(t-b)?a:b)
   const busy=reload>=0&&reload<.9
-  trigger(busy?'…':'ยิง',busy?dim:accent,t-closest,!busy && t>7.6 && t<12.61)
+  trigger(busy?'…':'ยิง',busy?dim:accent,t-closest,!busy && t>7.6 && t<12.61,t)
   reloadButton(reload,t>=12.4&&reload<1.2)
-  const title=t<8.5?'เล็งผ่านศูนย์ปืน • แตะยิง':t<9.95?'ดูกระสุนที่ท้ายปืน':t<11.55?'โดนหัว ลด 50':t<12.61?'แตะถี่ ยิงถี่':reload<1.35?'แตะ ↻ เพื่อเติมกระสุน':'พร้อมลุย!'
+  const title=t<7.95?'กดค้างแล้วลากเพื่อย้ายปุ่ม':t<9.02?'เล็งผ่านศูนย์ปืน • แตะยิง':t<9.95?'ดูสีกระสุนที่ท้ายปืน':t<11.55?'โดนหัว ลด 50':t<12.61?'แตะถี่ ยิงถี่':reload<1.35?'แตะ ↻ เพื่อเติมกระสุน':'พร้อมลุย!'
   caption(t,title,busy?mint:white)
 }
 function render(t) {

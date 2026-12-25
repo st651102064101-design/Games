@@ -42,6 +42,12 @@ enum Weapon: Int, CaseIterable, Codable {
     var capacity: Int { [17,12,24,30,32,8,1][rawValue] }
     var reload: Double { [0.9,0.8,1.4,1.5,1.15,1.6,2.8][rawValue] }
     var long: Bool { self != .pistol && self != .compact && self != .grenade }
+    func ammoBand(_ rounds:Int) -> Int {
+        let percent=100*rounds
+        if rounds<=1 || percent<=15*capacity { return 0 }
+        if percent<=30*capacity { return 1 }
+        return percent<=50*capacity ? 2:3
+    }
     var flight: Double { self == .grenade ? 0.65 : 0.14 }
     func damage(_ zone: HitZone) -> Int {
         guard zone != .miss else { return 0 }

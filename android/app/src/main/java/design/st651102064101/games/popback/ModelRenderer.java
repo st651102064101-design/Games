@@ -23,8 +23,8 @@ final class ModelRenderer {
         uniform float segments[14];
         uniform float aimed;
         uniform vec3 led;
-        uniform int kind;
-        varying vec3 N,V,C,L;
+        uniform mediump int kind;
+        varying mediump vec3 N,V,C,L;
         varying highp vec2 texCoord;
         varying mediump float surface;
         void main() {
@@ -71,10 +71,10 @@ final class ModelRenderer {
     private static final String FRAGMENT="""
         precision mediump float;
         uniform sampler2D fieldKit;
-        varying vec3 N,V,C,L;
+        varying mediump vec3 N,V,C,L;
         varying highp vec2 texCoord;
         varying mediump float surface;
-        uniform int kind;
+        uniform mediump int kind;
         void main() {
             vec3 n=normalize(N), v=normalize(V);
             vec3 l=normalize(vec3(-0.52,0.82,0.32));
@@ -108,15 +108,20 @@ final class ModelRenderer {
     private final float[] segments=new float[14];
     private int displayed=-1;
 
-    private void counter(int ammo) {
-        if (ammo==displayed) return;
-        displayed=ammo;
+    private void counter(int ammo,Game.Weapon weapon) {
+        int band=weapon.ammoBand(ammo), key=100*band+ammo;
+        if (key==displayed) return;
+        displayed=key;
         int value=Math.max(0,Math.min(99,ammo));
         int mask=MASK[value/10] | (MASK[value%10]<<7);
         for (int i=0;i<14;i++) segments[i]=(mask>>i)&1;
         glUniform1fv(uSegments,14,segments,0);
-        if (value<=3) glUniform3f(uLed,1,.29f,.12f);
-        else glUniform3f(uLed,.68f,.94f,1);
+        switch(band) {
+            case 0 -> glUniform3f(uLed,1,.19f,.16f);
+            case 1 -> glUniform3f(uLed,1,.52f,.08f);
+            case 2 -> glUniform3f(uLed,1,.89f,.19f);
+            default -> glUniform3f(uLed,.28f,1,.57f);
+        }
     }
     private final Mesh[] models=new Mesh[Game.Weapon.values().length];
     private Mesh drone,bullet,panel;
@@ -252,7 +257,7 @@ final class ModelRenderer {
             pistol.draw(f,projection,model);
             glUseProgram(program);
             glUniform4f(uPose,0,0,0,0);
-            counter(f.ammo());
+            counter(f.ammo(),item);
             panel.draw(0);
             pistol.barrel(model);
         } else drawLongGunOrGrenade(f,item,lob,rifle,t);
@@ -297,7 +302,7 @@ final class ModelRenderer {
         rotate(joint,.04f*hand,-.21f*hand,.18f*hand);
         glUniform4f(uPose,slide,drop,t>=.21 && t<.72 ? 1:0,0);
         glUniform1f(uAimed,aim);
-        counter(f.ammo());
+        counter(f.ammo(),item);
         models[id].draw(0);
     }
 

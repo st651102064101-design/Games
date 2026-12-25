@@ -25,6 +25,11 @@ final class Game {
         Weapon(String name,int size,int damage,double seconds) {
             title=name; capacity=size; power=damage; reload=seconds;
         }
+        int ammoBand(int rounds) {
+            if (rounds<=1 || 100*rounds<=15*capacity) return 0;
+            if (100*rounds<=30*capacity) return 1;
+            return 100*rounds<=50*capacity ? 2:3;
+        }
         boolean rifle() { return ordinal()>=2 && this!=GRENADE; }
         int damage(Zone zone) { return zone==Zone.MISS ? 0 : this==GRENADE ? power : zone.damage*power/25; }
         Weapon next() { return values()[(ordinal()+1)%values().length]; }

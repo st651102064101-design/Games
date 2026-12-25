@@ -38,6 +38,7 @@ final class Match: ObservableObject {
     @Published var recovering = false
     @Published var torch = false
     @Published var aiming = false
+    @Published var controls = ControlLayout()
     var zoom: CGFloat { aiming ? 1.5 : 1 }
     @Published var numbers: [DamageNumber] = []
     var solo = false
@@ -53,6 +54,7 @@ final class Match: ObservableObject {
     @Published var weapon = Weapon.pistol
     @Published var chooseSize = false
     @Published var dark = false
+    @Published var needsTracking = false
     @Published private(set) var qr: UIImage?
     private var size = 2
     private var team: Squad?
@@ -91,6 +93,7 @@ final class Match: ObservableObject {
         teamUpdate()
     }
     private func lostSeat(_ seat:Int) {
+        tilt=TiltPause()
         offline.insert(seat)
         recovering = true
         sight = Sight()
@@ -175,11 +178,15 @@ final class Match: ObservableObject {
                 let age = max(0,ProcessInfo.processInfo.systemUptime-data.timestamp)
                 self.grip.sample(x:a.x,y:a.y,z:a.z,at:self.clock-age)
                 self.updateGrip()
-                let live=self.game.phase == .live && self.game.scanning == nil &&
-                    !self.game.paused && !self.recovering && self.cameraReady && age<0.25
+                guard age<0.25 else { return }
+                let active=self.game.phase == .live && self.game.scanning == nil && self.game.bothAlive &&
+                    !self.recovering && self.cameraReady && self.link.online && UIApplication.shared.applicationState == .active
+                let live=active && !self.game.paused
                 self.gait.sample(x:a.x,y:a.y,z:a.z,at:data.timestamp,live:live)
-                if self.tilt.sample(x:a.x,y:a.y,z:a.z,at:data.timestamp,live:live) {
-                    self.submit(.pause)
+                if self.tilt.lift(x:a.x,y:a.y,z:a.z,at:data.timestamp,paused:self.game.paused,enabled:active) {
+                    self.submit(.resume)
+                } else if live && self.tilt.sample(x:a.x,y:a.y,z:a.z,at:data.timestamp,live:true) {
+                    self.submit(.pause,gesture:true)
                 }
             }
             self.timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 40, repeats: true) { [weak self] _ in
@@ -194,6 +201,7 @@ final class Match: ObservableObject {
             guard let self else { return }
             if self.team != nil { self.lostSeat(1); return }
             self.aiming = false
+            self.tilt=TiltPause()
             self.recovering = true
             self.sight = Sight()
             self.shots = ShotQueue()
@@ -229,6 +237,8 @@ final class Match: ObservableObject {
         camera.onSight = { [weak self] sample, pose in
             guard let self, self.page == .arena else { return }
             guard !self.recovering else { return }
+            let limited = pose?.tracked == false
+            if self.needsTracking != limited { self.needsTracking=limited }
             var current = sample
             if self.teamRoom {
                 if let frame=pose, RoomSpace.blocked(front:frame.front,torso:frame.torso) { current.zone = .miss }
@@ -350,6 +360,7 @@ final class Match: ObservableObject {
         team = nil
         offline.removeAll()
         dark = false
+        needsTracking = false
         link.stop()
         qr = nil
         serial = 0
@@ -425,6 +436,7 @@ final class Match: ObservableObject {
     private func install(_ state: Snapshot) {
         revision = state.revision
         if state.duel.round != game.round || state.duel.paused { marks.clear() }
+        if game.paused && !state.duel.paused || state.duel.round != game.round { tilt=TiltPause() }
         if state.duel.round != game.round {
             numbers = []
             effect = nil
@@ -504,7 +516,8 @@ final class Match: ObservableObject {
         UIImpactFeedbackGenerator(style: kind).impactOccurred()
     }
 
-    func submit(_ action: Move) {
+    func submit(_ action: Move,gesture:Bool=false) {
+        if !gesture && (action == .pause || action == .resume) { tilt=TiltPause() }
         guard page == .arena, link.online, !recovering, cameraReady else { return }
         if side == .host {
             if team != nil {

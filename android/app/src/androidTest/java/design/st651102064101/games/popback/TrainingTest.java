@@ -13,11 +13,18 @@ import static org.junit.Assert.*;
 import static org.junit.Assume.assumeTrue;
 
 public class TrainingTest {
+    @Test public void automaticOriginUsesCameraAndNoFloorHit() {
+        float[] eye={1,2,3};
+        assertNull(FloorView.origin(eye,new float[]{0,1,0}));
+        assertArrayEquals(new float[]{1,1.05f,1},FloorView.origin(eye,new float[]{0,0,1}),.0001f);
+        assertArrayEquals(new float[]{3,1.05f,3},FloorView.origin(eye,new float[]{-1,0,0}),.0001f);
+    }
+
     @Test public void impactWorldProjection() {
         float[] matrix=new float[16];
         Matrix.perspectiveM(matrix,0,52,2,.05f,50);
         var hit=new SurfaceMarks.Surface(new float[]{0,0,-1},new float[]{1,0,0},new float[]{0,1,0});
-        var frame=new FloorView.Sample(1,true,new float[3],matrix,null,0,false,1,hit);
+        var frame=new FloorView.Sample(1,true,new float[3],matrix,null,false,1,hit);
         var marks=new SurfaceMarks();
         marks.aim(frame,true,1,1);
         marks.confirm(false,Game.Weapon.P17,1);
@@ -93,12 +100,16 @@ public class TrainingTest {
             activity.onActivity(owner -> {
                 float[] matrix = new float[16];
                 Matrix.perspectiveM(matrix,0,62,2,.05f,50);
-                float[] camera = {0,0,0}, floor = {0,-.95f,-2};
+                float[] camera = {0,0,0}, base = FloorView.origin(camera,new float[]{0,0,1});
                 Practice game = new Practice(owner,() -> new FloorView.Sample(Game.clock(),true,camera,
-                        matrix,floor,2,true,Float.POSITIVE_INFINITY,null),() -> {},new Blaster(owner.getResources()));
+                        matrix,base,true,Float.POSITIVE_INFINITY,null),new Blaster(owner.getResources()));
                 Bitmap rendered = Bitmap.createBitmap(1440,720,Bitmap.Config.ARGB_8888);
                 Canvas canvas = new Canvas(rendered);
                 canvas.scale(2,2);
+                owner.dark=true;
+                game.draw(canvas,720,360,Game.clock());
+                assertNull(game.round);
+                owner.dark=false;
                 game.draw(canvas,720,360,Game.clock());
                 assertTrue(game.counting());
                 assertFalse(game.canFire());
@@ -119,6 +130,14 @@ public class TrainingTest {
                 game.trigger(false);
                 assertEquals(1,game.round.score);
                 assertEquals(15,game.round.ammo);
+                game.round.advance(46,false);
+                assertFalse(game.playing());
+                game.replay();
+                assertTrue(game.preparing());
+                assertNull(game.round);
+                game.draw(canvas,720,360,Game.clock());
+                assertTrue(game.counting());
+                assertEquals(17,game.round.ammo);
                 rendered.recycle();
             });
         }
@@ -166,7 +185,7 @@ public class TrainingTest {
                     if (v instanceof Button b && b.getVisibility()==View.VISIBLE && b.getText().toString().equals("วางเป้า"))
                         place=true;
                 }
-                assertTrue(place);
+                assertFalse("no manual placement",place);
                 owner.back();
                 assertEquals(Hud.Screen.HOME,hud.screen);
             });

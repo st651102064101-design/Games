@@ -22,7 +22,7 @@ final class Tutorial extends FrameLayout {
         setBackgroundColor(0xff06161e);
         movie = new VideoView(owner);
         movie.setAudioFocusRequest(android.media.AudioManager.AUDIOFOCUS_NONE);
-        movie.setContentDescription("ใช้ Wi-Fi เดียวกัน สแกนเข้าห้อง เลือกอาวุธ กดพร้อม รอห้าวินาที ยกมือถือ เล็งผ่านศูนย์ปืน แตะยิงได้พร้อมกัน ดูกระสุนที่ท้ายปืน กระสุนหมดเติมเอง ก้มเครื่องค้างครึ่งวินาทีเพื่อพัก");
+        movie.setContentDescription("ใช้ Wi-Fi เดียวกัน สแกนเข้าห้อง เลือกอาวุธ กดพร้อม รอห้าวินาที ยกมือถือ เล็งผ่านศูนย์ปืน แตะยิงได้พร้อมกัน กดค้างแล้วลากเพื่อย้ายปุ่ม ดูกระสุนที่ท้ายปืน กระสุนหมดเติมเอง ก้มเครื่องค้างครึ่งวินาทีเพื่อพัก ยกเครื่องขึ้นเพื่อเล่นต่อ");
         addView(movie,new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT,Gravity.CENTER));
         pause = control("Ⅱ", "หยุดชั่วคราว", 52, Gravity.START);
         pause.setOnClickListener(v -> {

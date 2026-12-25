@@ -81,8 +81,53 @@ struct Rules {
         print("PASS: pause on sustained tilt in both directions")
     }
 
+    static func playControls() {
+        for z:Double in [-1,1] {
+            var tilt=TiltPause()
+            func raise(_ time:Double,enabled:Bool=true) -> Bool {
+                tilt.lift(x:1,y:0,z:0,at:time,paused:true,enabled:enabled)
+            }
+            func lower(_ start:Double) {
+                precondition(!tilt.sample(x:1,y:0,z:0,at:start,live:true))
+                for i in 1...6 {
+                    let paused=tilt.sample(x:0,y:0,z:z,at:start+Double(i)/10,live:true)
+                    precondition(paused == (i==6))
+                }
+            }
+            precondition(!raise(0) && !raise(0.05)) // clock or other player's pause
+            lower(1)
+            precondition(!raise(1.65) && !raise(1.65)) // duplicate
+            precondition(!raise(2.1) && raise(2.15) && !raise(2.2))
+            lower(3)
+            precondition(!raise(3.7,enabled:false) && !raise(3.8) && !raise(3.9))
+        }
+        print("PASS: raising the phone resumes a local tilt, never a manual or interrupted pause")
+        let eye=SIMD3<Float>(1,2,3)
+        precondition(DroneOrigin.position(eye:eye,forward:SIMD3(0,-1,0))==nil)
+        precondition(DroneOrigin.position(eye:eye,forward:SIMD3(0,0,-1))==SIMD3(1,1.05,1))
+        precondition(DroneOrigin.position(eye:eye,forward:SIMD3(1,0,0))==SIMD3(3,1.05,3))
+        print("PASS: spawn in front of the camera without a floor plane")
+        let amounts = [17,9,8,6,5,3,2,1,0]
+        precondition(amounts.map(Weapon.pistol.ammoBand)==[3,3,2,2,1,1,0,0,0])
+        precondition([30,15,9,4,0].map(Weapon.m16.ammoBand)==[3,2,1,0,0])
+        precondition(Weapon.shotgun.ammoBand(1)==0 && Weapon.compact.ammoBand(7)==3)
+        print("PASS: ammo colours scale with magazine capacity")
+        let size=CGSize(width:720,height:360)
+        var hud=ControlLayout()
+        hud.move(.aim,in:size,by:CGSize(width:74,height:0)) // occupied by reload
+        precondition(hud.center(.aim,in:size)==CGPoint(x:81,y:289))
+        hud.move(.fire,in:size,by:CGSize(width:-65,height:-107))
+        precondition(hud.center(.fire,in:size)==CGPoint(x:567,y:182))
+        hud.move(.reload,in:size,by:CGSize(width:-900,height:-500))
+        precondition(hud.center(.reload,in:size)==CGPoint(x:32,y:87))
+        let wide=hud.center(.fire,in:CGSize(width:1440,height:720))
+        precondition(wide==CGPoint(x:1134,y:364))
+        print("PASS: drag, collision guard, header limits and resizing")
+    }
+
     static func main() throws {
         tiltGesture()
+        playControls()
         var gait=Gait()
         for i in 0...40 {
             let t=Double(i)*0.05

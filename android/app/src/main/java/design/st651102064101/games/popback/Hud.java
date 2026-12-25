@@ -5,6 +5,8 @@ import android.graphics.Bitmap;
 import android.graphics.RectF;
 import android.graphics.Outline;
 import android.view.View;
+import android.view.MotionEvent;
+import android.view.ViewConfiguration;
 import android.view.ViewOutlineProvider;
 import android.widget.ImageView;
 import android.graphics.Color;
@@ -40,6 +42,7 @@ final class Hud extends FrameLayout {
     private final CombatOverlay overlay = new CombatOverlay();
     boolean lit, recovering;
     Practice practice;
+    private FloorView trainingCamera;
     private final ImageView portrait;
     private float w, h, unit;
     private Shader glow, shade;
@@ -67,7 +70,7 @@ final class Hud extends FrameLayout {
         owner = activity;
         blaster = new Blaster(getResources());
         primary = button("สแกนเข้าห้อง", () -> {
-            if (practice != null) practice.place();
+            if (practice != null) trainingCamera.recenter(practice::replay);
             else if (screen == Screen.ARENA) owner.submit(Game.Action.READY);
             else if (screen == Screen.ERROR && settings) owner.openSettings();
             else if (screen == Screen.ERROR && retryTraining) owner.train();
@@ -78,12 +81,12 @@ final class Hud extends FrameLayout {
             muted = owner.toggleMute();
             updateMuteLabel();
         });
-        fire = button("ยิง", () -> {
+        fire = movable("ยิง", () -> {
             if (practice != null) practice.trigger(false);
             else if (game != null) owner.submit(game.trigger());
         });
-        aim = button("เล็ง",() -> setZoom(zoom == 1 ? 1.5f : 1));
-        refill = button("เติมกระสุน", () -> {
+        aim = movable("เล็ง",() -> setZoom(zoom == 1 ? 1.5f : 1));
+        refill = movable("เติมกระสุน", () -> {
             if (practice != null) practice.trigger(true);
             else if (game != null && game.canReload()) owner.submit(Game.Action.RELOAD);
         });
@@ -164,7 +167,19 @@ final class Hud extends FrameLayout {
         if (canPause()) togglePause();
     }
 
+    void pauseFromTilt() {
+        owner.torch(false);
+        if (practice!=null) practice.paused=true;
+        else owner.submit(Game.Action.PAUSE);
+    }
+
+    void resumeFromTilt() {
+        if (practice!=null) practice.paused=false;
+        else owner.submit(Game.Action.RESUME);
+    }
+
     private void togglePause() {
+        owner.resetTilt();
         owner.torch(false);
         if (practice != null) practice.paused = !practice.paused;
         else if (game != null) owner.submit(game.paused ? Game.Action.RESUME : Game.Action.PAUSE);
@@ -174,8 +189,100 @@ final class Hud extends FrameLayout {
         mute.setContentDescription(muted ? "เปิดเสียง" : "ปิดเสียง");
     }
 
+    // Raw screen deltas keep the finger attached as the view moves. An
+    // interrupted drag must not fire, including a pause while dragging.
+    private final class PlayButton extends Button {
+        private final int slop;
+        private float rawX,rawY,initialX,initialY;
+        private float savedX=Float.NaN,savedY;
+        private boolean down,moved,tappable;
+
+        PlayButton(MainActivity context) {
+            super(context);
+            slop=ViewConfiguration.get(context).getScaledTouchSlop();
+        }
+
+        private void moveTo(float x,float y) {
+            setX(Math.max(6*unit,Math.min(w*unit-getWidth()-6*unit,x)));
+            setY(Math.max(61*unit,Math.min(h*unit-getHeight()-6*unit,y)));
+        }
+
+        @Override protected void onLayout(boolean changed,int left,int top,int right,int bottom) {
+            super.onLayout(changed,left,top,right,bottom);
+            if (changed && !down && !Float.isNaN(savedX))
+                moveTo(savedX*w*unit-getWidth()/2f,savedY*h*unit-getHeight()/2f);
+        }
+
+        private boolean overlaps(Button other) {
+            if (this==other) return false;
+            float x=getX()+getWidth()/2f-other.getX()-other.getWidth()/2f;
+            float y=getY()+getHeight()/2f-other.getY()-other.getHeight()/2f;
+            return Math.hypot(x,y)<(getWidth()+other.getWidth())/2f+4*unit;
+        }
+
+        private void cancel() {
+            if (!down) return;
+            down=false;
+            setPressed(false);
+            setX(initialX);
+            setY(initialY);
+        }
+
+        @Override protected void onVisibilityChanged(View changed,int visibility) {
+            super.onVisibilityChanged(changed,visibility);
+            if (visibility!=VISIBLE) cancel();
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent event) {
+            int action=event.getActionMasked();
+            if (action==MotionEvent.ACTION_DOWN) {
+                down=true;
+                moved=false;
+                tappable=isEnabled();
+                rawX=event.getRawX();
+                rawY=event.getRawY();
+                initialX=getX();
+                initialY=getY();
+                setPressed(true);
+                return true;
+            }
+            if (!down) return false;
+            if (action==MotionEvent.ACTION_CANCEL || action==MotionEvent.ACTION_POINTER_DOWN) {
+                cancel();
+                return true;
+            }
+            float dx=event.getRawX()-rawX, dy=event.getRawY()-rawY;
+            moved |= Math.hypot(dx,dy)>=slop;
+            if (moved) moveTo(initialX+dx,initialY+dy);
+            if (action==MotionEvent.ACTION_UP) {
+                if (moved && (overlaps(aim) || overlaps(fire) || overlaps(refill))) {
+                    cancel();
+                    return true;
+                }
+                down=false;
+                setPressed(false);
+                if (moved) {
+                    savedX=(getX()+getWidth()/2f)/(w*unit);
+                    savedY=(getY()+getHeight()/2f)/(h*unit);
+                } else if (tappable && isEnabled() && event.getEventTime()-event.getDownTime()<400) {
+                    performClick();
+                }
+            }
+            return true;
+        }
+
+        @Override public boolean performClick() { return super.performClick(); }
+    }
+
+    private Button movable(String label,Runnable action) {
+        return setup(new PlayButton(owner),label,action);
+    }
+
     private Button button(String label, Runnable action) {
-        Button button = new Button(owner);
+        return setup(new Button(owner),label,action);
+    }
+
+    private Button setup(Button button,String label,Runnable action) {
         button.setAllCaps(false);
         button.setContentDescription(label);
         button.setSingleLine();
@@ -217,7 +324,8 @@ final class Hud extends FrameLayout {
     }
 
     void practice(FloorView floor) {
-        practice = new Practice(owner,() -> floor.latest,floor::place,blaster);
+        trainingCamera=floor;
+        practice = new Practice(owner,() -> floor.latest,blaster);
         show(Screen.PRACTICE);
     }
 
@@ -228,6 +336,7 @@ final class Hud extends FrameLayout {
             overlay.clear();
             hurtAt = -10;
             practice = null;
+            trainingCamera=null;
             retryTraining = false;
             offset = Double.NEGATIVE_INFINITY;
             sight = Sight.EMPTY;
@@ -389,14 +498,14 @@ final class Hud extends FrameLayout {
             case PRACTICE -> {
                 practice.draw(c,w,h,now);
                 boolean playing = practice.playing();
-                if (!playing && lit) owner.torch(false);
-                primary.setVisibility(playing ? GONE : VISIBLE);
+                if (!playing && !practice.preparing() && lit) owner.torch(false);
+                primary.setVisibility(playing || practice.round==null ? GONE : VISIBLE);
 
                 if (playing) {
                     style(fire,owner.weapon==Game.Weapon.GRENADE?"ปา":"ยิง",0x50000000,MINT,practice.canFire());
                     style(refill,"↻",0x60000000,WHITE,practice.canFire() && practice.round.ammo < owner.weapon.capacity);
                 } else {
-                    style(primary,practice.round == null ? "วางเป้า" : "เล่นอีก",MINT,INK,practice.ready());
+                    style(primary,"เล่นอีก",MINT,INK,true);
                 }
             }
         }
@@ -411,12 +520,13 @@ final class Hud extends FrameLayout {
         if (!play) resetAim();
         aim.setVisibility(play ? VISIBLE : GONE);
         if ((live && !drill) || recovering || solo) {
-            close.setVisibility(recovering || (solo && !practice.playing()) ? VISIBLE : GONE);
+            boolean preparing=solo && practice.preparing();
+            close.setVisibility(recovering || (solo && !live) ? VISIBLE : GONE);
             fire.setVisibility(play ? VISIBLE : GONE);
             refill.setVisibility(play ? VISIBLE : GONE);
-            torch.setVisibility(play ? VISIBLE : GONE);
-            if (play) {
-                style(aim,zoom > 1 ? "1.5×" : "เล็ง",zoom > 1 ? MINT : 0x55000000,zoom > 1 ? INK : WHITE,true);
+            torch.setVisibility(play || preparing ? VISIBLE : GONE);
+            if (play) style(aim,zoom > 1 ? "1.5×" : "เล็ง",zoom > 1 ? MINT : 0x55000000,zoom > 1 ? INK : WHITE,true);
+            if (play || preparing) {
                 style(torch,"",0x55000000,lit ? MINT : WHITE,owner.hasTorch());
                 torch.setContentDescription(lit ? "ปิดไฟฉาย" : "เปิดไฟฉาย");
                 flashlight(c,w-36,34,lit ? MINT : WHITE);
@@ -448,9 +558,17 @@ final class Hud extends FrameLayout {
                 style(quit,"ออกจากเกม",GLASS,ORANGE,true);
             }
         }
-        if(owner.dark && (play || (drill && live)) && !paused) {
-            rect(c,w/2-111,56,222,33,16,0xffffd751);
-            label(c,"มืดเกินไป อย่าเล่นในที่มืด",w/2,78,15,INK);
+        if (!paused && !recovering && ((solo && (practice.preparing() || live)) || (game!=null && screen==Screen.ARENA &&
+                (game.phase==Game.Phase.COUNTDOWN || game.phase==Game.Phase.LIVE)))) {
+            var sample=owner.frame();
+            boolean limited=solo ? practice.needsTracking() : sample!=null && !sample.tracked();
+            if(owner.dark || limited) {
+                float half=owner.dark?160:227;
+                rect(c,w/2-half,63,half*2,35,16,owner.dark?0xffffd751:0xe606151c);
+                label(c,owner.dark?"มืดเกินไป • เปิดไฟหรือย้ายไปที่สว่าง":
+                        "↔  หาพื้นผิวที่มีลวดลาย แล้วขยับโทรศัพท์ช้า ๆ ไปทางซ้ายและขวา",
+                        w/2,86,14,owner.dark?INK:WHITE);
+            }
         }
         c.restore();
         if (screen != Screen.HOME && screen != Screen.CREDITS && screen != Screen.ERROR) postInvalidateOnAnimation();

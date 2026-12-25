@@ -48,18 +48,14 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
     private volatile double lastAnalyzed = -1;
     boolean analyzed() { return Game.clock()-lastAnalyzed < .75; }
     private int[] colors;
-    private double dimSince=-1;
+    private final Sight.LowLight light=new Sight.LowLight();
     private void checkLight(Bitmap frame,double now) {
         int sum=0;
         for(int y=1;y<=6;y++) for(int x=1;x<=8;x++) {
             int rgb=frame.getPixel(x*frame.getWidth()/9,y*frame.getHeight()/7);
             sum+=3*((rgb>>16)&255)+6*((rgb>>8)&255)+(rgb&255);
         }
-        double level=sum/(255.0*480);
-        if(level<.15) {
-            if(dimSince<0) dimSince=now;
-            if(now-dimSince>=.55) listener.light(true);
-        } else if(level>.22) { listener.light(false); dimSince=-1; }
+        if (!closed) listener.light(light.sample(sum/(255.0*480),now));
     }
     private short[] depthSamples = new short[0];
     private final PlaneCopy[] yuv = {new PlaneCopy(), new PlaneCopy(), new PlaneCopy()};

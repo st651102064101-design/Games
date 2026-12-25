@@ -7,13 +7,12 @@ import SceneKit
 // AR practice has its own camera lifetime. It never opens a network room or the duel camera.
 @MainActor
 private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
-    enum Phase: Equatable { case scanning, playing, results, error(String) }
+    enum Phase: Equatable { case preparing, playing, results, error(String) }
     var weapon = Weapon.pistol
     private var light = LowLight()
     private let marks=SurfaceMarks()
     @Published var dark = false
-    @Published var phase = Phase.scanning
-    @Published var canPlace = false
+    @Published var phase = Phase.preparing
     @Published var round = TrainingRound(start: 0)
     @Published var lock: Int?
     @Published var lastEffect: Effect?
@@ -23,7 +22,8 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     @Published var paused = false
     @Published var hurtAt = -10.0
     var onHit: (Int, CGPoint, Double) -> Void = { _,_,_ in }
-    func pause(_ value: Bool) {
+    func pause(_ value: Bool, gesture:Bool=false) {
+        if !gesture { tilt=TiltPause() }
         paused = value
         clock.track(tracked && !paused, at:GameClock.now)
     }
@@ -31,11 +31,10 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     private var tilt = TiltPause()
     var gait = Gait()
     private let motion = CMMotionManager()
-    @Published private(set) var meters = 0.0
     private var shotStart = SIMD3<Float>.zero
     private var destination = SIMD3<Float>.zero
     private var orb: SCNNode?
-    private var floorPoint: SIMD3<Float>?
+    private var lastLight = -1.0
     private var arena = SCNNode()
     private var sentries: [SCNNode] = []
     private var timer: Timer?
@@ -67,9 +66,6 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         scene.rootNode.addChildNode(cam)
         view.pointOfView = cam
         tracked = true
-        floorPoint = [0,-1.0,-1.9]
-        meters = 1.9
-        canPlace = true
         #else
         guard ARWorldTrackingConfiguration.isSupported else {
             phase = .error("เครื่องนี้ไม่รองรับการติดตามห้องด้วย AR")
@@ -96,10 +92,15 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         motion.startAccelerometerUpdates(to:.main) { [weak self] data, _ in
             guard let self, self.running, let data else { return }
             let a=data.acceleration
-            let live=self.phase == .playing && !self.paused && self.time>=self.start &&
-                ProcessInfo.processInfo.systemUptime-data.timestamp<0.25
+            let active=self.phase == .playing && self.time>=self.start && UIApplication.shared.applicationState == .active
+            guard ProcessInfo.processInfo.systemUptime-data.timestamp<0.25 else { return }
+            let live=active && !self.paused
             self.gait.sample(x:a.x,y:a.y,z:a.z,at:data.timestamp,live:live)
-            if self.tilt.sample(x:a.x,y:a.y,z:a.z,at:data.timestamp,live:live) { self.pause(true) }
+            if self.tilt.lift(x:a.x,y:a.y,z:a.z,at:data.timestamp,paused:self.paused,enabled:active) {
+                self.pause(false)
+            } else if live && self.tilt.sample(x:a.x,y:a.y,z:a.z,at:data.timestamp,live:true) {
+                self.pause(true,gesture:true)
+            }
         }
         timer = Timer.scheduledTimer(withTimeInterval: 1.0/30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.update() }
@@ -140,48 +141,36 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
 
     private var center: CGPoint { CGPoint(x: view.bounds.midX, y: view.bounds.midY) }
 
-    #if !targetEnvironment(simulator)
-    private func scan() {
-        floorPoint = nil
-        if tracked, let camera = view.session.currentFrame?.camera,
-           let ray = view.raycastQuery(from: center, allowing: .existingPlaneGeometry, alignment: .horizontal),
-           let result = view.session.raycast(ray).first {
-            let v = result.worldTransform.columns.3
-            let eye = camera.transform.columns.3
-            let distance = hypot(v.x-eye.x, v.z-eye.z)
-            let surface = (result.anchor as? ARPlaneAnchor)?.classification
-            if surface != .table && surface != .seat && eye.y-v.y > 0.4 && (1.0...4.5).contains(distance) {
-                meters = (Double(distance)*10).rounded()/10
-                floorPoint = [v.x, v.y, v.z]
-            }
-        }
-        if canPlace != (floorPoint != nil) { canPlace = floorPoint != nil }
+    func replay() {
+        arena.removeFromParentNode()
+        orb?.removeFromParentNode()
+        marks.clear()
+        phase = .preparing
     }
-    #endif
 
-    func place() {
-        guard let floorPoint, let camera = view.pointOfView, tracked else { return }
-        let eye = camera.simdWorldPosition
-        let delta = eye - floorPoint
+    // Start in camera space, then keep the swarm fixed in the room. Plane
+    // detection is optional information for impacts and occlusion only.
+    private func place() {
+        guard let camera = view.pointOfView, tracked, !dark else { return }
+        let eye=camera.presentation.simdWorldPosition
+        let forward=camera.presentation.simdWorldFront
+        guard let origin=DroneOrigin.position(eye:eye,forward:forward) else { return }
+        let delta = eye-origin
         orb?.removeFromParentNode()
         orb = nil
         marks.clear()
         arena.removeFromParentNode()
         arena = SCNNode()
-        arena.simdPosition = floorPoint
+        arena.simdPosition = origin
         arena.eulerAngles.y = atan2(delta.x, delta.z)
         scene.rootNode.addChildNode(arena)
-        let base = SCNTorus(ringRadius: 0.38, pipeRadius: 0.005)
-        base.firstMaterial?.emission.contents = UIColor.cyan
-        let marker = SCNNode(geometry: base)
-        marker.position.y = 0.01
-        arena.addChildNode(marker)
         sentries = (0..<3).map { i in
             let bot = makeDrone(i)
             arena.addChildNode(bot)
             return bot
         }
         clock = PracticeClock()
+        tilt = TiltPause()
         paused = false
         hurtAt = -10
         start = time + Duel.countdown
@@ -294,15 +283,21 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
 
     private func update() {
         #if !targetEnvironment(simulator)
-        if let estimate=view.session.currentFrame?.lightEstimate {
-            light.sample(estimate.ambientIntensity/1000,at:GameClock.now)
-            if dark != light.dark { dark=light.dark }
+        // ARKit can have no light estimate precisely when the lens is covered.
+        // Read a sparse grid from the luma plane without retaining the AR frame.
+        if let frame=view.session.currentFrame, frame.timestamp-lastLight>0.1 {
+            lastLight=frame.timestamp
+            if let level=LowLight.luma(frame.capturedImage) ?? frame.lightEstimate.map({ Double($0.ambientIntensity)/1000 }) {
+                light.sample(level,at:GameClock.now)
+                if dark != light.dark { dark=light.dark }
+            }
         }
         let normal: Bool
-        if case .normal = view.session.currentFrame?.camera.trackingState { normal = true } else { normal = false }
+        if let frame=view.session.currentFrame, CACurrentMediaTime()-frame.timestamp<0.3,
+           case .normal = frame.camera.trackingState { normal = true } else { normal = false }
         if tracked != normal { tracked = normal }
-        if phase == .scanning { scan(); return }
         #endif
+        if phase == .preparing { place(); return }
         guard phase == .playing else { return }
         clock.track(tracked && !paused, at: GameClock.now)
         guard tracked && !paused else {
@@ -403,18 +398,8 @@ struct Training: View {
         ZStack {
             RoomCamera(deck: deck).scaleEffect(match.zoom).ignoresSafeArea().allowsHitTesting(false)
             switch deck.phase {
-            case .scanning:
-                Image(systemName:"scope").font(.system(size:54)).foregroundStyle(deck.canPlace ? ice : .white)
-                    .shadow(radius: 4).ignoresSafeArea()
-                VStack {
-                    Text(deck.canPlace ? String(format:"พบพื้น • %.1f ม.",deck.meters) : "ค่อย ๆ ส่องพื้นห่างออกไป 1–4 เมตร")
-                        .padding(12).background(.black.opacity(0.7), in: Capsule())
-                    Spacer()
-                    Button(action:deck.place) {
-                        Label("วางเป้า",systemImage:"viewfinder").font(.title3.bold()).padding()
-                            .background(ice,in:Capsule()).foregroundStyle(ink)
-                    }.disabled(!deck.canPlace).opacity(deck.canPlace ? 1 : 0.5)
-                }.padding(.vertical, 14)
+            case .preparing:
+                ProgressView().tint(.white).allowsHitTesting(false)
             case .playing:
                 TimelineView(.animation(minimumInterval:1/60.0,paused:deck.paused || match.weapon.long || match.weapon == .grenade)) { tick in
                     Blaster(ammo:deck.round.ammo,event:deck.lastEffect,stamp:deck.stamp,side:.host,
@@ -435,19 +420,13 @@ struct Training: View {
                 VStack(spacing:16) {
                     Text(deck.round.cleared || deck.round.hp == 0 ? "จบการฝึก" : "ครบเวลา").font(.title.bold())
                     Text(deck.round.cleared ? "ชนะบอส!" : "\(deck.round.score) คะแนน").font(.largeTitle.bold()).foregroundStyle(ice)
-                    Button("เล่นอีก",action:deck.place).font(.headline).padding().background(ice,in:Capsule())
-                        .foregroundStyle(ink).disabled(!deck.tracked)
+                    Button("เล่นอีก",action:deck.replay).font(.headline).padding().background(ice,in:Capsule())
+                        .foregroundStyle(ink)
                 }.padding(30).background(.black.opacity(0.8),in:RoundedRectangle(cornerRadius:24))
             case .error(let message):
                 Text(message).padding().background(.black.opacity(0.76),in:Capsule())
             }
-            if deck.phase != .playing {
-                VStack { HStack {
-                    Button(action:close) { Image(systemName:"xmark").frame(width:46,height:46) }
-                        .background(.black.opacity(0.55),in:Circle()).accessibilityLabel("ออกจากโหมดฝึก")
-                    Spacer()
-                }; Spacer() }.padding(10)
-            }
+            if deck.phase != .playing { preparationControls }
         }
         .onAppear {
             match.solo = true
@@ -456,7 +435,12 @@ struct Training: View {
             deck.onHit = { loss, point, time in match.confirmed(loss,point:point,now:time) }
             deck.open(feedback:match.feedback)
         }
-        .overlay { if deck.dark && !deck.paused { DarkWarning() } }
+        .overlay {
+            if !deck.paused && (deck.phase == .preparing || deck.phase == .playing) {
+                if deck.dark { DarkWarning() }
+                else if deck.phase == .preparing || !deck.tracked { TrackingWarning() }
+            }
+        }
         .onChange(of:deck.paused) { _, paused in
             if paused { match.aiming = false; match.setTorch(false) }
         }
@@ -471,10 +455,21 @@ struct Training: View {
         }
     }
 
+    private var preparationControls: some View {
+        HStack {
+            Button(action:close) { Image(systemName:"xmark").frame(width:46,height:46) }
+                .background(.black.opacity(0.55),in:Circle()).accessibilityLabel("ออกจากโหมดฝึก")
+            Spacer()
+            if deck.phase == .preparing || deck.phase == .playing { TorchControl(match:match) }
+        }.padding(.horizontal,14).padding(.top,11)
+            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
+    }
+
     @ViewBuilder private func controls(_ now: Double) -> some View {
         let round = deck.round
         if now < round.start && !deck.paused {
             StartCount(seconds:round.start-now)
+            preparationControls
         } else {
             if !deck.paused {
                 VStack {
@@ -489,7 +484,7 @@ struct Training: View {
                     seconds:max(0,min(45,Int(ceil(round.until-now)))), score:round.score,
                     locked:deck.lock != nil, busy:round.refillAt != nil, paused:deck.paused,
                     hurt:now-deck.hurtAt, flash:now-deck.stamp, canShoot:deck.tracked,
-                    note:!deck.tracked ? "ส่องพื้นเดิม" : (deck.direction == nil ? nil : "หันกลับไปทางเป้า"),
+                    note:deck.tracked && deck.direction != nil ? "หันกลับไปทางเป้า" : nil,
                     pause:{ deck.pause(!deck.paused) }, leave:close, reload:{ deck.trigger(reload:true) },
                     fire:{ deck.trigger() })
         }

@@ -5,6 +5,22 @@ import UIKit
 import ARKit
 import CoreImage
 
+extension LowLight {
+    static func luma(_ pixels:CVPixelBuffer) -> Double? {
+        guard CVPixelBufferGetPlaneCount(pixels)>0,
+              CVPixelBufferLockBaseAddress(pixels,.readOnly)==kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(pixels,.readOnly) }
+        guard let base=CVPixelBufferGetBaseAddressOfPlane(pixels,0)?.assumingMemoryBound(to:UInt8.self) else { return nil }
+        let w=CVPixelBufferGetWidthOfPlane(pixels,0), h=CVPixelBufferGetHeightOfPlane(pixels,0)
+        let stride=CVPixelBufferGetBytesPerRowOfPlane(pixels,0)
+        var sum=0
+        for y in 1...6 {
+            for x in 1...8 { sum+=Int(base[(y*h/7)*stride+x*w/9]) }
+        }
+        return Double(sum)/(48*255)
+    }
+}
+
 final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     enum Mode { case idle, scan, aim }
     var onError: (String) -> Void = { _ in }
@@ -105,6 +121,7 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                 }
                 self.queue.async {
                     self.mode = next
+                    self.light = LowLight()
                     self.waitingForFrame = true
                     self.lastFrame = 0
                     #if !targetEnvironment(simulator)

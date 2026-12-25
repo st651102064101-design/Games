@@ -206,7 +206,9 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         if (tutorial != null) tutorial.resumeMovie();
     }
 
+    void resetTilt() { tilt=new Sight.TiltPause(); }
     @Override protected void onPause() {
+        resetTilt();
         if (tutorial != null) tutorial.suspendMovie();
         torch(false);
         hud.pauseTraining();
@@ -359,6 +361,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
             held = false;
         }
         Game previous = hud.game;
+        if (previous==null || previous.round!=state.round || (previous.paused && !state.paused)) resetTilt();
         if (previous != null && ((state.phase == Game.Phase.LIVE && previous.phase == Game.Phase.COUNTDOWN) ||
                 (previous.paused && !state.paused))) {
             hud.sight = Sight.EMPTY;
@@ -412,6 +415,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     @Override public void connection(boolean recovering) {
         hud.connection(recovering);
         if (recovering) {
+            resetTilt();
             hud.sight=Sight.EMPTY;
             torch(false);
             shots.clear();
@@ -449,6 +453,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     }
 
     @Override public void cameraInterrupted() {
+        resetTilt();
         torch(false);
         if (hud.game != null && !hud.game.drill) submit(Game.Action.PAUSE);
         shots.clear();
@@ -497,7 +502,15 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         double stamp=event.timestamp/1e9;
         boolean fresh=(android.os.SystemClock.elapsedRealtimeNanos()-event.timestamp)<250_000_000L;
         hud.blaster.gait.sample(x,y,z,stamp,fresh && hud.canPause());
-        if (tilt.sample(x,y,z,stamp,fresh && hud.canPause())) hud.requestPause();
+        if (fresh) {
+            boolean paused=hud.practice!=null ? hud.practice.paused : hud.game!=null && hud.game.paused;
+            boolean enabled=hasWindowFocus() && !hud.recovering &&
+                    (hud.practice!=null ? hud.practice.playing() && !hud.practice.counting() :
+                    room!=null && hud.game!=null && !hud.game.drill && hud.cameraReady &&
+                            hud.game.phase==Game.Phase.LIVE && !hud.game.scanning());
+            if (tilt.lift(x,y,z,stamp,paused,enabled)) hud.resumeFromTilt();
+            else if (enabled && !paused && tilt.sample(x,y,z,stamp,true)) hud.pauseFromTilt();
+        }
         if (hud.practice!=null) return;
         grip.sample(x,y,z,stamp);
         updateGrip();
@@ -562,7 +575,6 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
 
     void leave() {
         marks.clear();
-        dark=false;
         torch(false);
         dark=false;
         hud.recovering = false;

@@ -3,6 +3,7 @@ package design.st651102064101.games.popback;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.view.View;
+import android.view.MotionEvent;
 import android.widget.Button;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -128,8 +129,9 @@ public class HudTest {
                 }
                 // Read back just the transparent model surface. Check actual
                 // moving geometry, low-ammo colour, empty and refill states.
-                int[] counts={12,3,0,17};
-                int[] white=new int[counts.length];
+                int[] counts={12,7,4,2,0,17};
+                int[] expected={0x47ff91,0xffe330,0xff8514,0xff3029,0xff3029,0x47ff91};
+                int[] lit=new int[counts.length];
                 for (int i=0;i<counts.length;i++) {
                     int step=i, remaining=counts[i];
                     activity.onActivity(owner -> {
@@ -139,28 +141,121 @@ public class HudTest {
                     Thread.sleep(280);
                     activity.onActivity(owner -> {
                         Bitmap frame=texture[0].getBitmap(960,480);
-                        int red=0;
+                        int expectedColor=expected[step];
                         for (int y=257;y<305;y++) for (int x=445;x<515;x++) {
                             int rgb=frame.getPixel(x,y);
                             int r=(rgb>>16)&255, g=(rgb>>8)&255, b=rgb&255;
-                            if (r>203 && g<120 && b<100) red++;
-                            if (b>205 && g>190 && r<210) white[step]++;
+                            if (Math.abs(r-((expectedColor>>16)&255))<25 &&
+                                Math.abs(g-((expectedColor>>8)&255))<25 &&
+                                Math.abs(b-(expectedColor&255))<25) lit[step]++;
                         }
                         if ("yes".equals(InstrumentationRegistry.getArguments().getString("render"))) {
                             try (var out=new FileOutputStream(new File(owner.getCacheDir(),"counter-"+remaining+".png"))) {
                                 frame.compress(Bitmap.CompressFormat.PNG,100,out);
                             } catch(IOException e) { throw new AssertionError(e); }
                         }
-                        assertTrue("panel "+remaining+" red="+red+" cyan="+white[step],
-                                remaining<=3 ? red>35 && white[step]<10 : white[step]>35 && red<10);
+                        assertTrue("panel "+remaining+" matching pixels="+lit[step],lit[step]>35);
                         assertEquals("clear above front post",0,frame.getPixel(480,234)>>>24);
                         assertTrue("iron sight on axis",(frame.getPixel(480,246)>>>24)>100);
                         assertTrue("support glove",(frame.getPixel(406,370)>>>24)>100);
                         frame.recycle();
                     });
                 }
-                assertTrue("12 has more lit strokes than 17",white[0]>white[3]);
+                assertTrue("12 has more lit strokes than 17",lit[0]>lit[5]);
             } finally { activity.onActivity(owner -> rig[0].close()); }
+        }
+    }
+
+    @Test public void magazineColours() {
+        int[] bands={0,0,0,1,1,1,2,2,2,3,3,3,3,3,3,3,3,3};
+        for (int n=0;n<bands.length;n++) assertEquals(bands[n],Game.Weapon.P17.ammoBand(n));
+        assertEquals(2,Game.Weapon.M16.ammoBand(15));
+        assertEquals(1,Game.Weapon.M16.ammoBand(9));
+        assertEquals(0,Game.Weapon.M16.ammoBand(4));
+        assertEquals(0,Game.Weapon.SHOTGUN.ammoBand(1));
+        assertEquals(3,Game.Weapon.P12.ammoBand(7));
+    }
+
+    private static void touch(Hud hud,int action,long duration,float x,float y) {
+        MotionEvent event=MotionEvent.obtain(500,500+duration,action,x,y,0);
+        try { assertTrue(hud.dispatchTouchEvent(event)); }
+        finally { event.recycle(); }
+    }
+
+    @Test public void lostTrackingDuringCountdownKeepsExitAndWarnings() {
+        try (ActivityScenario<MainActivity> activity=ActivityScenario.launch(MainActivity.class)) {
+            activity.onActivity(owner -> {
+                Hud hud=new Hud(owner);
+                owner.setContentView(hud);
+                hud.practice=new Practice(owner,() -> null,hud.blaster);
+                hud.show(Hud.Screen.PRACTICE);
+                try {
+                    render(hud,"tracking","×",true);
+                    assertTrue(hud.practice.needsTracking());
+                    hud.practice.round=new TrainingRound();
+                    hud.practice.round.elapsed=-3;
+                    owner.dark=true;
+                    render(hud,"tracking-dark","×",true);
+                    assertEquals(-3,hud.practice.round.elapsed,0);
+                    boolean torch=false;
+                    for (int i=0;i<hud.getChildCount();i++) {
+                        View child=hud.getChildAt(i);
+                        if (child.getVisibility()!=View.VISIBLE) continue;
+                        String name=String.valueOf(child.getContentDescription());
+                        assertFalse(name.equals("วางเป้า") || name.equals("ยิง"));
+                        if (name.equals("เปิดไฟฉาย")) torch=true;
+                    }
+                    assertTrue(torch);
+                    owner.dark=false;
+                } catch (IOException e) { throw new AssertionError(e); }
+            });
+        }
+    }
+
+    @Test public void followFingerWithoutTriggering() {
+        try (ActivityScenario<MainActivity> activity=ActivityScenario.launch(MainActivity.class)) {
+            activity.onActivity(owner -> {
+                Hud hud=new Hud(owner);
+                owner.setContentView(hud);
+                try {
+                    hud.cameraReady=true;
+                    hud.install(state("live"),Game.clock());
+                    render(hud,"controls","ยิง",true);
+                    int tested=0;
+                    for (int i=0;i<hud.getChildCount();i++) {
+                        if (!(hud.getChildAt(i) instanceof Button b)) continue;
+                        String title=b.getText().toString();
+                        if (!title.equals("ยิง") && !title.equals("เล็ง") && !title.equals("↻")) continue;
+                        int[] taps={0};
+                        b.setOnClickListener(v -> taps[0]++);
+                        float x=b.getX()+b.getWidth()/2f,y=b.getY()+b.getHeight()/2f;
+                        touch(hud,MotionEvent.ACTION_DOWN,0,x,y);
+                        touch(hud,MotionEvent.ACTION_MOVE,460,x+30,y-210);
+                        assertEquals(y-210,b.getY()+b.getHeight()/2f,.5f);
+                        touch(hud,MotionEvent.ACTION_UP,610,x+45,y-260);
+                        x+=45;
+                        y-=260;
+                        assertEquals(y,b.getY()+b.getHeight()/2f,.5f);
+                        assertEquals(x,b.getX()+b.getWidth()/2f,.5f);
+                        touch(hud,MotionEvent.ACTION_DOWN,0,x,y);
+                        touch(hud,MotionEvent.ACTION_MOVE,130,x+110,y+41);
+                        touch(hud,MotionEvent.ACTION_CANCEL,170,x+110,y+41);
+                        assertEquals(x,b.getX()+b.getWidth()/2f,.5f);
+                        touch(hud,MotionEvent.ACTION_DOWN,0,x,y);
+                        touch(hud,MotionEvent.ACTION_UP,530,x,y);
+                        assertEquals("drag, cancellation and hold must not tap",0,taps[0]);
+                        touch(hud,MotionEvent.ACTION_DOWN,0,x,y);
+                        touch(hud,MotionEvent.ACTION_UP,80,x,y);
+                        assertEquals("normal tap on moved button",1,taps[0]);
+                        tested++;
+                    }
+                    assertEquals(3,tested);
+                    render(hud,"moved","ยิง",true);
+                    owner.dark=true;
+                    render(hud,"dark","ยิง",true);
+                    owner.dark=false;
+                } catch (IOException | JSONException e) { throw new AssertionError(e); }
+            });
         }
     }
 

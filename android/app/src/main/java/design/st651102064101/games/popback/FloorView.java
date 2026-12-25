@@ -32,15 +32,16 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private final boolean depthMode;
     private int cameraAngle = 90;
     private long exposure;
-    private double dimSince=-1;
+    private double lastLight=-1;
+    private final Sight.LowLight dim=new Sight.LowLight();
     private int program, texture, xy, st, width, height;
-    private volatile boolean closed, place;
+    private volatile boolean closed;
     private Anchor anchor;
     volatile Sample latest;
     volatile float zoom = 1;
     private int zoomUniform;
     record Sample(double at, boolean tracked, float[] eye, float[] matrix, float[] base,
-                  float range, boolean anchored, float obstacle, SurfaceMarks.Surface surface) {}
+                  boolean anchored, float obstacle, SurfaceMarks.Surface surface) {}
 
     FloorView(MainActivity owner, Session session) { this(owner,session,null); }
 
@@ -66,7 +67,39 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
         setRenderer(this);
     }
 
-    void place() { place = true; }
+    // Sample the luma channel even while tracking is unavailable. The AR light
+    // estimate alone may keep its previous value when a lens is covered.
+    private void checkLight(Frame frame) {
+        double now=Game.clock();
+        if (now-lastLight<.1) return;
+        lastLight=now;
+        double light;
+        try (var image=frame.acquireCameraImage()) {
+            var plane=image.getPlanes()[0];
+            ByteBuffer y=plane.getBuffer();
+            int sum=0;
+            for (int row=1;row<=6;row++) for(int x=1;x<=8;x++)
+                sum+=y.get(y.position()+(row*image.getHeight()/7)*plane.getRowStride()+
+                        (x*image.getWidth()/9)*plane.getPixelStride())&255;
+            light=sum/(48.*255);
+        } catch (com.google.ar.core.exceptions.NotYetAvailableException | RuntimeException unavailable) {
+            if(frame.getLightEstimate().getState()!=com.google.ar.core.LightEstimate.State.VALID) return;
+            light=frame.getLightEstimate().getPixelIntensity();
+        }
+        if (!closed) owner.dark=dim.sample(light,now);
+    }
+
+    // Discard the old world point on the render thread before asking the
+    // HUD to wait for the next camera pose, including when the player turned.
+    void recenter(Runnable ready) {
+        queueEvent(() -> {
+            if (closed) return;
+            if (anchor!=null) anchor.detach();
+            anchor=null;
+            latest=null;
+            post(() -> { if (!closed) ready.run(); });
+        });
+    }
 
     void torch(boolean enabled) {
         queueEvent(() -> {
@@ -142,15 +175,8 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
             int rotation = getDisplay() == null ? Surface.ROTATION_90 : getDisplay().getRotation();
             session.setDisplayGeometry(rotation,width,height);
             Frame frame = session.update();
-            if(duel==null && frame.getLightEstimate().getState()==com.google.ar.core.LightEstimate.State.VALID) {
-                float light=frame.getLightEstimate().getPixelIntensity();
-                double now=Game.clock();
-                if(light<.15) {
-                    if(dimSince<0) dimSince=now;
-                    if(now-dimSince>.55) owner.dark=true;
-                } else if(light>.22) { dimSince=-1;owner.dark=false; }
-            }
             if (frame.getTimestamp() == 0) return;
+            if (duel==null && exposure!=frame.getTimestamp()) checkLight(frame);
             frame.transformCoordinates2d(Coordinates2d.OPENGL_NORMALIZED_DEVICE_COORDINATES,
                     QUAD,Coordinates2d.TEXTURE_NORMALIZED,tex);
             uv.put(tex).position(0);
@@ -165,12 +191,12 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4);
             // Rendering is independent of inference. Skip depth acquisition, plane raycasts
             // and matrix allocation for frames the duel detector cannot consume.
-            if (duel!=null && (exposure==frame.getTimestamp() || !duel.available())) return;
+            if (exposure==frame.getTimestamp() || (duel!=null && !duel.available())) return;
+            exposure=frame.getTimestamp();
             try (android.media.Image depth = acquireDepth(frame)) {
                 float surface=Lens.depth(depth,.5,.5);
                 latest = sample(frame,surface);
                 if (duel != null) {
-                    exposure=frame.getTimestamp();
                     try (android.media.Image image=frame.acquireCameraImage()) {
                         Camera camera=frame.getCamera();
                         float[] back=camera.getPose().getZAxis();
@@ -205,6 +231,11 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
     boolean recentAnalysis() { return duel!=null && duel.analyzed(); }
     boolean depthEnabled() { return depthMode; }
 
+    static float[] origin(float[] eye,float[] back) {
+        if(Math.hypot(back[0],back[2])<=.35) return null;
+        return new float[]{eye[0]-2*back[0],eye[1]-2*back[1]-.95f,eye[2]-2*back[2]};
+    }
+
     private Sample sample(Frame frame,float surface) {
         Camera camera = frame.getCamera();
         float[] eye = camera.getPose().getTranslation();
@@ -213,7 +244,7 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
         camera.getProjectionMatrix(projection,0,.05f,50f);
         Matrix.multiplyMM(matrix,0,projection,0,view,0);
         boolean tracked = camera.getTrackingState() == TrackingState.TRACKING;
-        float range = 0, obstacle = Float.POSITIVE_INFINITY;
+        float obstacle = Float.POSITIVE_INFINITY;
         float[] base = null;
         SurfaceMarks.Surface mark=null;
         if (tracked) {
@@ -223,19 +254,17 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 var pose=hit.getHitPose();
                 if (obstacle>=.22f && obstacle<=12)
                     mark=new SurfaceMarks.Surface(pose.getTranslation(),pose.getXAxis(),pose.getZAxis());
-                if (anchor == null && plane.getType() == Plane.Type.HORIZONTAL_UPWARD_FACING) {
-                    float[] pos = hit.getHitPose().getTranslation();
-                    float distance = (float)Math.hypot(eye[0]-pos[0],eye[2]-pos[2]);
-                    if (distance >= 1 && distance <= 4.5 && eye[1]-pos[1] > .4) {
-                        range = distance;
-                        base = pos;
-                        if (place) anchor = hit.createAnchor();
-                    }
-                }
                 break;
             }
         }
-        place = false;
+        // No floor hit or placement tap required. Retain hit tests above for decals.
+        if (duel==null && tracked && anchor==null && !owner.dark) {
+            float[] point=origin(eye,camera.getPose().getZAxis());
+            if (point!=null) {
+                try { anchor=session.createAnchor(com.google.ar.core.Pose.makeTranslation(point)); }
+                catch (com.google.ar.core.exceptions.NotTrackingException wait) { tracked=false; }
+            }
+        }
         if (anchor != null) {
             tracked &= anchor.getTrackingState() == TrackingState.TRACKING;
             base = anchor.getPose().getTranslation();
@@ -248,6 +277,6 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
             }
             obstacle=Math.min(surface,obstacle);
         }
-        return new Sample(Game.clock(),tracked,eye,matrix,base,range,anchor!=null,obstacle,mark);
+        return new Sample(Game.clock(),tracked,eye,matrix,base,anchor!=null,obstacle,mark);
     }
 }
