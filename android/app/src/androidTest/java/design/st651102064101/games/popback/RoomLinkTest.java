@@ -11,6 +11,8 @@ public class RoomLinkTest {
     static final class Client implements RoomLink.Listener {
         final LinkedBlockingQueue<Object> events = new LinkedBlockingQueue<>();
         RoomLink link;
+        final LinkedBlockingQueue<RoomSpace.Point> points = new LinkedBlockingQueue<>();
+        public void position(RoomSpace.Point point,double at) { points.add(point); }
         public void update(Game state, double at) { events.add(state); }
         public void failed(String reason) { events.add(reason); }
         Game next() throws Exception {
@@ -37,6 +39,10 @@ public class RoomLinkTest {
             Game first = owner.next();
             assertTrue(first.myScan());
             assertFalse(guest.next().myScan());
+            var point=new RoomSpace.Point(4,-9,2,280,30,-1);
+            runner.runOnMainSync(() -> { owner.link.position(point); guest.link.position(point); });
+            assertEquals(point,owner.points.poll(3,TimeUnit.SECONDS));
+            assertEquals(point,guest.points.poll(3,TimeUnit.SECONDS));
             runner.runOnMainSync(() -> owner.link.send(first,Game.Action.VERIFIED,Game.Zone.MISS));
             Game second = guest.next();
             assertTrue(second.myScan());

@@ -22,7 +22,7 @@ final class Tutorial extends FrameLayout {
         setBackgroundColor(0xff06161e);
         movie = new VideoView(owner);
         movie.setAudioFocusRequest(android.media.AudioManager.AUDIOFOCUS_NONE);
-        movie.setContentDescription("ใช้ Wi-Fi เดียวกัน สแกนเข้าห้อง ผลัดกันโชว์ QR ระดับอก กดพร้อม แตะยิงได้พร้อมกัน กระสุนเติมเอง");
+        movie.setContentDescription("ใช้ Wi-Fi เดียวกัน สแกนเข้าห้อง หันกล้องเข้าหากัน ให้เพื่อนอยู่กลางภาพคนเดียว พอจับคู่แล้วกดพร้อม แตะยิงได้พร้อมกัน กระสุนเติมเอง");
         addView(movie,new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT,Gravity.CENTER));
         pause = control("Ⅱ", "หยุดชั่วคราว", 52, Gravity.START);
         pause.setOnClickListener(v -> {

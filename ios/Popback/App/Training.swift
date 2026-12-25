@@ -76,6 +76,9 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
                 }
                 let config = ARWorldTrackingConfiguration()
                 config.planeDetection = [.horizontal, .vertical]
+                if ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) {
+                    config.frameSemantics.insert(.sceneDepth)
+                }
                 self.view.session.delegate = self
                 self.view.session.run(config, options: [.resetTracking, .removeExistingAnchors])
             }
@@ -205,8 +208,9 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         let t = Float(now-start)
         for (i,node) in sentries.enumerated() {
             let offset = Float(i-1)
-            let speed = 0.86 + Float(i)*0.12 + min(0.55,t/75)
-            node.isHidden = now < round.respawn[i]
+            let speed = Float(round.wave-1)*0.22 + 0.86 + Float(i)*0.12 + min(0.55,t/75)
+            node.isHidden = round.health[i] <= 0
+            node.simdScale = SIMD3(repeating:round.size)
             var point = SIMD3<Float>(offset*0.68 + sin(t*speed+offset)*0.23,
                                        0.95 + sin(t*1.31+offset*2)*0.14 + offset*0.16,
                                        cos(t*0.75+offset*2)*0.18)
@@ -224,7 +228,8 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
                 DroneModel.spin(hull,t*29+offset)
             }
             if let bar = node.childNode(withName:"hp",recursively:false) {
-                let fraction = Float(round.health[i])/50
+                let fraction = Float(round.health[i])/Float(round.maxHealth)
+                if round.boss { bar.geometry?.firstMaterial?.emission.contents = UIColor.systemOrange }
                 bar.scale.x = fraction
                 bar.position.x = (fraction-1)*0.15
             }
@@ -245,7 +250,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
             let depth = simd_dot(forward,delta)
             guard depth > 0.1 else { continue }
             if view.isNode(node, insideFrustumOf: camera) { visible = true }
-            guard depth < nearest, simd_length(delta-forward*depth) <= 0.155 else { continue }
+            guard depth < nearest, simd_length(delta-forward*depth) <= 0.155*round.size else { continue }
             nearest = depth
             hit = index
         }
@@ -258,6 +263,8 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         }
         if direction != arrow { direction = arrow }
         #if !targetEnvironment(simulator)
+        if hit != nil, let z = DepthMap.read(view.session.currentFrame?.sceneDepth?.depthMap),
+           z + 0.12 < Double(nearest) { return nil }
         if hit != nil, let query = view.raycastQuery(from:center, allowing:.existingPlaneGeometry, alignment:.any),
            let surface = view.session.raycast(query).first {
             let p = surface.worldTransform.columns.3
@@ -321,7 +328,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
             let p = view.projectPoint(SCNVector3(sentries[index].simdWorldPosition))
             onHit(25,CGPoint(x:CGFloat(p.x)/max(1,view.bounds.width),y:CGFloat(p.y)/max(1,view.bounds.height)),now)
         }
-        if let index, round.respawn[index] > now {
+        if let index, round.health[index] <= 0 {
             let center = sentries[index].position
             sentries[index].isHidden = true
             lock = nil
@@ -378,7 +385,7 @@ struct Training: View {
                     }.disabled(!deck.canPlace).opacity(deck.canPlace ? 1 : 0.5)
                 }.padding(.vertical, 14)
             case .playing:
-                Blaster(ammo:deck.round.ammo,event:deck.lastEffect,stamp:deck.stamp,side:.host,reducedMotion:reduced,carbine:true)
+                Blaster(ammo:deck.round.ammo,event:deck.lastEffect,stamp:deck.stamp,side:.host,reducedMotion:reduced,carbine:true,aiming:match.aiming)
                     .ignoresSafeArea().allowsHitTesting(false)
                 TimelineView(.animation(minimumInterval:1/30.0)) { _ in controls(deck.time) }
             case .results:
@@ -386,8 +393,8 @@ struct Training: View {
                     DamageLayer(match:match,now:deck.time,hurt:deck.time-deck.hurtAt)
                 }.allowsHitTesting(false)
                 VStack(spacing:16) {
-                    Text(deck.round.hp == 0 ? "จบการฝึก" : "ครบเวลา").font(.title.bold())
-                    Text("\(deck.round.score) คะแนน").font(.largeTitle.bold()).foregroundStyle(ice)
+                    Text(deck.round.cleared || deck.round.hp == 0 ? "จบการฝึก" : "ครบเวลา").font(.title.bold())
+                    Text(deck.round.cleared ? "ชนะบอส!" : "\(deck.round.score) คะแนน").font(.largeTitle.bold()).foregroundStyle(ice)
                     Button("เล่นอีก",action:deck.place).font(.headline).padding().background(ice,in:Capsule())
                         .foregroundStyle(ink).disabled(!deck.tracked)
                 }.padding(30).background(.black.opacity(0.8),in:RoundedRectangle(cornerRadius:24))
@@ -427,6 +434,15 @@ struct Training: View {
         if now < round.start && !deck.paused {
             StartCount(seconds:round.start-now)
         } else {
+            if !deck.paused {
+                VStack {
+                    Text(round.intermission ? (round.wave == 2 ? "บอสกำลังมา" : "ระลอก 2") :
+                            round.boss ? "BOSS" : "\(round.wave) / 3")
+                        .font(.headline.bold()).foregroundStyle(round.boss ? ember : .white)
+                        .padding(.horizontal,17).padding(.vertical,8).background(ink.opacity(0.8),in:Capsule())
+                    Spacer()
+                }.padding(.top,16).allowsHitTesting(false)
+            }
             PlayHUD(match:match, hp:round.hp, ammo:round.ammo, now:now,
                     seconds:max(0,min(45,Int(ceil(round.until-now)))), score:round.score,
                     locked:deck.lock != nil, busy:round.refillAt != nil, paused:deck.paused,

@@ -30,9 +30,16 @@ struct TrainingRound {
     private(set) var attacking: Int?
     private(set) var launchAt = 0.0
     private(set) var impactAt: Double?
-    private(set) var respawn = Array(repeating: 0.0, count: 3)
     private(set) var health = [50,50,50]
-    private var wave = 0
+    private var cursor = 0
+    private(set) var wave = 1
+    private var nextWave: Double?
+    var boss: Bool { wave == 3 }
+    var cleared: Bool { boss && health[1] == 0 }
+    var maxHealth: Int { boss ? 200 : (wave == 2 ? 75 : 50) }
+    var size: Float { boss ? 1.65 : 1 }
+    var windup: Double { boss ? 0.82 : (wave == 2 ? 0.97 : 1.1) }
+    var intermission: Bool { nextWave != nil }
 
     init(start: Double) {
         self.start = start
@@ -40,11 +47,11 @@ struct TrainingRound {
         nextAttack = start + 2
     }
 
-    func finished(_ t: Double) -> Bool { t >= until || hp == 0 }
+    func finished(_ t: Double) -> Bool { t >= until || hp == 0 || cleared }
 
     func approach(_ t: Double) -> Float {
         guard attacking != nil else { return 0 }
-        let f = t < launchAt ? 1 + (t-launchAt)/1.1 : 1 - (t-launchAt)/Self.flight
+        let f = t < launchAt ? 1 + (t-launchAt)/windup : 1 - (t-launchAt)/Self.flight
         let x = max(0,min(1,f))
         return Float(x*x*(3-2*x))
     }
@@ -52,22 +59,29 @@ struct TrainingRound {
     mutating func tick(_ t: Double, dodged: Bool = false) -> Effect? {
         guard t >= start, !finished(t) else { return nil }
         player.advance(t)
-        for i in health.indices where health[i] == 0 && t >= respawn[i] { health[i] = 50 }
+        // Let a projectile already in flight resolve before spawning the next wave.
+        if let due = nextWave, t >= due, impactAt == nil {
+            nextWave = nil
+            wave += 1
+            health = boss ? [0,maxHealth,0] : [maxHealth,maxHealth,maxHealth]
+            nextAttack = t + 1
+            cursor = 1
+        }
         if let due = impactAt, t >= due {
             impactAt = nil
             resetAttack(t)
             if !dodged {
-                player.hp = max(0,player.hp-20)
+                player.hp = max(0,player.hp-(boss ? 30 : 20))
                 return .impact(.host)
             }
         }
         if attacking == nil && t >= nextAttack {
-            for i in 0..<respawn.count {
-                let index = (wave + i) % respawn.count
+            for i in 0..<health.count {
+                let index = (cursor + i) % health.count
                 if health[index] > 0 {
                     attacking = index
-                    launchAt = t + 1.1
-                    wave = index + 1
+                    launchAt = t + windup
+                    cursor = index + 1
                     break
                 }
             }
@@ -95,7 +109,7 @@ struct TrainingRound {
         }
         health[index] -= HitZone.torso.damage
         if health[index] <= 0 {
-            respawn[index] = t + 1.6
+            if !boss && health.allSatisfy({$0 == 0}) { nextWave = t + 1.2 }
             score += 1
             if attacking == index && impactAt == nil { resetAttack(t) }
         }

@@ -274,9 +274,9 @@ function scope(col,locked) {
 function gun(kick,reload) {
   const n=reload>=0 && reload<.9 ? Math.min(35,9+Math.floor(30*reload)):
     kick>=0 && kick<.27 ? Math.min(8,1+Math.floor(30*kick)):0
-  group(360-224*.64,324-336*.64,()=>{
+  group(360-224*.81,326-336*.81,()=>{
     c.drawImage(sheet,n%6*672,Math.floor(n/6)*336,672,336,0,0,672,336)
-  },.64)
+  },.81)
 }
 function health(x,hp,lift) {
   group(x,66+lift,()=>{
@@ -320,25 +320,19 @@ function beam(x,y,ex,ey,t,col) {
 }
 function pairing(t) {
   backdrop(t,0)
-  const shift = ease((t-4.15)/.38)
-  for(const [x,side] of [[185,1],[535,-1]]) {
-    const showing = side===1 ? shift : 1-shift
+  const f=ease((t-3)/.6)
+  for (const [x,s] of [[185,1],[535,-1]]) {
     friend(x,t,-1,0,false)
-    group(x,145,()=>{
-      alpha(showing,()=>qr(38))
-      alpha(1-showing,()=>{
-        box(-25,-10,50,20,4,ink,cyan,1.4)
-        disc(side*16,-4,4,cyan)
-      })
-    })
+    group(x,146,()=>{
+      box(-25,-10,50,20,4,ink,cyan,1.4)
+      disc(s*16,-4,4,cyan)
+      const u=clamp((t-(s===1?3.24:4.07))/.79)
+      arc(0,0,52,-Math.PI/2,-Math.PI/2+tau*u,mint,3.5)
+      if(u>.93)group(0,54,()=>{disc(0,0,17,mint);check(0,0,ink)},ease((u-.93)/.07))
+    },1.1-.1*f)
   }
-  const a=shift<.5 ? 1 : -1
-  const u=clamp((t-(a===1?2.97:4.42))/1.13)
-  line(360-a*120,146,360+a*120,146,'#62ffdf44',2)
-  glow(360+a*(u*248-124),146,30,mint+'99')
-  draw(a===1?'M456 135 L473 146 L456 157':'M264 135 L247 146 L264 157',null,mint,4)
-  if(u>.70)group(360+a*175,191,()=>{disc(0,0,17,mint);check(0,0,ink)},ease((u-.70)/.2))
-  caption(t,'ผลัดกันโชว์ QR ระดับอก')
+  group(0,-34,()=>scope(mint,true))
+  caption(t,'หันกล้องเข้าหากัน • เล็งกลางตัว')
 }
 
 function demo(t) {

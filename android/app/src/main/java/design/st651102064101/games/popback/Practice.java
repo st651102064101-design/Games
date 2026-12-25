@@ -79,6 +79,7 @@ final class Practice {
         if (!reload && target >= 0) {
             overlay.hit(25,Game.clock(),hitX,hitY);
             owner.confirmed();
+            if (round.health[target] == 0) target = -1;
         }
         boolean charge = reload || round.ammo == 0;
         if (!reload) flash = Game.clock();
@@ -111,12 +112,16 @@ final class Practice {
         c.save();
         c.translate(x,y);
         c.scale(scale,scale);
-        int color = COLORS[index];
+        int color = round.boss() ? Hud.ORANGE : COLORS[index];
+        if (round.boss()) {
+            ring(c,0,0,54,2,0x99ff623a);
+            ring(c,0,0,58,1,0x77ff924c);
+        }
         if (round.attacking == index) ring(c,0,0,64,3,Hud.ORANGE);
         fill(0xda03141c);
         c.drawRoundRect(-34,-45,34,-37,4,4,paint);
         fill(color);
-        c.drawRoundRect(-32,-43,-32+64*round.health[index]/50f,-39,2,2,paint);
+        c.drawRoundRect(-32,-43,-32+64*round.health[index]/round.maxHealth(),-39,2,2,paint);
         int n = ((int)(round.elapsed*53) + index*5) % 16;
         int left = n%4*480, top = n/4*288;
         rotorFrame.set(left,top,left+480,top+288);
@@ -132,7 +137,7 @@ final class Practice {
 
     private void position(FloorView.Sample s, int index) {
         float offset = index-1, t = (float)round.elapsed;
-        float speed = .86f + index*.12f + Math.min(.55f,t/75);
+        float speed = (round.wave-1)*.22f+.86f + index*.12f + Math.min(.55f,t/75);
         double dx = offset*.68 + Math.sin(t*speed+offset)*.23;
         double dz = Math.cos(t*.75+offset*2)*.18;
         float[] p = bots[index];
@@ -165,7 +170,7 @@ final class Practice {
         }
         if (round.finished()) {
             overlay.effects(c,w,h,now,hurt,zoom);
-            label(c,round.score+" คะแนน",x,y-12,24,Hud.MINT);
+            label(c,round.cleared() ? "ชนะบอส!" : round.score+" คะแนน",x,y-12,24,Hud.MINT);
             return;
         }
         target = -1;
@@ -195,14 +200,14 @@ final class Practice {
                 float dx = zoom*x*projected[0]/depth, dy = -zoom*y*projected[1]/depth;
                 float scale = zoom*focal/depth;
                 if (Math.abs(dx) < x && Math.abs(dy) < y) visible = true;
-                if (depth < nearest && depth < s.obstacle()+.12f && Math.hypot(dx,dy) <= .155f*scale) {
+                if (depth < nearest && depth < s.obstacle()+.12f && Math.hypot(dx,dy) <= .155f*scale*round.size()) {
                     target = i;
                     hitX = (x+dx/zoom)/w; hitY = (y+dy/zoom)/h;
                     nearest = depth;
                 }
-                drone(c,x+dx,y+dy,scale*.0047f,i);
+                drone(c,x+dx,y+dy,scale*.0047f*round.size(),i);
             }
-            if (!visible) label(c,"หันกลับไปทางจุดวางโดรน",x,h-50,16,Color.WHITE);
+            if (!visible && !round.intermission() && !round.finished()) label(c,"หันกลับไปทางจุดวางโดรน",x,h-50,16,Color.WHITE);
             if (round.impact > 0) {
                 if (start == null) {
                     start = bots[round.attacking].clone();
@@ -222,9 +227,14 @@ final class Practice {
             } else start=end=null;
         }
         last = now;
-        blaster.draw(c,x,h,h/448f,now);
+        blaster.draw(c,x,h,h/448f,now,zoom>1);
         overlay.effects(c,w,h,now,hurt,zoom);
         overlay.bars(c,w,h,round.hp,round.ammo,(int)Math.ceil(TrainingRound.LENGTH-round.elapsed),round.score);
+        if (!paused) {
+            String stage = round.intermission() ? (round.wave == 2 ? "บอสกำลังมา" : "ระลอก 2") :
+                    round.boss() ? "BOSS" : round.wave+" / 3";
+            label(c,stage,x,35,16,round.boss() ? Hud.ORANGE : Color.WHITE);
+        }
         if (!tracked) label(c,"ส่องพื้นเดิม",x,h-50,16,Hud.MINT);
         else if (round.refill > 0) label(c,"กำลังเติม",x,y+66,16,Hud.MINT);
         int accent = target >= 0 ? Hud.MINT : Color.WHITE;

@@ -36,16 +36,18 @@ public class SightTest {
         Sight.Tracker tracker = new Sight.Tracker();
         Sight.Candidate red = new Sight.Candidate(pose,new Sight.Clothing(new int[]{0xff0000},null),true);
         Sight.Candidate blue = new Sight.Candidate(pose,new Sight.Clothing(new int[]{0x0000ff},null),true);
-        assertFalse(tracker.sample(List.of(red),null,1).verified());
-        assertFalse(tracker.sample(List.of(red,blue),pose.shoulder,1).verified());
-        Sight tagged = tracker.sample(List.of(red),pose.shoulder,2);
+        assertFalse(tracker.sample(List.of(red),false,1).verified());
+        assertFalse(tracker.sample(List.of(red,blue),true,1).verified());
+        for (double n:new double[]{1.4,1.56,1.72})
+            assertFalse(tracker.sample(List.of(red),true,n).verified());
+        Sight tagged = tracker.sample(List.of(red),true,2);
         assertEquals(Game.Zone.TORSO,tagged.damageZone(2.1));
         assertEquals(Game.Zone.MISS,tagged.damageZone(2.3));
-        assertFalse(tracker.sample(List.of(blue),null,2.1).fresh(2.1));
-        assertFalse(tracker.sample(List.of(blue,red),null,2.2).fresh(2.2));
-        for (int i=0;i<4;i++) assertFalse(tracker.sample(List.of(red),null,5).fresh(5));
+        assertFalse(tracker.sample(List.of(blue),false,2.1).fresh(2.1));
+        assertFalse(tracker.sample(List.of(blue,red),false,2.2).fresh(2.2));
+        for (int i=0;i<4;i++) assertFalse(tracker.sample(List.of(red),false,5).fresh(5));
         tracker.resume(6);
-        for (int i=1;i<=3;i++) assertEquals(i==3, tracker.sample(List.of(red),null,6.1).fresh(6.1));
+        for (int i=1;i<=3;i++) assertEquals(i==3, tracker.sample(List.of(red),false,6.1).fresh(6.1));
         assertNull(Room.parse("https://example.org"));
         assertNull(Room.parse("popback/1/AAAA"));
     }
@@ -62,22 +64,24 @@ public class SightTest {
         int[] stripe = {0,0xffffff}, blue = {0xff};
         Sight.Clothing uniform = new Sight.Clothing(stripe,blue);
         Sight.Candidate tag = new Sight.Candidate(pose,uniform,true);
-        assertEquals(Game.Zone.TORSO, tracker.sample(List.of(tag),pose.shoulder,1).zone());
+        for (double n:new double[]{.4,.56,.72})
+            assertFalse(tracker.sample(List.of(tag),true,n).verified());
+        assertEquals(Game.Zone.TORSO, tracker.sample(List.of(tag),true,1).zone());
         Sight.Candidate cover = new Sight.Candidate(pose,uniform,false);
-        Sight behind = tracker.sample(List.of(cover),null,1.1);
+        Sight behind = tracker.sample(List.of(cover),false,1.1);
         assertTrue(behind.verified());
         assertEquals(Game.Zone.MISS,behind.damageZone(1.1));
         for (Sight.Clothing clothes:List.of(new Sight.Clothing(new int[]{0x808080},blue),
                 new Sight.Clothing(stripe,new int[]{0xff0000}))) {
             Sight.Candidate passer = new Sight.Candidate(pose,clothes,true);
             for (int i=1;i<=3;i++)
-                assertEquals(Game.Zone.MISS,tracker.sample(List.of(passer),null,1.1+.1*i).zone());
+                assertEquals(Game.Zone.MISS,tracker.sample(List.of(passer),false,1.1+.1*i).zone());
         }
         tracker.resume(2);
         for (int i=1;i<=3;i++)
-            assertEquals(i==3,tracker.sample(List.of(tag),null,2+i*.1).fresh(2+i*.1));
+            assertEquals(i==3,tracker.sample(List.of(tag),false,2+i*.1).fresh(2+i*.1));
         Sight.Candidate cropped = new Sight.Candidate(pose,new Sight.Clothing(stripe,null),true);
-        assertEquals(Game.Zone.TORSO,tracker.sample(List.of(cropped),null,2.4).zone());
+        assertEquals(Game.Zone.TORSO,tracker.sample(List.of(cropped),false,2.4).zone());
         var mask = java.nio.FloatBuffer.allocate(25);
         mask.put(12,1f);
         assertFalse(Sight.Detector.coversCenter(mask,5,5));
@@ -110,16 +114,32 @@ public class SightTest {
         assertEquals(Game.Zone.MISS,queue.poll(next,true,2.55));
     }
 
-    @Test public void badgeScan() {
-        Room room = Room.parse("popback/3/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
-        assertNotNull(room);
-        Scanner scanner = new Scanner();
-        Bitmap qr = Scanner.badge(room.badge(true));
-        assertNull(scanner.find(qr,room.badge(false)));
-        PointF center = scanner.find(qr,room.badge(true));
-        assertNotNull(center);
-        assertEquals(.5f,center.x,.02f);
-        assertEquals(.5f,center.y,.02f);
+    @Test public void space() throws Exception {
+        RoomSpace space=new RoomSpace();
+        var peer=new RoomSpace.Point(0,0,0,300,0,175);
+        var fields=new org.json.JSONObject(peer.packet()).getJSONObject("position").getJSONObject("_0");
+        assertEquals(6,fields.length());
+        assertEquals(peer,RoomSpace.Point.parse(fields));
+        assertFalse(new RoomSpace.Point(0,0,0,-1,0,20).valid());
+        space.receive(peer,1);
+        Sight s=new Sight(Game.Zone.TORSO,new PointF(.5f,.2f),2,true,false,1,new PointF(.5f,.4f),.1f);
+        var scene=new RoomSpace.Frame(1,1,2,0,.75,0,3,3,true);
+        var r=space.check(s,scene,1);
+        assertEquals(Game.Zone.TORSO,r.sight().zone());
+        assertEquals(300,r.publish().range());
+        assertEquals(0,r.publish().z());
+        assertEquals(Game.Zone.MISS,space.check(s,new RoomSpace.Frame(1,1,2,0,.75,0,1,3,true),1.12).sight().zone());
+        assertEquals(Game.Zone.MISS,space.check(s,new RoomSpace.Frame(1,1,2,1,.75,0,0,3,true),1.22).sight().zone());
+        var moved=space.check(s,new RoomSpace.Frame(1,1,1.25,0,.75,0,0,0,true),1.4);
+        assertEquals(75,moved.publish().z());
+        assertEquals(Game.Zone.TORSO,moved.sight().zone());
+        var lost=space.check(s,new RoomSpace.Frame(1,1,2,0,.75,0,0,0,false),1.41);
+        assertNull(lost.publish());
+        assertEquals(Game.Zone.MISS,lost.sight().zone());
+        space.receive(new RoomSpace.Point(0,0,0,300,0,10),1.42);
+        assertEquals(Game.Zone.MISS,space.check(s,scene,1.43).sight().zone());
+        space.receive(new RoomSpace.Point(0,0,0,300,0,-1),1.44);
+        assertEquals(Game.Zone.TORSO,space.check(s,scene,1.45).sight().zone());
     }
 
     @Test public void offlineDetector() {
@@ -127,29 +147,25 @@ public class SightTest {
         try (Sight.Detector detector = new Sight.Detector(context)) {
             Bitmap empty = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888);
             empty.eraseColor(0xff888888);
-            Sight none = detector.detect(empty, Game.clock(),null);
+            Sight none = detector.detect(empty, Game.clock(),true,false);
             assertFalse(none.verified() || none.crowded());
             File sample = new File(context.getCacheDir(), "test-pose.jpg");
             if (sample.isFile()) {
                 Bitmap pose = BitmapFactory.decodeFile(sample.getPath());
-                assertFalse(detector.detect(pose.copy(Bitmap.Config.ARGB_8888,false),Game.clock(),null).verified());
-                Sight torso = detector.detect(pose,Game.clock(),new PointF(.5f,.46f));
-                assertEquals("Expected an enrolled torso",Game.Zone.TORSO,torso.zone());
-                detector.reset();
-                Bitmap scene = BitmapFactory.decodeFile(sample.getPath()).copy(Bitmap.Config.ARGB_8888,true);
-                Bitmap tag = Scanner.badge("PB0123456789");
-                int x = scene.getWidth()/2, y = (int)(scene.getHeight()*.46);
-                android.graphics.Rect rect = new android.graphics.Rect(x-27,y-27,x+27,y+27);
-                new android.graphics.Canvas(scene).drawBitmap(tag,null,rect,new android.graphics.Paint(
-                        android.graphics.Paint.FILTER_BITMAP_FLAG));
-                Scanner scanner = new Scanner();
-                assertNull(scanner.find(scene,"PB9876543210"));
-                PointF badge = scanner.find(scene,"PB0123456789");
-                assertNotNull("Small chest badge",badge);
-                Sight enrolled = detector.detect(scene,Game.clock(),badge,true);
-                assertTrue(enrolled.verified());
-                assertEquals(Game.Zone.TORSO,enrolled.zone());
-                tag.recycle();
+                double time=Game.clock();
+                assertFalse(detector.detect(pose.copy(Bitmap.Config.ARGB_8888,false),time,false,false).verified());
+                for (boolean drill:new boolean[]{false,true}) {
+                    detector.reset();
+                    Sight torso=Sight.EMPTY;
+                    for(int i=0;i<7;i++) {
+                        time+=.13;
+                        torso=detector.detect(pose.copy(Bitmap.Config.ARGB_8888,false),time,true,drill);
+                        if(i<3) assertFalse(torso.verified());
+                    }
+                    assertTrue(torso.verified());
+                    assertEquals("Expected an enrolled torso without QR",Game.Zone.TORSO,torso.zone());
+                }
+                pose.recycle();
             }
         }
     }

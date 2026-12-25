@@ -38,7 +38,8 @@ private struct Root: View {
                                center:UnitPoint(x:0.746,y:0.52),startRadius:0,endRadius:size.size.width*0.64)
             }.ignoresSafeArea()
             if match.page == .scanning || (match.page == .arena && !match.game.drill) {
-                CameraFeed(lens: match.camera, ready: match.cameraReady)
+                CameraFeed(lens: match.camera, ready: match.cameraReady, duel:match.page == .arena)
+                    .id(match.page == .arena)
                     .scaleEffect(match.zoom).ignoresSafeArea().allowsHitTesting(false)
                 LinearGradient(stops: [.init(color:.black.opacity(0.66),location:0),
                                        .init(color:.clear,location:0.27),
@@ -97,6 +98,12 @@ private struct Root: View {
         .fontDesign(.rounded)
         .foregroundStyle(.white)
         .buttonStyle(.plain)
+        .alert("ช่วยเทียบทิศกล้อง",isPresented:$match.explainCompass) {
+            Button("ใช้ตำแหน่งโดยประมาณ") { match.chooseCompass(true) }
+            Button("เล่นโดยไม่ใช้ตำแหน่ง") { match.chooseCompass(false) }
+        } message: {
+            Text("ใช้ตำแหน่งช่วยเทียบทิศกับเพื่อน ส่งเฉพาะข้อมูลเกมและการเคลื่อนที่ในห้อง ภาพและวิดีโออยู่ในเครื่อง ไม่ส่งพิกัด GPS")
+        }
         .confirmationDialog("ออกจากห้องทั้งสองเครื่อง?", isPresented:$match.confirmLeave, titleVisibility:.visible) {
             Button("ออกจากห้อง", role:.destructive) { match.leave() }
             Button("เล่นต่อ", role:.cancel) {}
@@ -149,7 +156,7 @@ private struct Root: View {
                 Text(match.game.drill ? "ฝึกหลบกับ TC27" : "รอเพื่อนเข้าห้อง").font(.title.bold())
                 if match.game.drill {
                     Text("ตั้ง TC27 แนวนอน หันกล้องหลังมาหาคุณ").font(.headline)
-                    Text("แตะ “สแกนเข้าห้อง” บน TC27 ให้กล้องอ่านรหัสนี้ แล้วถอยมาถือจอระดับอกจนเครื่องสั่น").foregroundStyle(ice)
+                    Text("แตะ “สแกนเข้าห้อง” บน TC27 ให้กล้องอ่านรหัสนี้ แล้วถอยมายืนกลางภาพ").foregroundStyle(ice)
                 } else {
                     Text("ให้อีกเครื่องเลือก “สแกนเข้าห้อง”\nแล้วส่องรหัสนี้").font(.headline)
                 }
@@ -230,7 +237,7 @@ private struct Arena: View {
             } else if let scanner = game.scanning {
                 pairing(scanner == match.side)
             } else if game.phase == .live || game.phase == .countdown {
-                Blaster(ammo:me.ammo,event:match.effect,stamp:match.effectTime,side:match.side,reducedMotion:reduced)
+                Blaster(ammo:me.ammo,event:match.effect,stamp:match.effectTime,side:match.side,reducedMotion:reduced,aiming:match.aiming)
                     .ignoresSafeArea().allowsHitTesting(false)
                 TimelineView(.animation(minimumInterval:1.0/30)) { _ in
                     if game.phase == .countdown {
@@ -251,16 +258,12 @@ private struct Arena: View {
     }
 
     @ViewBuilder private var drill: some View {
-        if game.scanning != nil, let badge = match.badge {
-            HStack(spacing:24) {
-                Image(uiImage:badge).interpolation(.none).resizable().scaledToFit()
-                    .padding(6).background(.white,in:RoundedRectangle(cornerRadius:14))
-                VStack(alignment:.leading,spacing:12) {
-                    Text("ยืนยันผู้เล่น").font(.title.bold()).foregroundStyle(ice)
-                    Text("หันรหัสนี้เข้าหากล้อง TC27\nถือระดับอก ให้เห็นหัวถึงสะโพก").font(.headline)
-                    Text("เมื่อเครื่องสั่น ให้หันจอกลับ").foregroundStyle(.secondary)
-                }.fixedSize()
-            }.padding(.horizontal,58).padding(.vertical,8)
+        if game.scanning != nil {
+            VStack(spacing:16) {
+                Image(systemName:"person.viewfinder").font(.system(size:72)).foregroundStyle(ice)
+                Text("ยืนคนเดียวตรงกลางกล้อง TC27").font(.title2.bold())
+                Text("หันจอ iPhone เข้าหาตัว รอเครื่องสั่น").font(.headline)
+            }
         } else if game.phase == .lobby || game.phase == .finished {
             let ended = game.phase == .finished
             VStack(spacing:16) {
@@ -312,7 +315,7 @@ private struct Arena: View {
                                 Action(title:game.paused ? "ฝึกต่อ" : "พัก",symbol:game.paused ? "play.fill" : "pause.fill",color:ice)
                             }
                             Button { match.submit(.rescan) } label: {
-                                Action(title:"สแกนใหม่",symbol:"qrcode.viewfinder",color:.white)
+                                Action(title:"จับคู่ใหม่",symbol:"person.viewfinder",color:.white)
                             }
                         }.frame(maxWidth:430)
                     }
@@ -331,25 +334,15 @@ private struct Arena: View {
         }
     }
 
-    @ViewBuilder private func pairing(_ scanning: Bool) -> some View {
-        if scanning {
-            VStack(spacing:10) {
-                Text("ให้เห็น QR และเพื่อนตั้งแต่หัวถึงสะโพก").font(.headline)
-                Image(systemName:"person.crop.rectangle").font(.system(size:98,weight:.ultraLight))
-                    .foregroundStyle(ice).opacity(0.78)
-                Text("ขยับเข้าใกล้จนอ่านรหัสได้").font(.subheadline)
-            }.shadow(color:.black,radius:3)
-        } else if let qr = match.badge {
-            HStack(spacing:18) {
-                Image(uiImage:qr).interpolation(.none).resizable().scaledToFit()
-                    .padding(24).background(.white,in:RoundedRectangle(cornerRadius:16))
-                VStack(alignment:.leading,spacing:10) {
-                    Text("หันจอให้เพื่อน").font(.title2.bold()).foregroundStyle(ice)
-                    Text("ถือไว้ระดับอก\nจนรหัสหายไป").font(.headline)
-                }.fixedSize()
-            }.padding(.vertical,14).padding(.horizontal,72).frame(maxWidth:.infinity,maxHeight:.infinity)
-                .background(ink.ignoresSafeArea())
-        }
+    private func pairing(_ finding: Bool) -> some View {
+        VStack(spacing:16) {
+            Text(match.sight.crowded ? "ให้เพื่อนอยู่ในภาพคนเดียว" :
+                (finding ? "เล็งกลางตัวเพื่อนค้างไว้" : "หันกล้องเข้าหากัน"))
+                .font(.headline).padding(.horizontal,18).padding(.vertical,9).background(ink.opacity(0.8),in:Capsule())
+            Image(systemName:"person.viewfinder").font(.system(size:114,weight:.ultraLight))
+                .foregroundStyle(ice).opacity(0.85)
+            Text(finding ? "ให้เห็นหัวถึงสะโพก" : "รออีกเครื่องจับภาพ").font(.subheadline.bold())
+        }.shadow(color:.black,radius:3)
     }
 
     private var lobby: some View {
@@ -519,7 +512,7 @@ struct PlayHUD: View {
                         .accessibilityLabel("รีโหลด").disabled(busy || ammo == 6 || !canShoot)
                     Spacer()
                     if let rescan {
-                        Button("สแกนเพื่อนใหม่",action:rescan).padding(10).background(.black.opacity(0.52),in:Capsule())
+                        Button("จับคู่ใหม่",action:rescan).padding(10).background(.black.opacity(0.52),in:Capsule())
                     } else if let text = busy ? "กำลังเติม" : note {
                         Text(text).padding(10).background(.black.opacity(0.52),in:Capsule())
                     }

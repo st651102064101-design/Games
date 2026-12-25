@@ -13,7 +13,8 @@ final class Blaster {
     private static final int W = 672, H = 336;
     private final Resources resources;
     private Bitmap sheet;
-    private boolean rifle;
+    private boolean rifle,aiming;
+    private double transition=-1;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Rect source = new Rect();
     private final RectF frame = new RectF(0, 0, W, H);
@@ -26,6 +27,8 @@ final class Blaster {
     void select(boolean carbine) {
         if (sheet != null && rifle == carbine) return;
         rifle = carbine;
+        aiming=false;
+        transition=-1;
         kick = reload = -10;
         sheet = BitmapFactory.decodeResource(resources,carbine ? R.drawable.carbine : R.drawable.blaster);
     }
@@ -35,11 +38,18 @@ final class Blaster {
         else kick = now;
     }
 
-    void draw(Canvas c, float x, float bottom, float scale, double now) {
+    void draw(Canvas c, float x, float bottom, float scale, double now, boolean aimed) {
         if (sheet == null) select(false);
         int n = 0;
         if (now - kick < .27) n = Math.min(8, 1 + (int)((now - kick)*30));
         if (now - reload < .90) n = Math.min(35, 9 + (int)((now - reload)*30));
+        if (aiming!=aimed) { aiming=aimed; transition=now; }
+        if (n<9) {
+            if (n==0 && now-transition<.12) {
+                int step=Math.min(2,(int)((now-transition)*25));
+                n=aiming ? 45+step : 47-step;
+            } else if (aiming) n+=36;
+        }
         int left = (n % 6) * W, top = (n / 6) * H;
         source.set(left, top, left + W, top + H);
         c.save();

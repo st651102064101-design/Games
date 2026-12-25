@@ -287,6 +287,7 @@ struct Referee {
 }
 
 enum Packet: Codable, Equatable {
+    case position(RoomPoint)
     case input(Request)
     case state(Snapshot)
     case ping, leave

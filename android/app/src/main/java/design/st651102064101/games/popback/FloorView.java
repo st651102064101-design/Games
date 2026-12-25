@@ -28,6 +28,10 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private final float[] tex = new float[8];
     private final Session session;
     private final MainActivity owner;
+    private final Lens duel;
+    private final boolean depthMode;
+    private int cameraAngle = 90;
+    private long exposure;
     private int program, texture, xy, st, width, height;
     private volatile boolean closed, place;
     private Anchor anchor;
@@ -37,11 +41,22 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
     record Sample(double at, boolean tracked, float[] eye, float[] matrix, float[] base,
                   float range, boolean anchored, float obstacle) {}
 
-    FloorView(MainActivity owner, Session session) {
+    FloorView(MainActivity owner, Session session) { this(owner,session,null); }
+
+    FloorView(MainActivity owner, Session session,Lens duel) {
         super(owner);
+        this.duel = duel;
+        depthMode = session.isDepthModeSupported(Config.DepthMode.AUTOMATIC);
+        try {
+            var cameras=owner.getSystemService(android.hardware.camera2.CameraManager.class);
+            Integer angle=cameras.getCameraCharacteristics(session.getCameraConfig().getCameraId())
+                    .get(android.hardware.camera2.CameraCharacteristics.SENSOR_ORIENTATION);
+            if (angle!=null) cameraAngle=angle;
+        } catch (Exception ignored) { }
         this.owner = owner;
         this.session = session;
         Config config = session.getConfig();
+        if (depthMode) config.setDepthMode(Config.DepthMode.AUTOMATIC);
         config.setPlaneFindingMode(Config.PlaneFindingMode.HORIZONTAL_AND_VERTICAL);
         config.setFocusMode(Config.FocusMode.AUTO);
         session.configure(config);
@@ -139,7 +154,26 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
             GLES20.glEnableVertexAttribArray(xy);
             GLES20.glEnableVertexAttribArray(st);
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4);
-            latest = sample(frame);
+            try (android.media.Image depth = acquireDepth(frame)) {
+                float surface=Lens.depth(depth,.5,.5);
+                latest = sample(frame,surface);
+                if (duel != null && exposure != frame.getTimestamp() && duel.available()) {
+                    exposure=frame.getTimestamp();
+                    try (android.media.Image image=frame.acquireCameraImage()) {
+                        Camera camera=frame.getCamera();
+                        float[] back=camera.getPose().getZAxis();
+                        int orientation = (cameraAngle+360-rotation*90)%360;
+                        float[] focal=camera.getImageIntrinsics().getFocalLength();
+                        float ratio=orientation%180==0 ? focal[0]/image.getWidth() : focal[1]/image.getHeight();
+                        double capture=Game.clock()-Math.max(0,(System.nanoTime()-frame.getTimestamp())/1e9);
+                        // ARCore may use a different monotonic time base. Reject delayed results on receipt as well.
+                        float[] eye=latest.eye();
+                        RoomSpace.Frame pose = new RoomSpace.Frame(eye[0],eye[1],eye[2],Math.atan2(-back[0],back[2]),
+                                ratio,owner.north(),latest.obstacle(),0,latest.tracked());
+                        duel.world(image,depth,orientation,capture,pose,owner);
+                    } catch (com.google.ar.core.exceptions.NotYetAvailableException wait) { }
+                }
+            }
         } catch (Exception e) {
             if (!closed) {
                 closed = true;
@@ -148,7 +182,18 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
         }
     }
 
-    private Sample sample(Frame frame) {
+    private android.media.Image acquireDepth(Frame frame) {
+        if (depthMode && frame.getCamera().getTrackingState()==TrackingState.TRACKING) {
+            try { return frame.acquireDepthImage16Bits(); }
+            catch (com.google.ar.core.exceptions.NotYetAvailableException ignored) { }
+        }
+        return null;
+    }
+
+    boolean recentAnalysis() { return duel!=null && duel.analyzed(); }
+    boolean depthEnabled() { return depthMode; }
+
+    private Sample sample(Frame frame,float surface) {
         Camera camera = frame.getCamera();
         float[] eye = camera.getPose().getTranslation();
         float[] view = new float[16], projection = new float[16], matrix = new float[16];
@@ -179,6 +224,7 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
             tracked &= anchor.getTrackingState() == TrackingState.TRACKING;
             base = anchor.getPose().getTranslation();
         }
+        if (surface>0 && tracked) obstacle=Math.min(surface,obstacle);
         return new Sample(Game.clock(),tracked,eye,matrix,base,range,anchor!=null,obstacle);
     }
 }

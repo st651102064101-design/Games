@@ -38,11 +38,6 @@ struct Pose {
         return CGPoint(x:p.x, y:p.y-heightUnit*0.39)
     }
 
-    func acceptsBadge(_ p: CGPoint) -> Bool {
-        abs(p.x-shoulder.x) < width*0.82 && p.y > shoulder.y-heightUnit*0.68
-            && p.y < shoulder.y+heightUnit*0.89
-    }
-
     func hit(_ aim: CGPoint = CGPoint(x:0.5,y:0.5)) -> HitZone {
         guard valid else { return .miss }
         if let face, face.y < shoulder.y,
@@ -152,6 +147,8 @@ struct Sight: Equatable {
     var verified = false
     var crowded = false
     var capturedAt = -Double.infinity
+    var shoulder: CGPoint?
+    var span: CGFloat = 0
 
     func fresh(_ now: Double) -> Bool {
         label != nil && verified && !crowded && (0...0.20).contains(now-capturedAt)
@@ -200,16 +197,38 @@ struct ShotQueue {
     }
 }
 
-// A room-specific badge enrolls a pose. No face templates or camera frames leave the phone.
+// Only the explicit pairing phase can enroll a new opponent. Do not replace a
+// lost player with the next passer-by. Require a stable torso for half a second.
 struct RivalTracker {
     private var outfit: Clothing?
     private var last: Pose?
     private var seen = -Double.infinity
     private var streak = 0
     private var reacquiring = false
+    private var pending: Candidate?
+    private var since = 0.0
+    private var previous = -Double.infinity
+    private var samples = 0
 
-    // When showing our own QR, the rear camera points away from the other player.
-    // Allow a fresh position after turning the phone back, but keep the enrolled shirt.
+    private mutating func enroll(_ people: [Candidate], time: Double) -> Bool {
+        guard people.count == 1, let person = people.first, person.onPerson,
+              person.pose.hit() == .torso else { pending = nil; return false }
+        let p = person.pose
+        defer { previous = time }
+        guard let first = pending, time > previous, time - previous <= 0.36,
+              abs(first.pose.shoulder.x - p.shoulder.x) < 0.075,
+              abs(first.pose.shoulder.y - p.shoulder.y) < 0.10,
+              (0.70...1.35).contains(p.width / first.pose.width),
+              first.clothing.matches(person.clothing, limit:0.16) else {
+            pending = person
+            since = time
+            samples = 1
+            return false
+        }
+        samples += 1
+        return samples >= 4 && time-since >= 0.45
+    }
+
     mutating func resume(at time: Double) {
         guard outfit != nil else { return }
         seen = time
@@ -217,15 +236,13 @@ struct RivalTracker {
         streak = 0
     }
 
-    mutating func sample(_ people: [Candidate], badge: CGPoint?, at time: Double) -> Sight {
+    mutating func sample(_ people: [Candidate], pairing: Bool, at time: Double) -> Sight {
         let candidates = people.filter { $0.pose.valid }
         var sight = Sight(verified:outfit != nil, crowded:people.count > 1, capturedAt:time)
         var best: Int?
-        if let badge {
-            let matches = candidates.indices.filter { candidates[$0].pose.acceptsBadge(badge) }
-            if matches.count == 1 {
-                best = matches[0]
-            }
+        let joining = outfit == nil && pairing
+        if joining {
+            if enroll(people,time:time) { best = 0 }
         } else if let outfit, let last {
             let age = time - seen
             guard age <= (reacquiring ? 5 : 2) else { streak = 0; return sight }
@@ -252,7 +269,8 @@ struct RivalTracker {
             streak = 0
             return sight
         }
-        if badge != nil {
+        if joining {
+            pending = nil
             outfit = candidates[best].clothing
             streak = 3
         } else if time-seen > 0.48 { streak = 0 }
@@ -264,6 +282,8 @@ struct RivalTracker {
         reacquiring = false
         sight.crowded = false
         sight.label = p.label
+        sight.shoulder = p.shoulder
+        sight.span = p.width
         sight.aspect = p.aspect
         sight.zone = candidates[best].onPerson ? p.hit() : .miss
         return sight
@@ -308,3 +328,86 @@ extension Pose {
     }
 }
 #endif
+
+// Relative motion in a private, gravity-aligned room. Centimeters and degrees,
+// no absolute coordinates, handsets' camera images, body landmarks or clothing.
+struct RoomPoint: Codable, Equatable {
+    let x, y, z, range, yaw, north: Int
+    var valid: Bool {
+        [x,y,z].allSatisfy { (-3000...3000).contains($0) } &&
+        (55...1200).contains(range) && (-180...180).contains(yaw) && (-1...359).contains(north)
+    }
+}
+
+struct RoomPose {
+    var x, y, z, yaw, focal: Double
+    // focal is horizontal focal length divided by the full camera image width.
+    var north = -1
+    var front: Double?
+    var torso: Double?
+    var tracked = true
+}
+
+struct RoomSpace {
+    private var origin: RoomPose?
+    private var baseline = 0.0
+    private var peer: RoomPoint?
+    private var received = -Double.infinity
+    private var sent = -Double.infinity
+    mutating func receive(_ point: RoomPoint, at time: Double) {
+        if point.valid { peer = point; received = time }
+    }
+
+    static func degrees(_ angle: Double) -> Double {
+        let full = angle * 180 / Double.pi
+        return full - 360*(full/360).rounded()
+    }
+    static func blocked(front: Double?, torso: Double?) -> Bool {
+        guard let front, let torso, torso > 0.4, front > 0 else { return false }
+        return front + max(0.32,torso*0.16) < torso
+    }
+
+    // The initial ray goes through the other player's torso. Both local frames
+    // look inward, so the other player's forward and right axes are reversed.
+    mutating func check(_ s: inout Sight, _ frame: RoomPose, at now: Double) -> RoomPoint? {
+        guard frame.tracked, frame.focal > 0 else {
+            if origin != nil { s.zone = .miss }
+            return nil
+        }
+        if Self.blocked(front:frame.front,torso:frame.torso) { s.zone = .miss }
+        if origin == nil && s.fresh(now) && s.zone == .torso && s.span > 0 {
+            origin = frame
+            baseline = min(12,max(0.55,frame.torso ?? frame.focal*0.40/Double(s.span)))
+        }
+        guard var o = origin else { return nil }
+        if o.north < 0 && frame.north >= 0 {
+            o.north = (frame.north-Int(Self.degrees(frame.yaw-o.yaw).rounded())+360)%360
+            origin = o
+        }
+        let dx = frame.x-o.x, dz = frame.z-o.z
+        let x = dx*cos(o.yaw)+dz*sin(o.yaw)
+        let z = dx*sin(o.yaw)-dz*cos(o.yaw)
+        let yaw = frame.yaw-o.yaw
+        let own = RoomPoint(x:Int((100*x).rounded()),y:Int((100*(frame.y-o.y)).rounded()),
+                            z:Int((100*z).rounded()),range:Int((100*baseline).rounded()),
+                            yaw:Int(Self.degrees(yaw).rounded()),north:o.north)
+        guard own.valid else { return nil }
+        if let p = peer, now-received <= 0.55, let shoulder = s.shoulder {
+            let range = (baseline + Double(p.range)/100)*0.5
+            let forward = range-z-Double(p.z)/100
+            let right = -x-Double(p.x)/100
+            let estimate = hypot(forward,right)
+            let observed = yaw + atan((Double(shoulder.x)-0.5)/frame.focal)
+            let error = abs(Self.degrees(atan2(right,forward)-observed))
+            let facing = abs(Self.degrees(Double(own.north-p.north)*Double.pi/180))
+            let mismatch = own.north >= 0 && p.north >= 0 && facing < 105
+            if error > max(20,atan(0.65/max(estimate,0.1))*180/Double.pi) || mismatch ||
+                Self.blocked(front:frame.front,torso:estimate*0.72) {
+                s.zone = .miss
+            }
+        }
+        if now-sent < 0.095 { return nil }
+        sent = now
+        return own
+    }
+}

@@ -7,7 +7,7 @@ struct Room: Equatable {
     static let service = "_popback._tcp"
     let key: Data
     let drill: Bool
-    private static let androidPrefix = "popback/android/1/"
+    private static let androidPrefix = "popback/android/2/"
     let androidOwner: Bool
 
     init(drill: Bool = false) {
@@ -20,20 +20,15 @@ struct Room: Equatable {
         // iOS joins manual duels only. The drill camera is an Android guest.
         drill = false
         androidOwner = code.hasPrefix(Self.androidPrefix)
-        let prefix = androidOwner ? Self.androidPrefix : "popback/3/"
+        let prefix = androidOwner ? Self.androidPrefix : "popback/4/"
         guard code.hasPrefix(prefix), code.utf8.count < 80,
               let bytes = Data(base64Encoded: String(code.dropFirst(prefix.count))), bytes.count == 32 else { return nil }
         key = bytes
     }
 
-    var code: String { (drill ? "popback/drill/1/" : androidOwner ? Self.androidPrefix : "popback/3/") + key.base64EncodedString() }
+    var code: String { (drill ? "popback/drill/2/" : androidOwner ? Self.androidPrefix : "popback/4/") + key.base64EncodedString() }
     var name: String {
         "PB-" + SHA256.hash(data: key).prefix(5).map { String(format: "%02X", $0) }.joined()
-    }
-    // A separate short-lived visual tag, never the secret used for TLS.
-    func badge(_ side: Side) -> String {
-        let hash = SHA256.hash(data: key + Data(side.rawValue.utf8))
-        return "PB" + hash.prefix(5).map { String(format:"%02X",$0) }.joined()
     }
     var parameters: NWParameters {
         let tls = NWProtocolTLS.Options()

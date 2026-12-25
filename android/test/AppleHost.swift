@@ -31,6 +31,12 @@ struct AppleHost {
         }
         host.connected = { send(referee.apply(.verified, from: .host, now: now)) }
         host.received = { packet in
+            if case let .position(point) = packet {
+                precondition(point == RoomPoint(x:-12,y:8,z:53,range:288,yaw:22,north:-1))
+                host.send(.position(RoomPoint(x:3,y:7,z:-16,range:290,yaw:-18,north:180)))
+                print("PASS: Android and Swift exchanged local room coordinates")
+                return
+            }
             guard case let .input(request) = packet else { fatalError("Expected guest input") }
             now += 0.01
             if request.move == .held {

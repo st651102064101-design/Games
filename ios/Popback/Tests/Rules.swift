@@ -4,7 +4,7 @@ import Foundation
 struct Rules {
     static func dodgeDrill() {
         let room = Room(drill:true)
-        precondition(room.code.hasPrefix("popback/drill/1/") && Room(code:room.code) == nil)
+        precondition(room.code.hasPrefix("popback/drill/2/") && Room(code:room.code) == nil)
         var game = Referee(drill:true)
         @discardableResult func act(_ move: Move, _ side: Side, _ now: Double) -> Snapshot? {
             game.apply(move,from:side,now:now)
@@ -69,6 +69,62 @@ struct Rules {
         precondition(clock.reading(9.4) == 4.2)
         clock.track(true, at: 10.2)
         precondition(abs(clock.reading(10.6) - 4.6) < 0.001)
+        var waves = TrainingRound(start:0)
+        var stamp = 0.0
+        for (wave,count) in [2,3,8].enumerated() {
+            precondition(waves.wave == wave+1)
+            let targets = wave == 2 ? [1] : [0,1,2]
+            for id in targets {
+                for _ in 0..<count {
+                    stamp += waves.ammo == 0 ? 1 : 0.05
+                    _ = waves.tick(stamp)
+                    precondition(waves.fire(at:id,now:stamp) == .fire(.host,.torso))
+                }
+            }
+            if wave < 2 { precondition(waves.intermission) }
+            stamp += 1.35
+            _ = waves.tick(stamp)
+        }
+        precondition(waves.cleared && waves.score == 7 && waves.finished(stamp))
+        print("PASS: two drone waves, boss and early victory")
+        let peer = RoomPoint(x:0,y:0,z:0,range:300,yaw:0,north:185)
+        var decoder = PacketBuffer()
+        var data = try JSONEncoder().encode(Packet.position(peer))
+        data.append(10)
+        let position = try decoder.append(data)
+        precondition(position == [.position(peer)])
+        var space = RoomSpace()
+        var scene = RoomPose(x:1,y:1,z:2,yaw:0,focal:0.75,north:5,front:3,torso:3)
+        var s = Sight(zone:.torso,label:.zero,verified:true,capturedAt:1,shoulder:.init(x:0.5,y:0.4),span:0.1)
+        space.receive(peer,at:1)
+        let point = space.check(&s,scene,at:1)
+        precondition(point?.range == 300 && point?.z == 0 && s.zone == .torso)
+        scene.front = 1.4
+        _ = space.check(&s,scene,at:1.1)
+        precondition(s.zone == .miss)
+        scene.front = nil
+        s.zone = .head
+        scene.yaw = .pi/2
+        _ = space.check(&s,scene,at:1.2)
+        precondition(s.zone == .miss)
+        scene.yaw = 0
+        scene.z = 1.25
+        s.zone = .torso
+        let moved = space.check(&s,scene,at:1.4)
+        precondition(moved?.z == 75 && s.zone == .torso)
+        scene.tracked = false
+        let lost = space.check(&s,scene,at:1.41)
+        precondition(lost == nil && s.zone == .miss)
+        scene.tracked = true
+        s.zone = .torso
+        space.receive(RoomPoint(x:0,y:0,z:0,range:300,yaw:0,north:10),at:1.42)
+        _ = space.check(&s,scene,at:1.43)
+        precondition(s.zone == .miss)
+        s.zone = .torso
+        space.receive(RoomPoint(x:0,y:0,z:0,range:300,yaw:0,north:-1),at:1.44)
+        _ = space.check(&s,scene,at:1.45)
+        precondition(s.zone == .torso)
+        print("PASS: room axes, motion, depth, tracking loss and optional compass")
         var practice = TrainingRound(start: 0)
         precondition(practice.tick(2) == nil && practice.attacking == 0)
         precondition(practice.approach(2.7) > 0.5)
@@ -191,31 +247,35 @@ struct Rules {
         let otherLegs = Clothing(shirt:[[1,1,1],[0,0,0]],legs:[[1,0,0]])
         let match = Candidate(pose:pose,clothing:uniform,onPerson:true)
         var cover = RivalTracker()
-        precondition(cover.sample([match],badge:pose.shoulder,at:1).zone == .torso)
+        for t in [0.40,0.55,0.70,0.82] {
+            precondition(!cover.sample([match],pairing:true,at:t).verified)
+        }
+        precondition(cover.sample([match],pairing:true,at:1).zone == .torso)
         let blocked = Candidate(pose:pose,clothing:uniform,onPerson:false)
-        let behind = cover.sample([blocked],badge:nil,at:1.1)
+        let behind = cover.sample([blocked],pairing:false,at:1.1)
         precondition(behind.verified && behind.damageZone(1.1) == .miss)
         for look in [grey, otherLegs] {
             let passer = Candidate(pose:pose,clothing:look,onPerson:true)
             for at in [1.2,1.3,1.4] {
-                precondition(cover.sample([passer],badge:nil,at:at).zone == .miss)
+                precondition(cover.sample([passer],pairing:false,at:at).zone == .miss)
             }
         }
         cover.resume(at:2)
         for t in [2.1,2.2,2.3] {
-            precondition(cover.sample([match],badge:nil,at:t).fresh(t) == (t == 2.3))
+            precondition(cover.sample([match],pairing:false,at:t).fresh(t) == (t == 2.3))
         }
         let partialOutfit = Clothing(shirt:[[1,1,1],[0,0,0]])
         let cropped = Candidate(pose:pose,clothing:partialOutfit,onPerson:true)
-        precondition(cover.sample([cropped],badge:nil,at:2.4).zone == .torso)
+        precondition(cover.sample([cropped],pairing:false,at:2.4).zone == .torso)
         precondition(!PersonMask.coversCenter(width:5,height:5) { x,y in (x == 2 && y == 2) ? 0 : 1 })
         precondition(!PersonMask.coversCenter(width:5,height:5) { x,y in (x == 2 && y == 2) ? 1 : 0 })
         precondition(PersonMask.coversCenter(width:5,height:5) { _,_ in 1 })
         print("PASS: foreground at reticle, same mean shirt, leg mismatch and cropped reacquisition")
-        precondition(!tracker.sample([rival],badge:nil,at:0).verified)
-        precondition(!tracker.sample([rival],badge:.zero,at:0).verified)
-        precondition(!tracker.sample([rival,stranger],badge:pose.shoulder,at:0).verified)
-        let enrolled = tracker.sample([rival],badge:pose.shoulder,at:1)
+        precondition(!tracker.sample([rival],pairing:false,at:0).verified)
+        precondition(!tracker.sample([rival],pairing:true,at:0).verified)
+        precondition(!tracker.sample([rival,stranger],pairing:true,at:0).verified)
+        for t in [0.41,0.60,0.77] { precondition(!tracker.sample([rival],pairing:true,at:t).verified) }
+        let enrolled = tracker.sample([rival],pairing:true,at:1)
         precondition(enrolled.damageZone(1.1) == .torso && enrolled.damageZone(1.3) == .miss)
         var shots = ShotQueue()
         shots.tap(.torso,at:1.05)
@@ -223,17 +283,17 @@ struct Rules {
         precondition(shots.resolve(Sight(capturedAt:1.07),active:true,now:1.1) == [.miss])
         shots.tap(.torso,at:1.11)
         shots.tap(.head,at:1.12)
-        let fresh = tracker.sample([rival],badge:nil,at:1.13)
+        let fresh = tracker.sample([rival],pairing:false,at:1.13)
         precondition(shots.resolve(fresh,active:true,now:1.14) == [.torso,.miss])
         shots.tap(.torso,at:1.15)
         precondition(shots.resolve(fresh,active:true,now:1.41) == [.miss])
         print("PASS: no inferred torso, reject stale aim and missing post-tap frame, preserve rapid shots")
-        precondition(tracker.sample([stranger],badge:nil,at:1.2).damageZone(1.2) == .miss)
-        precondition(tracker.sample([rival,stranger],badge:nil,at:1.3).damageZone(1.3) == .miss)
-        for time in [4.0,4.1,4.2] { precondition(!tracker.sample([rival],badge:nil,at:time).fresh(time)) }
+        precondition(tracker.sample([stranger],pairing:false,at:1.2).damageZone(1.2) == .miss)
+        precondition(tracker.sample([rival,stranger],pairing:false,at:1.3).damageZone(1.3) == .miss)
+        for time in [4.0,4.1,4.2] { precondition(!tracker.sample([rival],pairing:false,at:time).fresh(time)) }
         tracker.resume(at:5)
         for time in [5.1,5.2,5.3] {
-            precondition(tracker.sample([rival],badge:nil,at:time).fresh(time) == (time == 5.3))
+            precondition(tracker.sample([rival],pairing:false,at:time).fresh(time) == (time == 5.3))
         }
         precondition(enrolled.screenPoint(.init(width:800,height:400))?.x == 400)
         let offCenter = Sight(label:.init(x:0.6,y:0.5),aspect:2)

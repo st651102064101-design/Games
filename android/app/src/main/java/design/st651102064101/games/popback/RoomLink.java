@@ -43,6 +43,7 @@ final class RoomLink implements AutoCloseable {
     interface Listener {
         void update(Game game, double receivedAt);
         void failed(String reason);
+        default void position(RoomSpace.Point p,double at) {}
         default void connection(boolean recovering) {}
     }
 
@@ -287,6 +288,12 @@ final class RoomLink implements AutoCloseable {
             JSONObject packet = new JSONObject(new String(line, 0, size, StandardCharsets.UTF_8));
             size = 0;
             if (packet.has("ping")) continue;
+            if (packet.has("position")) {
+                RoomSpace.Point p = RoomSpace.Point.parse(packet.getJSONObject("position").getJSONObject("_0"));
+                double stamp = Game.clock();
+                main.post(() -> { if (!closed && !recovering && p.valid()) listener.position(p,stamp); });
+                continue;
+            }
             if (packet.has("leave")) {
                 main.post(() -> fail("เพื่อนออกจากห้องแล้ว"));
                 return;
@@ -317,6 +324,12 @@ final class RoomLink implements AutoCloseable {
             try { publish(judge.apply(true,move,zone,Game.clock())); }
             catch (JSONException e) { fail("สถานะห้องไม่ถูกต้อง"); }
         } else write(game.input(++serial,move,zone));
+    }
+
+    void position(RoomSpace.Point point) {
+        if (closed || recovering || output==null || !point.valid()) return;
+        try { write(point.packet()); }
+        catch (JSONException impossible) { throw new AssertionError(impossible); }
     }
 
     private void ping() {

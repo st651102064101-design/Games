@@ -41,6 +41,24 @@ public class TrainingTest {
         assertFalse(round.fire(0));
     }
 
+    @Test public void wavesAndBoss() {
+        TrainingRound r = new TrainingRound();
+        for (int n=1;n<=3;n++) {
+            assertEquals(n,r.wave);
+            for(int i=0;i<3;i++) {
+                int hits=r.health[i]/25;
+                for(int j=0;j<hits;j++) {
+                    r.advance(r.ammo == 0 ? 1 : .05,false);
+                    assertTrue(r.fire(i));
+                }
+            }
+            if(n<3) assertTrue(r.intermission());
+            r.advance(1.35,false);
+        }
+        assertTrue(r.cleared() && r.finished());
+        assertEquals(7,r.score);
+    }
+
     @Test public void projectAndShoot() {
         try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
             activity.onActivity(owner -> {
@@ -78,6 +96,27 @@ public class TrainingTest {
     }
 
     // Run only on an ARCore device with camera permission. No photos or video are captured.
+    @Test public void duelCamera() throws Exception {
+        assumeTrue("yes".equals(InstrumentationRegistry.getArguments().getString("practiceCamera")));
+        try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {
+            activity.onActivity(MainActivity::duelCamera);
+            Thread.sleep(3700);
+            activity.onActivity(owner -> {
+                ViewGroup root=owner.findViewById(android.R.id.content);
+                ViewGroup layout=(ViewGroup)root.getChildAt(0);
+                if (layout.getChildAt(0) instanceof FloorView duel) {
+                    assertNotNull(duel.latest);
+                    assertTrue(duel.recentAnalysis());
+                    android.util.Log.i("PopbackSpace","ARCore duel depth="+duel.depthEnabled());
+                } else {
+                    assertTrue(owner.fallbackActive());
+                    android.util.Log.i("PopbackSpace","CameraX fallback");
+                }
+                owner.back();
+            });
+        }
+    }
+
     @Test public void liveCamera() throws Exception {
         assumeTrue("yes".equals(InstrumentationRegistry.getArguments().getString("practiceCamera")));
         try (ActivityScenario<MainActivity> activity = ActivityScenario.launch(MainActivity.class)) {

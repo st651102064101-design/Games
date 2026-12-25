@@ -3,6 +3,26 @@ import AVFoundation
 import CoreImage.CIFilterBuiltins
 import UIKit
 import CoreMotion
+import CoreLocation
+
+private final class CompassAccess: NSObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+    private var continuation: (() -> Void)?
+    var enabled: Bool { manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways }
+
+    func request(_ done: @escaping () -> Void) {
+        guard manager.authorizationStatus == .notDetermined else { done(); return }
+        continuation = done
+        manager.delegate = self
+        manager.requestWhenInUseAuthorization()
+    }
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        guard manager.authorizationStatus != .notDetermined else { return }
+        let start = continuation
+        continuation = nil
+        start?()
+    }
+}
 
 final class Match: ObservableObject {
     enum Page { case home, hosting, scanning, connecting, arena, error }
@@ -35,6 +55,35 @@ final class Match: ObservableObject {
     private var timer: Timer?
     private let motion = CMMotionManager()
     private var grip = Grip()
+    private let compass = CompassAccess()
+    private var space = RoomSpace()
+    @Published var explainCompass = false
+    private var pendingHost = false
+
+    private func multiplayer(host: Bool) {
+        pendingHost = host
+        if UserDefaults.standard.object(forKey:"roomCompass") == nil { explainCompass = true }
+        else { enterRoom() }
+    }
+
+    func chooseCompass(_ allow: Bool) {
+        UserDefaults.standard.set(allow,forKey:"roomCompass")
+        if allow { compass.request { [weak self] in self?.enterRoom() } }
+        else { enterRoom() }
+    }
+    private func enterRoom() {
+        if pendingHost { startRoom(drill:false) } else { scanRoom() }
+    }
+
+    private func trueBearing() -> Int {
+        guard motion.isDeviceMotionActive, let data = motion.deviceMotion,
+              ProcessInfo.processInfo.systemUptime - data.timestamp < 0.45,
+              data.magneticField.accuracy.rawValue >= 1 else { return -1 }
+        let m = data.attitude.rotationMatrix
+        guard hypot(m.m31,m.m32) > 0.5 else { return -1 }
+        return (Int((atan2(m.m32,-m.m31)*180/Double.pi).rounded())+360)%360
+    }
+
     private var held = false
     private var lastSent = -Double.infinity
     private var shots = ShotQueue()
@@ -43,7 +92,6 @@ final class Match: ObservableObject {
     private(set) var side: Side = .host
     private(set) var qr: UIImage?
     private var room: Room?
-    private(set) var badge: UIImage?
     private(set) var hurtTime = -10.0
     private(set) var lastHit: HitZone?
     private var verifying = false
@@ -55,12 +103,15 @@ final class Match: ObservableObject {
             guard let self else { return }
             self.page = .arena
             self.qr = nil
-            if let room = self.room {
-                self.badge = self.makeQR(room.badge(self.side))
-                if self.side == .host && !room.drill { self.camera.identify(room.badge(.guest)) }
-            }
+            if self.side == .host && self.room?.drill == false { self.camera.identify() }
             self.cameraReady = self.room?.drill == true
             if !self.cameraReady { self.camera.start(.aim) }
+            if self.room?.drill == false && UserDefaults.standard.bool(forKey:"roomCompass") &&
+                self.compass.enabled &&
+                CMMotionManager.availableAttitudeReferenceFrames().contains(.xTrueNorthZVertical) {
+                self.motion.deviceMotionUpdateInterval = 0.1
+                self.motion.startDeviceMotionUpdates(using:.xTrueNorthZVertical)
+            }
             self.motion.accelerometerUpdateInterval = 0.05
             self.motion.startAccelerometerUpdates(to: .main) { [weak self] data, _ in
                 guard let self, self.page == .arena, let data else { return }
@@ -92,7 +143,7 @@ final class Match: ObservableObject {
             self.recovering = false
             if self.game.scanning == self.side {
                 self.verifying = false
-                self.camera.identify(self.room?.badge(self.side.other))
+                self.camera.identify()
             }
             if self.side == .host { self.publish(self.judge.snapshot(now:self.clock)) }
         }
@@ -110,11 +161,18 @@ final class Match: ObservableObject {
             self.cameraReady = false
         }
         camera.onReady = { [weak self] in self?.cameraReady = true }
-        camera.onSight = { [weak self] sample in
+        camera.onSight = { [weak self] sample, pose in
             guard let self, self.page == .arena else { return }
-            self.sight = sample
+            var current = sample
+            if var frame = pose, !self.recovering, !self.game.paused, self.game.phase != .finished {
+                frame.north = self.trueBearing()
+                if let p = self.space.check(&current,frame,at:self.clock), self.link.online {
+                    self.link.send(.position(p))
+                }
+            }
+            self.sight = current
             self.resolveShots()
-            if !self.recovering && sample.verified && self.game.scanning == self.side && !self.verifying {
+            if !self.recovering && current.fresh(self.clock) && current.zone == .torso && self.grip.held(self.clock) && self.game.scanning == self.side && !self.verifying {
                 self.verifying = true
                 self.submit(.verified)
             }
@@ -158,7 +216,7 @@ final class Match: ObservableObject {
         play(tag,volume:0.65)
     }
 
-    func host() { startRoom(drill:false) }
+    func host() { multiplayer(host:true) }
     func hostDrill() { startRoom(drill:true) }
 
     private func startRoom(drill: Bool) {
@@ -187,7 +245,8 @@ final class Match: ObservableObject {
         return UIImage(cgImage: cg)
     }
 
-    func scan() {
+    func scan() { multiplayer(host:false) }
+    private func scanRoom() {
         leave()
         side = .guest
         UIApplication.shared.isIdleTimerDisabled = true
@@ -205,6 +264,8 @@ final class Match: ObservableObject {
         timer?.invalidate()
         timer = nil
         motion.stopAccelerometerUpdates()
+        motion.stopDeviceMotionUpdates()
+        space = RoomSpace()
         grip = Grip()
         held = false
         lastSent = -Double.infinity
@@ -215,7 +276,6 @@ final class Match: ObservableObject {
         serial = 0
         room = nil
         verifying = false
-        badge = nil
         hurtTime = -10
         lastHit = nil
         revision = 0
@@ -240,6 +300,8 @@ final class Match: ObservableObject {
     private func receive(_ packet: Packet) {
         guard page == .arena else { return }
         switch (side, packet) {
+        case (_, .position(let point)):
+            if !game.drill && !recovering { space.receive(point,at:clock) }
         case (.host, .input(let request)):
             if let next = judge.receive(request, now: clock) { publish(next) }
         case (.guest, .state(let state)):
@@ -283,10 +345,11 @@ final class Match: ObservableObject {
             hurtTime = -10
             lastHit = nil
         }
+        if state.duel.scanning != nil && game.scanning == nil { space = RoomSpace() }
         if state.duel.scanning == side && game.scanning != side {
             verifying = false
             sight = Sight()
-            camera.identify(room?.badge(side.other))
+            camera.identify()
         }
         if !state.duel.drill && ((state.duel.scanning == nil && game.scanning == side.other) ||
             (state.duel.phase == .live && game.phase == .countdown) ||

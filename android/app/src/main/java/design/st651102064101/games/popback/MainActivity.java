@@ -38,6 +38,58 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     private RoomLink room;
     private Room pairing;
     private boolean verifying, held;
+    private RoomSpace space = new RoomSpace();
+    private Double declination;
+    private volatile int bearing = -1;
+    private volatile double bearingTime;
+    private android.os.CancellationSignal locationRequest;
+    private void useLocalFix(android.location.Location point) {
+        if (point!=null && Game.clock()-point.getElapsedRealtimeNanos()/1e9 < 86400) {
+            declination=(double)new android.hardware.GeomagneticField((float)point.getLatitude(),
+                    (float)point.getLongitude(),0,System.currentTimeMillis()).getDeclination();
+        }
+    }
+
+    private final ActivityResultLauncher<String> approximate = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(), granted -> prepare(hostRequested));
+
+    // Approximate, foreground-only. Derive magnetic declination locally, discard the fix.
+    private void calibrateCompass() {
+        if (!getPreferences(MODE_PRIVATE).getBoolean("roomCompass",false) ||
+                checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return;
+        try {
+            var manager = getSystemService(android.location.LocationManager.class);
+            var point = manager.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER);
+            useLocalFix(point);
+            if (declination==null && android.os.Build.VERSION.SDK_INT>=30) {
+                android.os.CancellationSignal request=new android.os.CancellationSignal();
+                locationRequest=request;
+                manager.getCurrentLocation(android.location.LocationManager.NETWORK_PROVIDER,request,getMainExecutor(),fix -> {
+                    if (request!=locationRequest || request.isCanceled()) return;
+                    useLocalFix(fix);
+                    if (sensors!=null && declination!=null)
+                        sensors.registerListener(this,sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR),75_000);
+                    locationRequest=null;
+                });
+                hud.postDelayed(request::cancel,8000);
+            }
+        } catch (SecurityException | IllegalArgumentException unavailable) { declination=null; }
+    }
+
+    int north() { return Game.clock()-bearingTime<.45 ? bearing : -1; }
+    @Override public void position(RoomSpace.Point point,double at) {
+        if (room!=null && hud.game!=null && !hud.game.drill && !hud.recovering) space.receive(point,at);
+    }
+
+    void worldSample(Sight sight,RoomSpace.Frame frame) {
+        if (room==null || hud.game==null || hud.recovering) return;
+        if (!hud.game.paused && hud.game.phase!=Game.Phase.FINISHED) {
+            RoomSpace.Result result=space.check(sight,frame,Game.clock());
+            if (result.publish()!=null) room.position(result.publish());
+            sight=result.sight();
+        }
+        sample(sight);
+    }
     private SensorManager sensors;
     private Sight.Grip grip = new Sight.Grip();
     private final DodgeDrill drill = new DodgeDrill();
@@ -161,6 +213,17 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
 
     void trainingFailed(FloorView source) {
         if (source != floor) return;
+        if (room != null && lens != null) {
+            floor.close();
+            layout.removeView(floor);
+            floor=null;
+            space=new RoomSpace();
+            cameraInterrupted();
+            preview.setVisibility(View.VISIBLE);
+            lens.aim();
+            lens.start();
+            return;
+        }
         leave();
         hud.trainingError("เปิด AR ไม่ได้ ตรวจ Google Play Services for AR และสิทธิ์กล้อง");
     }
@@ -173,6 +236,18 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         hostRequested = host;
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             permission.launch(Manifest.permission.CAMERA);
+            return;
+        }
+        if (!getPreferences(MODE_PRIVATE).contains("roomCompass") && hud.screen!=Hud.Screen.SOLO) {
+            new AlertDialog.Builder(this).setTitle("ช่วยเทียบทิศกล้อง")
+                    .setMessage("ใช้ตำแหน่งช่วยเทียบทิศกับเพื่อน ส่งเฉพาะข้อมูลเกมและการเคลื่อนที่ในห้อง ภาพและวิดีโออยู่ในเครื่อง ไม่ส่งพิกัด GPS")
+                    .setPositiveButton("ใช้ตำแหน่งโดยประมาณ",(dialog,id) -> {
+                        getPreferences(MODE_PRIVATE).edit().putBoolean("roomCompass",true).apply();
+                        approximate.launch(Manifest.permission.ACCESS_COARSE_LOCATION);
+                    }).setNegativeButton("เล่นโดยไม่ใช้ตำแหน่ง",(dialog,id) -> {
+                        getPreferences(MODE_PRIVATE).edit().putBoolean("roomCompass",false).apply();
+                        prepare(host);
+                    }).show();
             return;
         }
         leave();
@@ -199,9 +274,31 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         if (hud.screen != Hud.Screen.SCAN) return;
         hud.show(Hud.Screen.CONNECT);
         pairing = code;
-        hud.badge = Scanner.badge(code.badge(false));
+        hud.badge = null;
         room = new RoomLink(this, code, this);
         room.join();
+    }
+
+    // Never open CameraX and ARCore together. CameraX still works on non-AR phones.
+    boolean fallbackActive() { return lens!=null && lens.analyzed(); }
+    void duelCamera() {
+        if (lens!=null) lens.close();
+        lens=new Lens(this,preview,this);
+        preview.setVisibility(View.INVISIBLE);
+        com.google.ar.core.Session session=null;
+        try {
+            session=new com.google.ar.core.Session(this);
+            floor=new FloorView(this,session,lens);
+            session.resume();
+            layout.addView(floor,0);
+            floor.onResume();
+        } catch (Exception | LinkageError unavailable) {
+            if (session!=null) session.close();
+            floor=null;
+            preview.setVisibility(View.VISIBLE);
+            lens.aim();
+            lens.start();
+        }
     }
 
     @Override public void update(Game state, double receivedAt) {
@@ -211,14 +308,14 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
             return;
         }
         if (hud.screen == Hud.Screen.CONNECT || hud.screen == Hud.Screen.HOST) {
-            if (state.host) {
-                hud.badge = Scanner.badge(pairing.badge(true));
-                lens.start();
-            }
-            lens.aim();
+            hud.badge=null;
+            if (state.drill) lens.aim();
+            else { calibrateCompass(); duelCamera(); }
             sensors = getSystemService(SensorManager.class);
             if (sensors != null) {
                 sensors.registerListener(this,sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER),50_000);
+                if (declination!=null)
+                    sensors.registerListener(this,sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR),75_000);
             }
             hud.post(checkGrip);
         }
@@ -231,10 +328,11 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
             held = false;
         }
         Game previous = hud.game;
+        if (state.scanning() && previous != null && !previous.scanning()) space = new RoomSpace();
         if (state.myScan() && (previous == null || !previous.myScan())) {
             hud.sight = Sight.EMPTY;
             verifying = false;
-            lens.identify(pairing.badge(!state.host),state.drill);
+            lens.identify(state.drill);
         }
         if (previous != null && ((!state.scanning() && previous.scanning() && !previous.myScan()) ||
                 (state.phase == Game.Phase.LIVE && previous.phase == Game.Phase.COUNTDOWN) ||
@@ -280,7 +378,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     @Override public void connection(boolean recovering) {
         if (hud.recovering && !recovering && hud.game != null && hud.game.myScan()) {
             verifying = false;
-            lens.identify(pairing.badge(!hud.game.host),hud.game.drill);
+            lens.identify(hud.game.drill);
         }
         hud.connection(recovering);
         if (recovering) {
@@ -295,10 +393,10 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         if (!muted) {
             if (hurt) audio.play(hurtSound,.93f,.93f,1,0,1);
             if (chargeNeeded)
-                audio.play(floor != null ? bolt : charge, .82f, .82f, 1, 0, 1);
+                audio.play(hud.practice != null ? bolt : charge, .82f, .82f, 1, 0, 1);
             if (shot) {
                 float volume = mine ? .82f : .4f;
-                audio.play(floor != null ? carbine : pulse, volume, volume, 1, 0, 1);
+                audio.play(hud.practice != null ? carbine : pulse, volume, volume, 1, 0, 1);
             }
         }
         if (hurt || shot) {
@@ -324,7 +422,8 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         hud.cameraReady = true;
         updateDrill(sight);
         resolveShots();
-        if (!hud.recovering && sight.verified() && hud.game != null && hud.game.myScan() && !verifying) {
+        if (!hud.recovering && sight.damageZone(Game.clock())==Game.Zone.TORSO &&
+                grip.held(Game.clock()) && hud.game != null && hud.game.myScan() && !verifying) {
             verifying = true;
             submit(Game.Action.VERIFIED);
         }
@@ -342,6 +441,15 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
 
     @Override public void onSensorChanged(SensorEvent event) {
         if (sensors == null) return;
+        if (event.sensor.getType()==Sensor.TYPE_ROTATION_VECTOR) {
+            float[] r = new float[9];
+            SensorManager.getRotationMatrixFromVector(r,event.values);
+            if (declination!=null && event.accuracy>=SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM && Math.hypot(r[2],r[5])>.5) {
+                bearing=((int)Math.round(Math.toDegrees(Math.atan2(-r[2],-r[5]))+declination)+360)%360;
+                bearingTime=Game.clock();
+            } else bearing=-1;
+            return;
+        }
         float g = SensorManager.GRAVITY_EARTH;
         grip.sample(event.values[0]/g,event.values[1]/g,event.values[2]/g,event.timestamp/1e9);
         updateGrip();
@@ -422,6 +530,11 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         lens = null;
         room = null;
         pairing = null;
+        space=new RoomSpace();
+        bearing=-1;
+        declination=null;
+        if (locationRequest!=null) locationRequest.cancel();
+        locationRequest=null;
         hud.badge = null;
         preview.setVisibility(View.INVISIBLE);
         hud.show(Hud.Screen.HOME);

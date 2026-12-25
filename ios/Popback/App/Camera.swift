@@ -2,11 +2,13 @@ import AVFoundation
 import Vision
 import SwiftUI
 import UIKit
+import ARKit
+import CoreImage
 
 final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     enum Mode { case idle, scan, aim }
     var onError: (String) -> Void = { _ in }
-    var onSight: (Sight) -> Void = { _ in }
+    var onSight: (Sight, RoomPose?) -> Void = { _,_ in }
     var onScan: (Room) -> Void = { _ in }
     var onInterrupted: () -> Void = {}
     var onReady: () -> Void = {}
@@ -14,6 +16,15 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "popback.frames", qos: .userInitiated)
     private let output = AVCaptureVideoDataOutput()
+    #if !targetEnvironment(simulator)
+    let world = ARSession()
+    private let incoming = DispatchQueue(label:"popback.ar.frames",qos:.userInitiated)
+    private let available = DispatchSemaphore(value:1)
+    private let context = CIContext(options:[.cacheIntermediates:false])
+    private var converted: CVPixelBuffer?
+    private var flip = false
+    func rotateWorld(_ reversed: Bool) { queue.async { self.flip = reversed } }
+    #endif
     private let body = VNDetectHumanBodyPoseRequest()
     private let mask = PersonMask.request()
     private let barcode = VNDetectBarcodesRequest()
@@ -26,7 +37,7 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private var requested = false
 
     private var tracker = RivalTracker()
-    private var expectedBadge: String?
+    private var pairing = false
     private var scanID = 0
     private var frameScanID = 0
 
@@ -34,13 +45,13 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         queue.async { self.tracker.resume(at:GameClock.now) }
     }
 
-    func identify(_ code: String?) {
+    func identify() {
         scanID += 1
         let id = scanID
         queue.async {
             self.frameScanID = id
             self.tracker = RivalTracker()
-            self.expectedBadge = code
+            self.pairing = true
         }
     }
 
@@ -83,6 +94,20 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                     self.mode = next
                     self.waitingForFrame = true
                     self.lastFrame = 0
+                    #if !targetEnvironment(simulator)
+                    if next == .aim && ARWorldTrackingConfiguration.isSupported {
+                        if self.session.isRunning { self.session.stopRunning() }
+                        let config = ARWorldTrackingConfiguration()
+                        config.planeDetection = [.horizontal,.vertical]
+                        if ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) {
+                            config.frameSemantics.insert(.sceneDepth)
+                        }
+                        self.world.delegateQueue = self.incoming
+                        self.world.delegate = self
+                        self.world.run(config,options:[.resetTracking,.removeExistingAnchors])
+                        return
+                    }
+                    #endif
                     self.setup()
                 }
             }
@@ -100,8 +125,13 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         generation += 1
         queue.async {
             self.mode = .idle
+            #if !targetEnvironment(simulator)
+            self.world.pause()
+            self.world.delegate = nil
+            self.converted = nil
+            #endif
             self.tracker = RivalTracker()
-            self.expectedBadge = nil
+            self.pairing = false
             if self.session.isRunning { self.session.stopRunning() }
         }
     }
@@ -154,6 +184,12 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         let interval = (mode == .scan || thermal == .serious || thermal == .critical) ? 0.075 : 0.049
         guard mode != .idle, now - lastFrame >= interval,
               let pixels = CMSampleBufferGetImageBuffer(sample) else { return }
+        let pts = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+        let captured = now-max(0,CMClockGetTime(CMClockGetHostTimeClock()).seconds-pts)
+        process(pixels,now:now,captured:captured,room:nil,depth:nil)
+    }
+
+    private func process(_ pixels: CVPixelBuffer, now: Double, captured: Double, room: RoomPose?, depth: CVPixelBuffer?) {
         if waitingForFrame {
             waitingForFrame = false
             DispatchQueue.main.async { if self.requested { self.onReady() } }
@@ -172,25 +208,17 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                 }
                 return
             }
-            // Use exposure time, so a frame already queued at tap time cannot confirm a hit.
-            let age = CMClockGetTime(CMClockGetHostTimeClock()).seconds - CMSampleBufferGetPresentationTimeStamp(sample).seconds
-            let captured = now - max(0,age)
+            var pose = room
             let id = frameScanID
             var result: Sight?
             defer {
-                let current = result ?? tracker.sample([],badge:nil,at:captured)
+                let current = result ?? tracker.sample([],pairing:pairing,at:captured)
+                let geometry = pose
                 DispatchQueue.main.async {
-                    if id == self.scanID && self.requested { self.onSight(current) }
+                    if id == self.scanID && self.requested { self.onSight(current,geometry) }
                 }
             }
-            let requests: [VNRequest] = expectedBadge == nil ? [body] : [body, barcode]
-            guard (try? handler.perform(requests)) != nil else { return }
-            var badge: CGPoint?
-            if let expectedBadge, let box = barcode.results?.first(where: {
-                $0.payloadStringValue == expectedBadge
-            })?.boundingBox {
-                badge = CGPoint(x:box.midX, y:1-box.midY)
-            }
+            guard (try? handler.perform([body])) != nil else { return }
             let width = CVPixelBufferGetWidth(pixels), height = CVPixelBufferGetHeight(pixels)
             let observations = body.results ?? []
             let poses = observations.compactMap { Pose($0,aspect:CGFloat(width)/CGFloat(height)) }.filter { $0.valid }
@@ -214,12 +242,17 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                 return Candidate(pose:pose,clothing:clothing,onPerson:onPerson)
             }
             if people.count < observations.count && observations.count > 1 {
-                _ = tracker.sample([],badge:nil,at:captured)
+                _ = tracker.sample([],pairing:pairing,at:captured)
                 result = Sight(crowded:true, capturedAt:captured)
             } else {
-                result = tracker.sample(people, badge:badge, at:captured)
+                result = tracker.sample(people, pairing:pairing, at:captured)
             }
-            if result?.verified == true { expectedBadge = nil }
+            if result?.verified == true { pairing = false }
+            #if !targetEnvironment(simulator)
+            if let s = result, let point = s.shoulder, let depth {
+                pose?.torso = DepthMap.read(depth,x:point.x,y:point.y+s.span*s.aspect*0.18,flip:flip)
+            }
+            #endif
         }
     }
 }
@@ -265,14 +298,112 @@ final class Feed: UIView {
 struct CameraFeed: UIViewRepresentable {
     let lens: Lens
     let ready: Bool
-    func makeUIView(context: Context) -> Feed {
+    let duel: Bool
+    func makeUIView(context: Context) -> UIView {
+        #if !targetEnvironment(simulator)
+        if duel && ARWorldTrackingConfiguration.isSupported {
+            let view = WorldFeed(frame:.zero)
+            view.session = lens.world
+            view.lens = lens
+            view.automaticallyUpdatesLighting = false
+            return view
+        }
+        #endif
         let view = Feed()
         view.lens = lens
         view.preview.videoGravity = .resizeAspectFill
         view.preview.session = lens.session
         return view
     }
-    func updateUIView(_ view: Feed, context: Context) {
-        if ready { view.rotate() }
+    func updateUIView(_ view: UIView, context: Context) {
+        if ready { (view as? Feed)?.rotate() }
     }
 }
+
+#if !targetEnvironment(simulator)
+private final class WorldFeed: ARSCNView {
+    weak var lens: Lens?
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if let orientation = window?.windowScene?.interfaceOrientation {
+            lens?.rotateWorld(orientation == .landscapeLeft)
+        }
+    }
+}
+
+enum DepthMap {
+    // Reject holes and isolated edge pixels. Depth is measured along the camera axis.
+    static func read(_ map: CVPixelBuffer?, x: CGFloat = 0.5, y: CGFloat = 0.5, flip: Bool = false) -> Double? {
+        guard let map, CVPixelBufferGetPixelFormatType(map) == kCVPixelFormatType_DepthFloat32,
+              CVPixelBufferLockBaseAddress(map,.readOnly) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(map,.readOnly) }
+        guard let bytes = CVPixelBufferGetBaseAddress(map)?.assumingMemoryBound(to:Float.self) else { return nil }
+        let w = CVPixelBufferGetWidth(map), h = CVPixelBufferGetHeight(map)
+        let u = Int((flip ? 1-x : x)*CGFloat(w)), v = Int((flip ? 1-y : y)*CGFloat(h))
+        let stride = CVPixelBufferGetBytesPerRow(map)/4
+        guard u>0, u<w-1, v>0, v<h-1 else { return nil }
+        var samples = [Float]()
+        for row in v-1...v+1 {
+            for col in u-1...u+1 {
+                let z = bytes[row*stride+col]
+                if z.isFinite && z>0.05 && z<12 { samples.append(z) }
+            }
+        }
+        return samples.count < 5 ? nil : Double(samples.sorted()[samples.count/2])
+    }
+}
+
+extension Lens: ARSessionDelegate {
+    func session(_ session: ARSession, didUpdate frame: ARFrame) {
+        // ARKit needs its buffers back. Never queue a second frame behind Vision.
+        guard available.wait(timeout:.now()) == .success else { return }
+        queue.async { [self] in
+            defer { available.signal() }
+            worldFrame(session,frame)
+        }
+    }
+
+    private func worldFrame(_ session: ARSession,_ frame: ARFrame) {
+        guard mode == .aim else { return }
+        let now = GameClock.now
+        let thermal = ProcessInfo.processInfo.thermalState
+        guard now-lastFrame >= ((thermal == .critical || thermal == .serious) ? 0.075 : 0.049) else { return }
+        let captured = now - max(0,CACurrentMediaTime()-frame.timestamp)
+        // Keep one downsampled BGRA buffer. No ARFrames are retained by the UI or network.
+        let source = CIImage(cvPixelBuffer:frame.capturedImage).oriented(flip ? .down : .up)
+        let scale = min(1,960/source.extent.width)
+        let w = Int(source.extent.width*scale), h = Int(source.extent.height*scale)
+        if converted == nil || CVPixelBufferGetHeight(converted!) != h {
+            CVPixelBufferCreate(nil,w,h,kCVPixelFormatType_32BGRA,
+                                [kCVPixelBufferIOSurfacePropertiesKey:[:] as NSDictionary] as CFDictionary,&converted)
+        }
+        guard let image = converted else { return }
+        context.render(source.transformed(by:CGAffineTransform(scaleX:scale,y:scale)),to:image)
+        let camera = frame.camera
+        let eye = camera.transform.columns.3, back = camera.transform.columns.2
+        let depth = frame.sceneDepth?.depthMap
+        let tracked: Bool
+        if case .normal = camera.trackingState { tracked = true } else { tracked = false }
+        var front = DepthMap.read(depth)
+        if front == nil && tracked {
+            let query = ARRaycastQuery(origin:SIMD3(eye.x,eye.y,eye.z),direction:SIMD3(-back.x,-back.y,-back.z),
+                                       allowing:.existingPlaneGeometry,alignment:.any)
+            if let wall = session.raycast(query).first {
+                front = Double(simd_distance(wall.worldTransform.columns.3,eye))
+            }
+        }
+        let pose = RoomPose(x:Double(eye.x),y:Double(eye.y),z:Double(eye.z),
+                            yaw:atan2(-Double(back.x),Double(back.z)),
+                            focal:Double(camera.intrinsics.columns.0.x)/Double(camera.imageResolution.width),
+                            front:front,tracked:tracked)
+        process(image,now:now,captured:captured,room:pose,depth:depth)
+    }
+    func sessionWasInterrupted(_ session: ARSession) {
+        queue.async { self.waitingForFrame = true }
+        DispatchQueue.main.async { if self.requested { self.onInterrupted() } }
+    }
+    func session(_ session: ARSession, didFailWithError error: Error) {
+        DispatchQueue.main.async { if self.requested { self.onError("เปิด AR ไม่ได้ ลองเข้าห้องใหม่") } }
+    }
+}
+#endif

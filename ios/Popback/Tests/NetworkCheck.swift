@@ -12,10 +12,10 @@ struct NetworkCheck {
         let room = Room()
         let scanned = Room(code: room.code)!
         precondition(scanned == room && !scanned.androidOwner)
-        let android = Room(code:"popback/android/1/" + room.key.base64EncodedString())!
+        let android = Room(code:"popback/android/2/" + room.key.base64EncodedString())!
         precondition(android.androidOwner && !android.drill && android.name == room.name)
         precondition(Room(code:android.code) == android)
-        precondition(Room(code:"popback/android/1/x") == nil)
+        precondition(Room(code:"popback/android/2/x") == nil)
         precondition(Room(code: "https://example.com") == nil)
         let fail: (String) -> Void = { reason in print("FAIL:", reason); exit(1) }
         host.failed = fail

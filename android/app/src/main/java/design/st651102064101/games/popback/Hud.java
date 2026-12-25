@@ -38,7 +38,7 @@ final class Hud extends FrameLayout {
     private float zoom = 1;
     private final CombatOverlay overlay = new CombatOverlay();
     boolean lit, recovering;
-    private Practice practice;
+    Practice practice;
     private final ImageView portrait;
     private float w, h, unit;
     private Shader glow, shade;
@@ -79,7 +79,7 @@ final class Hud extends FrameLayout {
             if (practice != null) practice.trigger(true);
             else if (game != null && game.canReload()) owner.submit(Game.Action.RELOAD);
         });
-        rescan = button("สแกนเพื่อนใหม่", () -> owner.submit(Game.Action.RESCAN));
+        rescan = button("จับคู่ใหม่", () -> owner.submit(Game.Action.RESCAN));
         create = button("สร้างห้อง",owner::host);
         training = button("เล่นคนเดียว", () -> {
             if (screen == Screen.HOME) show(Screen.SOLO); else owner.train();
@@ -299,7 +299,7 @@ final class Hud extends FrameLayout {
 
         rescan.setVisibility(GONE);
         place(rescan,w/2,h-45,184,48,16);
-        style(rescan,"สแกนเพื่อนใหม่",GLASS,WHITE,true);
+        style(rescan,"จับคู่ใหม่",GLASS,WHITE,true);
         place(fire, w-94, h-71, 88, 88, 22);
         place(aim, 86, h-71, 76, 76, 20);
         place(refill, 163, h-71, 52, 52, 24);
@@ -497,20 +497,16 @@ final class Hud extends FrameLayout {
         double time = now+offset;
 
         if (game.scanning()) {
-            if (game.myScan()) {
-                rect(c,x-205,20,410,42,18,GLASS);
-                label(c,game.drill ? "ถือ QR ระดับอก ให้เห็นหัวถึงสะโพก" : "ให้เห็น QR และเพื่อนตั้งแต่หัวถึงสะโพก",x,48,18,WHITE);
-                ink(MINT,2);
-                c.drawRoundRect(x-114,y-88,x+114,y+88,28,28,p);
-                label(c,"ขยับเข้าใกล้จนอ่านรหัสได้",x,h-34,17,WHITE);
-            } else {
-                c.drawColor(INK);
-                float r = Math.min(h/2-20, w*.23f);
-                if (badge != null) c.drawBitmap(badge,null,new RectF(x-98-r,y-r,x-98+r,y+r),null);
-                label(c,"หันจอให้เพื่อน",x+166,y-24,24,MINT);
-                label(c,"ถือไว้ระดับอก",x+166,y+10,18,WHITE);
-                label(c,"จนรหัสหายไป",x+166,y+36,18,WHITE);
-            }
+            rect(c,x-162,20,324,42,18,GLASS);
+            String tip = sight.crowded() ? "ให้เพื่อนอยู่ในภาพคนเดียว" : game.drill ? "ยืนคนเดียวตรงกลางภาพ" :
+                    game.myScan() ? "เล็งกลางตัวเพื่อนค้างไว้" : "หันกล้องเข้าหากัน";
+            label(c,tip,x,48,18,WHITE);
+            ink(MINT,2);
+            c.drawRoundRect(x-88,y-89,x+88,y+89,28,28,p);
+            c.drawCircle(x,y-35,23,p);
+            c.drawArc(x-48,y-4,x+48,y+92,180,180,false,p);
+            c.drawCircle(x,y,4,p);
+            label(c,game.myScan() ? "ให้เห็นหัวถึงสะโพก" : "รออีกเครื่องจับภาพ",x,h-34,17,WHITE);
         } else if (game.phase == Game.Phase.LIVE) {
             combat(c,now);
         } else if (game.phase == Game.Phase.COUNTDOWN) {
@@ -542,7 +538,7 @@ final class Hud extends FrameLayout {
         boolean locked = game.active && sight.damageZone(now) != Game.Zone.MISS;
         boolean busy = game.me.reloading();
         int accent = locked ? MINT : WHITE;
-        if (!game.drill) blaster.draw(c,x,h,h/448f,now);
+        if (!game.drill) blaster.draw(c,x,h,h/448f,now,zoom>1);
         overlay.effects(c,w,h,now,hurtAt,zoom);
         if (!game.drill) overlay.bars(c,w,h,game.me.hp(),game.me.ammo(),
                 (int)Math.max(0,(game.paused ? game.pausedAt : now+offset)-game.beginAt),-1);

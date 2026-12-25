@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rebuild the Android animation from the original SceneKit model on a Mac with Xcode and cwebp.
+# Build the Android animation from the iOS model. Requires macOS, Xcode, ffmpeg and cwebp.
 set -eu
 cd "$(dirname "$0")/.."
 dir=$(mktemp -d)
@@ -7,14 +7,16 @@ trap 'rm -rf "$dir"' EXIT
 {
     echo 'import SceneKit'
     echo 'import AppKit'
-    sed -n '/final class Rig {/,/func animate(reload:/p' ../ios/Popback/App/Blaster.swift |
-        sed -e '/func animate(reload:/d' -e 's/UIColor/NSColor/g' -e 's/Float/CGFloat/g' -e 's/CGCGFloat/CGFloat/g'
-    echo '}'
-    sed -n '/^enum DroneModel/,$p' ../ios/Popback/App/Blaster.swift |
-        sed -e 's/UIColor/NSColor/g' -e 's/Float/CGFloat/g' -e 's/CGCGFloat/CGFloat/g'
+    echo 'typealias UIColor = NSColor'
+    sed -n '/    final class Rig {/,/    func makeCoordinator/{/    func makeCoordinator/!p;}' ../ios/Popback/App/Blaster.swift
+    sed -n '/^enum DroneModel/,$p' ../ios/Popback/App/Blaster.swift
     cat tools/Atlas.swift
 } > "$dir/main.swift"
-swiftc -suppress-warnings "$dir/main.swift" -o "$dir/render"
+swiftc -swift-version 5 "$dir/main.swift" -o "$dir/render"
 "$dir/render" "$dir"
-cwebp -quiet -q 92 -m 5 "$dir/atlas.png" -o app/src/main/res/drawable-nodpi/blaster.webp
-cwebp -quiet -q 95 -m 5 "$dir/drone.png" -o app/src/main/res/drawable-nodpi/drone.webp
+dest=app/src/main/res/drawable-nodpi
+for name in blaster carbine; do
+    ffmpeg -loglevel error -y -i "$dir/$name%02d.png" -vf "crop=672:336:224:112,tile=6x8" -frames:v 1 "$dir/$name.png"
+    cwebp -quiet -q 94 -alpha_q 95 "$dir/$name.png" -o "$dest/$name.webp"
+done
+cwebp -quiet -q 95 -m 5 "$dir/drone.png" -o "$dest/drone.webp"

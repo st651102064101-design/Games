@@ -15,6 +15,8 @@ public class CrossplayTest implements RoomLink.Listener {
     private final LinkedBlockingQueue<Object> events = new LinkedBlockingQueue<>();
     private RoomLink link;
     private Game game;
+    private final LinkedBlockingQueue<RoomSpace.Point> positions = new LinkedBlockingQueue<>();
+    @Override public void position(RoomSpace.Point point,double at) { positions.add(point); }
 
     public void update(Game state, double receivedAt) { events.add(state); }
     public void failed(String reason) { events.add(reason); }
@@ -51,6 +53,9 @@ public class CrossplayTest implements RoomLink.Listener {
         try {
             next();
             assertTrue(game.myScan());
+            var local = new RoomSpace.Point(-12,8,53,288,22,-1);
+            instrumentation.runOnMainSync(() -> link.position(local));
+            assertEquals(new RoomSpace.Point(3,7,-16,290,-18,180),positions.poll(4,TimeUnit.SECONDS));
             act(Game.Action.VERIFIED, Game.Zone.MISS);
             next();
             assertTrue(game.friend.ready());

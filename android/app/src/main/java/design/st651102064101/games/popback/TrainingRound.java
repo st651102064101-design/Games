@@ -5,16 +5,23 @@ final class TrainingRound {
     static final double FLIGHT = .65, LENGTH = 45;
     int hp = 100, ammo = 6, score, attacking = -1;
     final int[] health = {50,50,50};
-    private final double[] respawn = new double[3];
+    private double nextWave;
+    int wave = 1;
+    boolean boss() { return wave == 3; }
+    boolean cleared() { return boss() && health[1] == 0; }
+    int maxHealth() { return boss() ? 200 : wave == 2 ? 75 : 50; }
+    float size() { return boss() ? 1.65f : 1; }
+    double windup() { return boss() ? .82 : wave == 2 ? .97 : 1.1; }
+    boolean intermission() { return nextWave > 0; }
     private double nextAttack = 2;
-    private int wave;
+    private int cursor;
     double elapsed, launch, impact, refill;
     static final double COUNTDOWN = 5;
-    boolean finished() { return hp == 0 || elapsed >= LENGTH; }
+    boolean finished() { return hp == 0 || elapsed >= LENGTH || cleared(); }
 
     float approach() {
         if (attacking < 0) return 0;
-        double f = elapsed < launch ? 1+(elapsed-launch)/1.1 : 1-(elapsed-launch)/FLIGHT;
+        double f = elapsed < launch ? 1+(elapsed-launch)/windup() : 1-(elapsed-launch)/FLIGHT;
         double x = Math.max(0,Math.min(1,f));
         return (float)(x*x*(3-2*x));
     }
@@ -30,19 +37,25 @@ final class TrainingRound {
         if (elapsed < 0) return;
         if (finished()) return;
         if (refill > 0 && elapsed >= refill) { ammo = 6; refill = 0; }
-        for (int i=0;i<3;i++) if (health[i] == 0 && elapsed >= respawn[i]) health[i] = 50;
+        if (nextWave > 0 && elapsed >= nextWave && impact == 0) {
+            nextWave = 0;
+            wave++;
+            for (int i=0;i<3;i++) health[i] = boss() && i!=1 ? 0 : maxHealth();
+            nextAttack = elapsed+1;
+            cursor = 1;
+        }
         if (impact > 0 && elapsed >= impact) {
             impact = 0;
             resetAttack();
-            if (!dodged) hp = Math.max(0,hp-20);
+            if (!dodged) hp = Math.max(0,hp-(boss() ? 30 : 20));
         }
         if (attacking < 0 && elapsed >= nextAttack) {
             for (int i=0;i<3;i++) {
-                int index = (wave+i)%3;
+                int index = (cursor+i)%3;
                 if (health[index] == 0) continue;
                 attacking = index;
-                launch = elapsed+1.1;
-                wave = index+1;
+                launch = elapsed+windup();
+                cursor = index+1;
                 break;
             }
         }
@@ -61,7 +74,7 @@ final class TrainingRound {
         if (target >= 0 && target < health.length && health[target] > 0) {
             health[target] -= Game.Zone.TORSO.damage;
             if (health[target] == 0) {
-                respawn[target] = elapsed+1.6;
+                if (!boss() && health[0]+health[1]+health[2] == 0) nextWave = elapsed+1.2;
                 score++;
                 if (attacking == target && impact == 0) resetAttack();
             }
