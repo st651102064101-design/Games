@@ -378,7 +378,6 @@ struct Blaster: UIViewRepresentable {
         private let fireball=SCNNode()
         private var flashTime=10.0
         private var flashAngle:Float=0
-        private var flashPosition=V.zero
         private var lamp:SCNLight?
         private var caseDelay:Double {
             switch weapon.action {
@@ -457,7 +456,6 @@ struct Blaster: UIViewRepresentable {
             shot.casing?.isHidden=true
             if !weapon.lob {
                 flashTime=0
-                flashPosition=muzzle
                 flashAngle=shot.seed*0.69
             }
         }
@@ -484,7 +482,9 @@ struct Blaster: UIViewRepresentable {
                 if glow>0 {
                     let scale=(rifle ? 1.33:0.98)*(0.42+0.58*glow)
                     fireball.isHidden=false
-                    fireball.simdPosition=flashPosition
+                    // The flame follows recoil. Only the projectile keeps its
+                    // original launch point after it leaves the moving barrel.
+                    fireball.simdPosition=muzzle
                     fireball.simdEulerAngles=V(0,0,flashAngle)
                     fireball.simdScale=V(repeating:scale)
                     fireball.opacity=CGFloat(glow)

@@ -354,7 +354,7 @@ final class ModelRenderer {
     private double lastShot=-10;
     private final Mesh[] bursts=new Mesh[3],casings=new Mesh[3];
     private final float[] barrel=new float[16];
-    private final float[] source=new float[4];
+    private final float[] source=new float[4], flashPoint=new float[4];
 
     private void fireEffects(Blaster.Frame f) {
         Game.Weapon item=f.weapon();
@@ -388,6 +388,7 @@ final class ModelRenderer {
         };
         int style=item.group==3 || item.group==5 ? 1:item.group==6 || item.group==4 ? 2:0;
         int shell=item.group==3 ? 2:item.group<2 ? 0:1;
+        float height=lob?-.08f:item.rigged()?-.081f:item==Game.Weapon.MINI?0:item.group==6?.012f:longGun?.03f:.042f;
         for (Flight shot:flights) {
             if (shot==null) continue;
             double age=f.now()-shot.time;
@@ -395,7 +396,6 @@ final class ModelRenderer {
             float t=(float)(lob?(age-.21)/.44:age/.14);
             if (t>=0 && t<1) {
                 if (!shot.released) {
-                    float height=lob?-.08f:item.rigged()?-.081f:item==Game.Weapon.MINI?0:item.group==6?.012f:longGun?.03f:.042f;
                     point(shot.muzzle,0,height,lob?.13f:-item.muzzle);
                     shot.released=true;
                 }
@@ -403,7 +403,10 @@ final class ModelRenderer {
                 if (!lob && age<.058) {
                     if (bursts[style]==null) bursts[style]=new Mesh("Sidearm/Effects/flare"+style+".pbw");
                     Matrix.setIdentityM(model,0);
-                    Matrix.translateM(model,0,m[0],m[1],m[2]);
+                    // Keep the flare at the muzzle through recoil while the
+                    // tracer continues on its own independent trajectory.
+                    point(flashPoint,0,height,-item.muzzle);
+                    Matrix.translateM(model,0,flashPoint[0],flashPoint[1],flashPoint[2]);
                     rotate(model,0,0,shot.seed*.69f);
                     float glow=(float)(1-age/.058);
                     float radius=(longGun?1.33f:.98f)*(.42f+.58f*glow);
