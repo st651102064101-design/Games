@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-feature android:name="android.hardware.camera" android:required="true" />
-    <application android:label="Popback" android:icon="@drawable/popback"
+    <application android:name=".PopbackApplication" android:label="Popback" android:icon="@drawable/popback"
         android:allowBackup="false" android:usesCleartextTraffic="false"
         android:theme="@style/Theme.Popback">
         <meta-data android:name="com.google.ar.core" android:value="optional" />
