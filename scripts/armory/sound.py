@@ -78,7 +78,18 @@ def build():
     pair('ak',(136399,.060,.41),(136399,4.628,.43),.145,.78)
     pair('aks',(553848,.659,.351),(553848,1.112,.33),.131,.76)
     pair('m16',(255217,.598,.355),(255217,3.5,.356),.154,.70)
-    pair('m4',(259758,.074,.092),(259758,1.221,.078),.133,.71)
+    pair('m4',(854176,.001,.405),(854177,.001,.43),.14,.715)
+    pair('aug',(854178,.001,.367),(854179,.001,.376),.112,.71)
+    pair('famas',(255217,7.253,.286),(255217,10.496,.309),.105,.68)
+    pair('scar',(712577,2.0,.214),(712577,2.574,.226),.183,.765)
+    pair('rpd',(553848,3.286,.305),(553848,3.796,.27),.162,.74)
+    pair('svd',(136399,10.151,.73),(136399,14.758,.78),.294,.82)
+    pair('auto12',(707794,4.745,.41),(707794,1.58,.355),.16,.74)
+    pair('mac10',(249883,6.04,.132),(249883,9.237,.139),.113,.65)
+    pair('vector',(740897,.018,.16),(249883,1.278,.173),.101,.63)
+    pair('thompson',(249883,12.675,.259),(249883,17.284,.293),.214,.736)
+    pair('mp7',(201667,.22,.071),(201667,.526,.077),.085,.61)
+    pair('eagle',(49512,3.129,.588),(49512,4.889,.614),.261,.81)
     # An individual report from each burst. Only advance on actual shot events.
     pair('mp5',(201667,.075,.075),(201667,.384,.074),.127,.71)
     pair('uzi',(39040,.001,.22),(39040,.002,.18),.138,.67)
@@ -88,26 +99,34 @@ def build():
     pair('twin',(184418,1.001,.84),(184418,2.999,.85))
     pair('sniper',(855607,.007,1.35),(855607,.007,1.16),.56)
     pair('r700',(43756,.890,1.348),(43756,.890,1.16),.57)
-    pair('bmg',(183656,.061,.94),(183656,2.013,.61),.41)
-    pair('belt',(854643,.100,.067),(854643,.245,.068),.137,.70)
+    # Avoid borrowing the entire burst for a single trigger tap.
+    for j, start in enumerate([.04,1.898]):
+        cue('bmg'+str(j),[(183656,start,.117,0,.85),(855607,.01,.73,0,.49),
+                          (855598,.089,.505,.406,.25)],.86)
+    pair('belt',(882745,.101,.432),(882745,.095,.39),.188,.72)
     pair('saw',(854643,.380,.065),(854643,.527,.066),.126,.65)
     pair('mini',(85246,.687,.054),(85246,1.135,.054),0,.57)
     pair('m203',(162402,.021,.501),(162402,.021,.485))
     pair('mk19',(182792,.671,.182),(182792,2.849,.19))
     pair('rocket',(187542,.003,1.40),(187542,2.004,1.25))
     # For throws the spoon/pin sound precedes the delayed detonation.
-    for key in ('boom','flash','signal'):
+    for key in ('boom','mk2','flash','signal'):
         for n in range(2):
             layers=[(318964,.099 if not n else 4.664,.306,0,.21)]
             if key!='flash':
                 layers += [(784163,.002,1.22,.65,.96)]
-            if key!='boom':
+            if key=='mk2':
+                layers += [(187542,.003,.71,.65,.57),(318964,4.664,.38,.87,.13)]
+            if key in ('flash','signal'):
                 layers += [(693421,.005,.85,.65 if key=='flash' else .7,1 if key=='flash' else .48)]
             cue(key+str(n),layers)
     # Rebuild reloads around the visible clip-out, seat and action keyframes.
     for key, layers in {
         'mag':[(589844,14.844,.23,.01,.66),(589844,15.227,.2,.355,.91),(55340,.802,.19,.623,1)],
         'compact':[(589844,14.844,.21,.01,.76),(169194,.006,.54,.233,.99)],
+        'm9':[(120151,.377,.235,.046,.73),(120151,2.356,.338,.341,.77),(120151,3.232,.468,.64,1)],
+        'm82':[(855580,.017,.32,.292,.69),(508747,3.188,.582,.909,.74),(855598,.046,.781,1.622,.9)],
+        'shotgun':[(436074,3.725,.30,.271,.5),(255215,5.258,.18,.72,.8),(436074,2.316,.761,.956,1)],
         'wheel':[(162432,3.213,.27,.06,.95),(318964,4.664,.38,.31,.4),
                  (162432,5.311,.34,.85,1),(162432,.92,.28,1.222,.94)],
         'rifle':[(263513,.233,.257,.074,.68),(263513,1.062,.3,.651,1),(263513,2.864,.28,1.03,.8)],
@@ -125,11 +144,25 @@ def build():
     rows = ["POPBACK   /   SOUND CREDITS",
             "Sources from Freesound. Titles, authors and terms follow each cue.",
             "Edited for the game with excerpting, mono mixing, filtering, gain, fades and layers.",
-            "Weapons sharing a class can share sounds. Recordings, blanks and designed",
+            "Each weapon has two edits. Some edits reuse the closest available",
+            "recording from the same family. Recordings, blanks and designed",
             "effects are used. A model name is not a claim of recording provenance.",
             "The authors do not endorse the app. CC BY requires retaining attribution.",
             "","Weapon       Shot      Reload",*profiles,"",
+            "Source notes for the menu names",
+            "P17 / P12 use Glock 17 / 19. R357, R38 and DE-50 use revolver audio.",
+            "M9 uses an edited 9mm recording and Beretta M9 reload. The other",
+            ".45 SMGs use edited Colt 1911 reports. MP5 and MP7 use MP5 blanks.",
+            "AKS-74U / RPD use a short AK. SVD uses another AK range recording.",
+            "FAMAS shares M16, AUG shares M4A1 and SCAR-H shares G3 recordings.",
+            "M870 uses a shotgun recording with Remington 870 handling. AA-12 uses",
+            "SPAS-12. Coach uses range shotgun recordings. M82 mixes .50 MG and",
+            "M2010 recordings with M82 handling. M249 uses a M240 burst excerpt.",
+            "MGL uses Mk 19 and RPG-7 uses M-327 with RPG-7 handling. Throws use",
+            "edited impacts and explosion or flash effects with real metal foley.",
+            "",
             "For details on the public-domain footage excerpts by qubodup see",
+            "Senior Airman Tristan Viglianco, https://www.dvidshub.net/video/799421/",
             "Spc. Stephen Wright, National Guard Marksmanship Training Center (2019),",
             "https://www.dvidshub.net/video/669100/",
             "Sgt. Max Elliott, U.S. Army V Corps (2026), https://www.dvidshub.net/video/1005552/",""]
