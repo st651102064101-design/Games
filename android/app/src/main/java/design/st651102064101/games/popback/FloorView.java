@@ -154,10 +154,13 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
             GLES20.glEnableVertexAttribArray(xy);
             GLES20.glEnableVertexAttribArray(st);
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4);
+            // Rendering is independent of inference. Skip depth acquisition, plane raycasts
+            // and matrix allocation for frames the duel detector cannot consume.
+            if (duel!=null && (exposure==frame.getTimestamp() || !duel.available())) return;
             try (android.media.Image depth = acquireDepth(frame)) {
                 float surface=Lens.depth(depth,.5,.5);
                 latest = sample(frame,surface);
-                if (duel != null && exposure != frame.getTimestamp() && duel.available()) {
+                if (duel != null) {
                     exposure=frame.getTimestamp();
                     try (android.media.Image image=frame.acquireCameraImage()) {
                         Camera camera=frame.getCamera();

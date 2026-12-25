@@ -383,12 +383,12 @@ private struct Arena: View {
             }.ignoresSafeArea().allowsHitTesting(false)
             PlayHUD(match:match,hp:me.hp,ammo:me.ammo,now:now,
                     seconds:max(0,Int((game.pausedAt ?? match.time)-game.beginAt)),score:nil,
-                    locked:game.active && sight.damageZone(now) != .miss,busy:busy,paused:game.paused,
-                    hurt:now-match.hurtTime,flash:now-match.effectTime,canShoot:match.cameraReady && game.bothAlive,
-                    note:game.active ? nil : "ยกเครื่องขึ้นทั้งคู่",
+                    locked:game.active && !match.syncingAim && sight.damageZone(now) != .miss,busy:busy,paused:game.paused,
+                    hurt:now-match.hurtTime,flash:now-match.effectTime,canShoot:game.bothAlive && (game.paused ? match.cameraReady && !match.recovering : match.triggerReady),
+                    note:match.syncingAim ? "กำลังจับเป้า" : game.active ? nil : "ยกเครื่องขึ้นทั้งคู่",
                     pause:{ match.submit(game.paused ? .resume : .pause) },
                     leave:{ match.confirmLeave = true },reload:{ match.submit(.reload) },fire:match.trigger,
-                    rescan:game.active && !busy && !fresh ? { match.submit(.rescan) } : nil)
+                    rescan:game.active && !match.syncingAim && !busy && !fresh ? { match.submit(.rescan) } : nil)
         }
     }
 }

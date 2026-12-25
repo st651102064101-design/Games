@@ -26,7 +26,7 @@ struct NetworkCheck {
         }
         host.received = { packet in
             guard case .input(let request) = packet else { fatalError("Invalid direction") }
-            let t: Double = request.serial <= 2 ? 5 : 10.1
+            let t: Double = request.serial <= 2 ? 5 : (request.serial <= 4 ? 10.1 : 10.6 + Double(request.serial - 5) * 0.1)
             guard let state = judge.receive(request,now:t) else { fatalError("Invalid move") }
             host.send(.state(state))
             switch request.serial {
@@ -38,13 +38,20 @@ struct NetworkCheck {
             case 4:
                 host.send(.state(judge.apply(.fire(zone:.arm),from:.host,now:t)!))
                 host.send(.state(judge.tick(10.3)!))
+            case 5:
+                precondition(!state.duel.paused && !state.duel.active)
+                precondition(judge.apply(.held,from:.host,now:10.65) == nil)
+            case 6: precondition(state.duel.active)
+            case 7:
+                host.send(.state(judge.apply(.fire(zone:.torso),from:.host,now:t)!))
+                host.send(.state(judge.tick(11.0)!))
             default: fatalError("Extra input")
             }
         }
         guest.received = { packet in
             guard case .state(let state) = packet else { fatalError("Expected state") }
             step += 1
-            precondition(state.revision == (step == 10 ? 11 : step))
+            precondition(state.revision == (step >= 10 ? step+1 : step))
             switch step {
             case 1:
                 precondition(state.duel.scanning == .guest)
@@ -74,6 +81,20 @@ struct NetworkCheck {
                 precondition(state.duel[.guest].hp == 85 && state.duel[.host].hp == 50)
                 precondition(state.duel[.guest].ammo == 5 && state.duel[.host].ammo == 5)
                 print("PASS: rejoined original room after socket loss with HP and ammo intact")
+                guest.send(.input(Request(round:1,serial:5,move:.resume)))
+            case 11:
+                precondition(!state.duel.paused && !state.duel.active)
+                guest.send(.input(Request(round:1,serial:6,move:.held)))
+            case 12:
+                precondition(state.duel.active)
+                guest.send(.input(Request(round:1,serial:7,move:.fire(zone:.torso))))
+            case 13: precondition(state.event == .fire(.guest,.torso))
+            case 14: precondition(state.event == .fire(.host,.torso))
+            case 15:
+                precondition(state.duel[.guest].hp == 60 && state.duel[.host].hp == 25)
+                precondition(state.duel[.guest].ammo == 4 && state.duel[.host].ammo == 4)
+                precondition(state.duel == judge.duel)
+                print("PASS: both first shots after resume land exactly once")
                 guest.stop()
             default: fatalError("Extra state")
             }
@@ -81,7 +102,7 @@ struct NetworkCheck {
         host.interrupted = { _ = judge.apply(.pause,from:.host,now:10.31) }
         host.restored = { host.send(.state(judge.snapshot(now:10.5))) }
         host.failed = { message in
-            if step == 10 { print("PASS: disconnect"); exit(0) }
+            if step == 15 { print("PASS: disconnect"); exit(0) }
             fail(message)
         }
         host.host(room)

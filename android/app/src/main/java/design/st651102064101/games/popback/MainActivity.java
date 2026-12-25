@@ -338,6 +338,11 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
                 (state.phase == Game.Phase.LIVE && previous.phase == Game.Phase.COUNTDOWN) ||
                 (previous.paused && !state.paused))) {
             hud.sight = Sight.EMPTY;
+            shots.clear();
+            if (!state.drill && state.phase==Game.Phase.LIVE) {
+                hud.warmup.restart(Game.clock());
+                held=false;
+            }
             lens.resumeTracking();
         }
         boolean hurt = previous != null && state.me.hp() < previous.me.hp();
@@ -382,6 +387,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         }
         hud.connection(recovering);
         if (recovering) {
+            hud.sight=Sight.EMPTY;
             torch(false);
             shots.clear();
             held = false;
@@ -418,8 +424,11 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     }
 
     @Override public void sample(Sight sight) {
-        hud.sight = sight;
         hud.cameraReady = true;
+        if (hud.recovering) return;
+        if (hud.game!=null && !hud.game.paused && hud.game.phase==Game.Phase.LIVE)
+            hud.warmup.observe(sight,Game.clock());
+        hud.sight = sight;
         updateDrill(sight);
         resolveShots();
         if (!hud.recovering && sight.damageZone(Game.clock())==Game.Zone.TORSO &&
@@ -458,7 +467,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
 
     private void updateGrip() {
-        if (room == null || hud.game == null || !hud.cameraReady ||
+        if (room == null || hud.game == null || !hud.cameraReady || hud.recovering || hud.syncingAim() ||
                 hud.game.phase != Game.Phase.LIVE || hud.game.scanning() || hud.game.paused) return;
         double now = Game.clock();
         boolean up = grip.held(now);
@@ -470,11 +479,12 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     }
 
     void submit(Game.Action action) {
-        if (room == null || hud.game == null || !hud.cameraReady || action == null) return;
+        if (room == null || hud.game == null || hud.recovering || !hud.cameraReady || action == null) return;
         if (action != Game.Action.FIRE) {
             room.send(hud.game, action, Game.Zone.MISS);
             return;
         }
+        if (!hud.canFire()) return;
         double now = Game.clock();
         shots.tap(hud.game.active && grip.held(now) ? hud.sight.damageZone(now) : Game.Zone.MISS, now);
         resolveShots();

@@ -87,6 +87,9 @@ final class Match: ObservableObject {
     private var held = false
     private var lastSent = -Double.infinity
     private var shots = ShotQueue()
+    @Published private var warmup = AimWarmup()
+    var syncingAim: Bool { !game.drill && warmup.waiting }
+    var triggerReady: Bool { cameraReady && !recovering && !warmup.blocksFire }
     private var pulse: AVAudioPlayer?
     private var charge: AVAudioPlayer?
     private(set) var side: Side = .host
@@ -131,6 +134,7 @@ final class Match: ObservableObject {
             guard let self else { return }
             self.aiming = false
             self.recovering = true
+            self.sight = Sight()
             self.shots = ShotQueue()
             self.held = false
             self.setTorch(false)
@@ -140,12 +144,14 @@ final class Match: ObservableObject {
         }
         link.restored = { [weak self] in
             guard let self else { return }
+            // Guests wait for the authoritative snapshot, which may be paused.
+            guard self.side == .host else { return }
             self.recovering = false
             if self.game.scanning == self.side {
                 self.verifying = false
                 self.camera.identify()
             }
-            if self.side == .host { self.publish(self.judge.snapshot(now:self.clock)) }
+            self.publish(self.judge.snapshot(now:self.clock))
         }
         link.failed = { [weak self] message in self?.fail(message) }
         link.received = { [weak self] packet in self?.receive(packet) }
@@ -163,12 +169,16 @@ final class Match: ObservableObject {
         camera.onReady = { [weak self] in self?.cameraReady = true }
         camera.onSight = { [weak self] sample, pose in
             guard let self, self.page == .arena else { return }
+            guard !self.recovering else { return }
             var current = sample
             if var frame = pose, !self.recovering, !self.game.paused, self.game.phase != .finished {
                 frame.north = self.trueBearing()
                 if let p = self.space.check(&current,frame,at:self.clock), self.link.online {
                     self.link.send(.position(p))
                 }
+            }
+            if self.syncingAim && !self.game.paused && self.game.phase == .live {
+                self.warmup.observe(current,at:self.clock)
             }
             self.sight = current
             self.resolveShots()
@@ -267,6 +277,7 @@ final class Match: ObservableObject {
         motion.stopDeviceMotionUpdates()
         space = RoomSpace()
         grip = Grip()
+        warmup = AimWarmup()
         held = false
         lastSent = -Double.infinity
         shots = ShotQueue()
@@ -309,13 +320,19 @@ final class Match: ObservableObject {
             // Use monotonic clocks. Favor the sample with the shortest delivery delay.
             let delta = state.time - clock
             offset = max(offset ?? delta, delta)
+            let retryPairing = recovering && game.scanning == side && state.duel.scanning == side
             install(state)
+            recovering = false
+            if retryPairing {
+                verifying = false
+                camera.identify()
+            }
         default: break
         }
     }
 
     private func updateGrip() {
-        guard link.online, cameraReady, game.phase == .live, !game.paused, game.scanning == nil else { return }
+        guard link.online, !recovering, !syncingAim, cameraReady, game.phase == .live, !game.paused, game.scanning == nil else { return }
         let now = clock
         let up = grip.held(now)
         if up != held || (up && now-lastSent >= 0.16) {
@@ -355,6 +372,11 @@ final class Match: ObservableObject {
             (state.duel.phase == .live && game.phase == .countdown) ||
             (game.paused && !state.duel.paused)) {
             sight = Sight()
+            shots = ShotQueue()
+            if state.duel.phase == .live {
+                warmup.restart(at:clock)
+                held = false
+            }
             camera.resumeTracking()
         }
         if state.duel.drill && game.scanning != nil && state.duel.scanning == nil {
@@ -378,6 +400,7 @@ final class Match: ObservableObject {
         }
         if state.duel[side].ammo == 0 && game[side].ammo > 0 { feedback(.reload(side)) }
         game = state.duel
+        if game.active && warmup.blocksFire { warmup.activated() }
         if game.scanning != nil || game.phase != .live || game.paused {
             shots = ShotQueue()
             held = false
@@ -412,7 +435,7 @@ final class Match: ObservableObject {
     }
 
     func submit(_ action: Move) {
-        guard page == .arena, link.online, cameraReady else { return }
+        guard page == .arena, link.online, !recovering, cameraReady else { return }
         if side == .host {
             if let next = judge.apply(action, from: .host, now: clock) { publish(next) }
         } else {
@@ -422,7 +445,7 @@ final class Match: ObservableObject {
     }
 
     func trigger() {
-        guard cameraReady, !recovering, !game.paused, !game.drill, game.phase == .live, game.bothAlive, game.scanning == nil,
+        guard triggerReady, !game.paused, !game.drill, game.phase == .live, game.bothAlive, game.scanning == nil,
               game[side].refillAt == nil else { return }
         let now = clock
         shots.tap(game.active && grip.held(now) ? sight.damageZone(now) : .miss, at:now)

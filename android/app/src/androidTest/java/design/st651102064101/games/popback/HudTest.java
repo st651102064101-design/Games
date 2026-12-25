@@ -16,12 +16,14 @@ import static org.junit.Assert.*;
 
 // Test screen on the actual device. No camera, real room secret or user image is involved.
 public class HudTest {
-    private Game state(String phase) throws JSONException {
+    private Game state(String phase) throws JSONException { return state(phase,false); }
+
+    private Game state(String phase, boolean drill) throws JSONException {
         JSONObject player = new JSONObject().put("hp", 75).put("ammo", 3).put("ready", false)
                 .put("verified",true);
         JSONObject me = new JSONObject(player.toString()).put("hp",phase.equals("finished") ? 0 : 100);
         JSONObject duel = new JSONObject().put("a",player).put("b",me).put("phase",phase)
-                .put("active",true).put("round",1).put("beginAt",12);
+                .put("active",true).put("drill",drill).put("round",1).put("beginAt",12);
         return new Game(new JSONObject().put("revision",1).put("time",10).put("duel",duel));
     }
 
@@ -111,8 +113,25 @@ public class HudTest {
                     hud.cameraReady = false;
                     render(hud,"camera-wait","เล่นต่อ",false);
                     hud.cameraReady = true;
+                    hud.warmup.restart(7);
+                    hud.install(new Game(referee.apply(false,Game.Action.RESUME,Game.Zone.MISS,7)),Game.clock());
+                    render(hud,"acquiring","ยิง",false);
+                    for (double at : new double[]{7.1,7.2,7.3})
+                        hud.warmup.observe(new Sight(Game.Zone.MISS,null,1,false,false,at),at+.05);
+                    render(hud,"waiting-for-peer","ยิง",false);
+                    referee.apply(false,Game.Action.HELD,Game.Zone.MISS,7.4);
+                    hud.install(new Game(referee.apply(true,Game.Action.HELD,Game.Zone.MISS,7.41)),Game.clock());
+                    render(hud,"resumed","ยิง",true);
                     hud.install(state("finished"),Game.clock());
                     render(hud,"finished","เล่นอีก",true);
+                    // The opt-in drill uses a separate sustained-lock check and
+                    // must still be able to send its confirmed shot.
+                    hud.warmup.restart(8);
+                    hud.install(state("live",true),Game.clock());
+                    assertTrue(hud.canFire());
+                    hud.connection(true);
+                    assertFalse(hud.canFire());
+                    hud.connection(false);
                     hud.show(Hud.Screen.HOME);
                 } catch (IOException | JSONException e) {
                     throw new AssertionError(e);

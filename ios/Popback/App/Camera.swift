@@ -41,8 +41,15 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private var scanID = 0
     private var frameScanID = 0
 
+    private var acceptAfter = -Double.infinity
     func resumeTracking() {
-        queue.async { self.tracker.resume(at:GameClock.now) }
+        scanID += 1
+        let id = scanID, start = GameClock.now
+        queue.async {
+            self.frameScanID = id
+            self.acceptAfter = start
+            self.tracker.resume(at:start)
+        }
     }
 
     func identify() {
@@ -190,6 +197,7 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     }
 
     private func process(_ pixels: CVPixelBuffer, now: Double, captured: Double, room: RoomPose?, depth: CVPixelBuffer?) {
+        guard mode != .aim || captured > acceptAfter else { return }
         if waitingForFrame {
             waitingForFrame = false
             DispatchQueue.main.async { if self.requested { self.onReady() } }

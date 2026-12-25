@@ -47,14 +47,66 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
     private volatile double lastAnalyzed = -1;
     boolean analyzed() { return Game.clock()-lastAnalyzed < .75; }
     private int[] colors;
+    private short[] depthSamples = new short[0];
+    private final PlaneCopy[] yuv = {new PlaneCopy(), new PlaneCopy(), new PlaneCopy()};
+
+    // Copy the planes in bulk on the render thread before ARCore closes the image.
+    // Only one image is in flight. The worker alone reads the buffers until processing clears.
+    private static final class PlaneCopy {
+        byte[] data = new byte[0];
+        int row, pixel;
+        void copy(android.media.Image.Plane plane) {
+            var bytes=plane.getBuffer().duplicate();
+            row=plane.getRowStride();
+            pixel=plane.getPixelStride();
+            int size=bytes.remaining();
+            if (data.length<size) data=new byte[size];
+            bytes.get(data,0,size);
+        }
+    }
+
+    // The preview, QR scanner and world coordinates retain their native resolution.
+    static int sampleStep(int width,int height) {
+        return Math.max(1,(Math.max(width,height)+479)/480);
+    }
+
+    private Bitmap rgb(int w,int h,int step,int rotation) {
+        int width=rotation%180==0 ? w:h, height=rotation%180==0 ? h:w;
+        if (colors==null || colors.length!=w*h) colors=new int[w*h];
+        PlaneCopy y=yuv[0], u=yuv[1], v=yuv[2];
+        for (int row=0;row<h;row++) for (int col=0;col<w;col++) {
+            int a=row*step, b=col*step;
+            int l=298*((y.data[a*y.row+b*y.pixel]&255)-16)+128;
+            int cb=(u.data[(a/2)*u.row+(b/2)*u.pixel]&255)-128;
+            int cr=(v.data[(a/2)*v.row+(b/2)*v.pixel]&255)-128;
+            int r=Math.min(255,Math.max(0,(l+409*cr)>>8));
+            int g=Math.min(255,Math.max(0,(l-100*cb-208*cr)>>8));
+            int blue=Math.min(255,Math.max(0,(l+516*cb)>>8));
+            int out=switch (rotation) {
+                case 90 -> col*h+h-row-1;
+                case 180 -> w*h-1-row*w-col;
+                case 270 -> (w-col-1)*h+row;
+                default -> row*w+col;
+            };
+            colors[out]=0xff000000|(r<<16)|(g<<8)|blue;
+        }
+        return Bitmap.createBitmap(colors,width,height,Bitmap.Config.ARGB_8888);
+    }
 
     private boolean found, drill;
     private boolean pairing;
     private int generation;
     private int active;
+    private double acceptAfter = Double.NEGATIVE_INFINITY;
 
     void resumeTracking() {
-        worker.execute(() -> { if (detector != null) detector.resume(); });
+        int id = ++generation;
+        double start = Game.clock();
+        worker.execute(() -> {
+            active = id;
+            acceptAfter = start;
+            if (detector != null) detector.resume();
+        });
     }
 
     void identify(boolean drill) {
@@ -134,48 +186,35 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
     // the image. Respect padded rows, pixel strides and both landscape orientations.
     void world(android.media.Image image,android.media.Image depth,int rotation,double captured,
                RoomSpace.Frame pose,MainActivity activity) {
-        int w=image.getWidth(), h=image.getHeight();
-        int step=w>1200 ? 2 : 1;
-        w/=step; h/=step;
-        int width=rotation%180==0 ? w:h, height=rotation%180==0 ? h:w;
-        if (colors==null || colors.length!=w*h) colors=new int[w*h];
+        int step=sampleStep(image.getWidth(),image.getHeight());
+        int w=image.getWidth()/step, h=image.getHeight()/step;
         var planes=image.getPlanes();
-        var luma=planes[0].getBuffer();
-        var u=planes[1].getBuffer();
-        var v=planes[2].getBuffer();
-        int ys=planes[0].getRowStride(), cs=planes[1].getRowStride(), ps=planes[1].getPixelStride();
-        for (int row=0;row<h;row++) for (int col=0;col<w;col++) {
-            int a=row*step, b=col*step, index=(a/2)*cs+(b/2)*ps;
-            int l=298*((luma.get(a*ys+b)&255)-16)+128;
-            int cb=(u.get(index)&255)-128, cr=(v.get(index)&255)-128;
-            int r=Math.min(255,Math.max(0,(l+409*cr)>>8));
-            int g=Math.min(255,Math.max(0,(l-100*cb-208*cr)>>8));
-            int blue=Math.min(255,Math.max(0,(l+516*cb)>>8));
-            int out=switch (rotation) {
-                case 90 -> col*h+h-row-1;
-                case 180 -> w*h-1-row*w-col;
-                case 270 -> (w-col-1)*h+row;
-                default -> row*w+col;
-            };
-            colors[out]=0xff000000|(r<<16)|(g<<8)|blue;
-        }
-        // MPImage owns and recycles the source bitmap on close.
-        Bitmap cameraFrame=Bitmap.createBitmap(colors,width,height,Bitmap.Config.ARGB_8888);
+        for(int i=0;i<3;i++) yuv[i].copy(planes[i]);
         // Snapshot depth locally. The worker samples the shoulder in this exact exposure.
         final int dw=depth==null?0:depth.getWidth(), dh=depth==null?0:depth.getHeight();
-        short[] mm=new short[dw*dh];
+        if (depthSamples.length<dw*dh) depthSamples=new short[dw*dh];
+        short[] mm=depthSamples;
         if (depth!=null) {
             var plane=depth.getPlanes()[0];
-            var bytes=plane.getBuffer().order(java.nio.ByteOrder.nativeOrder());
-            for(int row=0;row<dh;row++) for(int col=0;col<dw;col++)
-                mm[row*dw+col]=bytes.getShort(row*plane.getRowStride()+col*plane.getPixelStride());
+            var bytes=plane.getBuffer().duplicate().order(java.nio.ByteOrder.nativeOrder());
+            if (plane.getPixelStride()==2) {
+                var samples=bytes.asShortBuffer();
+                for(int row=0;row<dh;row++) {
+                    samples.position(row*(plane.getRowStride()/2));
+                    samples.get(mm,row*dw,dw);
+                }
+            } else {
+                for(int row=0;row<dh;row++) for(int col=0;col<dw;col++)
+                    mm[row*dw+col]=bytes.getShort(row*plane.getRowStride()+col*plane.getPixelStride());
+            }
         }
         processing=true;
         worker.execute(() -> {
             try {
-                if (closed || fallback) return;
+                if (closed || fallback || captured<=acceptAfter) return;
                 if (detector==null) detector=new Sight.Detector(owner.getApplicationContext());
                 int id=active;
+                Bitmap cameraFrame=rgb(w,h,step,rotation);
                 Sight sight=detector.detect(cameraFrame,captured,pairing,false);
                 lastAnalyzed=captured;
                 if (sight.verified()) pairing=false;
@@ -230,6 +269,7 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
             double stamp = proxy.getImageInfo().getTimestamp()/1e9;
             double age = stamp > System.nanoTime()/1e9 ? now-stamp : System.nanoTime()/1e9-stamp;
             double captured = now - Math.max(0,age);
+            if (aiming && captured<=acceptAfter) return;
             Bitmap frame = proxy.toBitmap();
             try {
                 if (!aiming) {
@@ -241,7 +281,10 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
                 } else {
                     if (detector == null) detector = new Sight.Detector(owner.getApplicationContext());
                     int id = active;
-                    Sight sight = detector.detect(frame,captured,pairing,drill);
+                    int step=sampleStep(frame.getWidth(),frame.getHeight());
+                    Bitmap input=step==1 ? frame : Bitmap.createScaledBitmap(frame,
+                            frame.getWidth()/step,frame.getHeight()/step,true);
+                    Sight sight = detector.detect(input,captured,pairing,drill);
                     lastAnalyzed=captured;
                     if (sight.verified()) pairing = false;
                     main.post(() -> { if (!closed && generation == id) listener.sample(sight); });

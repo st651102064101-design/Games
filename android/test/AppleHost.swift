@@ -30,6 +30,13 @@ struct AppleHost {
             exit(1)
         }
         host.connected = { send(referee.apply(.verified, from: .host, now: now)) }
+        host.interrupted = {
+            _ = referee.apply(.pause,from:.host,now:now)
+        }
+        host.restored = {
+            precondition(referee.duel.paused && !referee.duel.active)
+            send(referee.snapshot(now:now))
+        }
         host.received = { packet in
             if case let .position(point) = packet {
                 precondition(point == RoomPoint(x:-12,y:8,z:53,range:288,yaw:22,north:-1))
@@ -71,7 +78,10 @@ struct AppleHost {
                     }
                 }
             case .flat: precondition(!referee.duel.active)
-            case .held, .rescan, .reload, .pause, .resume, .searching, .visible, .locked: fatalError("unexpected request")
+            case .resume:
+                precondition(!referee.duel.paused && !referee.duel.active)
+                print("PASS: TC27 resumed original Apple room after interruption")
+            case .held, .rescan, .reload, .pause, .searching, .visible, .locked: fatalError("unexpected request")
             }
         }
         host.host(room)

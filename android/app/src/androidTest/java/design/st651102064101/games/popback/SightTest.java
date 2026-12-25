@@ -111,7 +111,47 @@ public class SightTest {
         assertEquals(Game.Zone.TORSO,queue.poll(next,true,2.17));
         assertEquals(Game.Zone.MISS,queue.poll(next,true,2.17));
         queue.tap(Game.Zone.TORSO,2.18);
-        assertEquals(Game.Zone.MISS,queue.poll(next,true,2.55));
+        assertEquals(Game.Zone.MISS,queue.poll(next,true,2.68));
+    }
+
+    @Test public void slowInferenceUsesExposureTime() {
+        Sight.ShotQueue queue = new Sight.ShotQueue();
+        Sight frame = new Sight(Game.Zone.TORSO,new PointF(.5f,.3f),1.5f,true,false,10.20);
+        queue.tap(Game.Zone.TORSO,10);
+        assertNull(queue.poll(Sight.EMPTY,true,10.35));
+        assertEquals(Game.Zone.TORSO,queue.poll(frame,true,10.38));
+        queue.tap(Game.Zone.TORSO,9.93); // exposure too far after the tap
+        assertEquals(Game.Zone.MISS,queue.poll(frame,true,10.38));
+        queue.tap(Game.Zone.TORSO,10);
+        assertEquals(Game.Zone.MISS,queue.poll(frame,true,10.46)); // stale result
+        queue.tap(Game.Zone.TORSO,10);
+        assertEquals(Game.Zone.MISS,queue.poll(frame.miss(),true,10.38));
+        queue.tap(Game.Zone.TORSO,10);
+        assertEquals(Game.Zone.MISS,queue.poll(frame,false,10.38));
+        queue.tap(Game.Zone.TORSO,10);
+        queue.clear();
+        assertNull(queue.poll(frame,true,10.38));
+    }
+
+    @Test public void resumeNeedsNewExposuresAndRoom() {
+        assertEquals(1,Lens.sampleStep(480,320));
+        assertEquals(2,Lens.sampleStep(640,480));
+        assertEquals(3,Lens.sampleStep(720,1280));
+        Sight.Warmup gate=new Sight.Warmup();
+        gate.restart(5);
+        gate.observe(new Sight(Game.Zone.TORSO,new PointF(.5f,.3f),1.5f,true,false,4.99),5.03);
+        gate.observe(new Sight(Game.Zone.MISS,null,1,false,false,5.01),5.33);
+        for (double at : new double[]{5.15,5.15,5.3})
+            gate.observe(new Sight(Game.Zone.MISS,null,1,false,false,at),at+.1);
+        gate.activated();
+        assertTrue(gate.waiting() && gate.blocksFire());
+        gate.observe(new Sight(Game.Zone.MISS,null,1,false,false,5.45),5.55);
+        assertFalse(gate.waiting());
+        assertTrue(gate.blocksFire());
+        gate.activated();
+        assertFalse(gate.blocksFire());
+        gate.restart(7);
+        assertTrue(gate.waiting() && gate.blocksFire());
     }
 
     @Test public void space() throws Exception {

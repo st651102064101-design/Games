@@ -165,6 +165,23 @@ struct Sight: Equatable {
     }
 }
 
+// Wait for the tracker's three new samples, including when the camera sees only
+// empty space. Only announce readiness after the local camera is current.
+struct AimWarmup {
+    private var last = 0.0
+    private var remaining = 0
+    var waiting: Bool { remaining > 0 }
+    private(set) var blocksFire = false
+    mutating func restart(at now: Double) { last = now; remaining = 3; blocksFire = true }
+    mutating func activated() { if !waiting { blocksFire = false } }
+    mutating func observe(_ sight: Sight, at now: Double) {
+        guard waiting, sight.capturedAt > last, (0...0.20).contains(now-sight.capturedAt) else { return }
+        if sight.capturedAt-last > 0.48 { remaining = 3 }
+        last = sight.capturedAt
+        remaining -= 1
+    }
+}
+
 // A horizontal phone (either face), stale sensor or violent movement disarms immediately.
 struct Grip {
     private var last = -Double.infinity

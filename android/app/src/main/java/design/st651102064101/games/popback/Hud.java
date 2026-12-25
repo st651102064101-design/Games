@@ -52,6 +52,13 @@ final class Hud extends FrameLayout {
     Game game;
     Sight sight = Sight.EMPTY;
     boolean cameraReady;
+    final Sight.Warmup warmup = new Sight.Warmup();
+    boolean syncingAim() { return game!=null && !game.drill && warmup.waiting(); }
+
+    boolean canFire() {
+        return game!=null && game.trigger()!=null && cameraReady && !recovering &&
+                (game.drill ? game.active : !warmup.blocksFire());
+    }
 
     Hud(MainActivity activity) {
         super(activity);
@@ -225,6 +232,7 @@ final class Hud extends FrameLayout {
         }
         if (game != null && game.me.hp() > next.me.hp()) hurtAt = receivedAt;
         game = next;
+        if (next.active) warmup.activated();
         if (next.effect != null && next.effect.mine()) {
             flashAt = Game.clock();
             flash = next.effect;
@@ -535,7 +543,7 @@ final class Hud extends FrameLayout {
 
     private void combat(Canvas c, double now) {
         float x=w/2, y=h/2;
-        boolean locked = game.active && sight.damageZone(now) != Game.Zone.MISS;
+        boolean locked = game.active && !syncingAim() && sight.damageZone(now) != Game.Zone.MISS;
         boolean busy = game.me.reloading();
         int accent = locked ? MINT : WHITE;
         if (!game.drill) blaster.draw(c,x,h,h/448f,now,zoom>1);
@@ -578,15 +586,18 @@ final class Hud extends FrameLayout {
             label(c,game.me.ammo()+" / 6",62,h-38,17,WHITE);
             return;
         }
-        rescan.setVisibility(game.active && !busy && !sight.fresh(now) ? VISIBLE : GONE);
+        rescan.setVisibility(game.active && !busy && !syncingAim() && !sight.fresh(now) ? VISIBLE : GONE);
         if (busy) {
             rect(c,x-60,h-62,120,35,18,GLASS);
             label(c,"กำลังเติม",x,h-39,16,MINT);
+        } else if (syncingAim()) {
+            rect(c,x-70,h-62,140,35,18,GLASS);
+            label(c,"กำลังจับเป้า",x,h-39,16,WHITE);
         } else if (!game.active) {
             rect(c,x-116,h-62,232,35,18,GLASS);
             label(c,"ยกมือถือขึ้นทั้งสองเครื่อง",x,h-39,16,WHITE);
         }
         style(refill,"↻",0x60000000,WHITE,game.canReload());
-        style(fire,"ยิง",0x50000000,accent,game.trigger() != null && cameraReady);
+        style(fire,"ยิง",0x50000000,accent,canFire());
     }
 }

@@ -21,12 +21,14 @@ public class CrossplayTest implements RoomLink.Listener {
     public void update(Game state, double receivedAt) { events.add(state); }
     public void failed(String reason) { events.add(reason); }
 
-    private void next() throws Exception {
+    private void next() throws Exception { next(1); }
+
+    private void next(int revisions) throws Exception {
         Object value = events.poll(26, TimeUnit.SECONDS);
         if (value instanceof String reason) fail(reason);
         assertNotNull("No snapshot", value);
         Game state = (Game)value;
-        assertEquals(game == null ? 1 : game.revision + 1, state.revision);
+        assertEquals(game == null ? 1 : game.revision + revisions, state.revision);
         game = state;
     }
 
@@ -93,6 +95,25 @@ public class CrossplayTest implements RoomLink.Listener {
                 hp = Math.max(0,hp-zone.damage);
                 assertEquals(hp,game.friend.hp());
                 assertEquals(88,game.me.hp());
+                if (zone == Game.Zone.HEAD) {
+                    // Drop the test connection after both hit reports arrived. The
+                    // host advances once for the pause, once for the new snapshot.
+                    var socket = RoomLink.class.getDeclaredField("socket");
+                    socket.setAccessible(true);
+                    ((java.net.Socket)socket.get(link)).close();
+                    next(2);
+                    assertTrue(game.paused);
+                    assertFalse(game.active);
+                    assertEquals(50,game.friend.hp());
+                    assertEquals(88,game.me.hp());
+                    assertEquals(5,game.me.ammo());
+                    assertEquals(5,game.friend.ammo());
+                    act(Game.Action.RESUME,Game.Zone.MISS);
+                    assertFalse(game.paused);
+                    assertFalse(game.active);
+                    act(Game.Action.HELD,Game.Zone.MISS);
+                    assertTrue(game.active);
+                }
             }
             assertEquals(Game.Phase.FINISHED,game.phase);
             assertTrue(game.won);

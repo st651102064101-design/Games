@@ -24,7 +24,9 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
     // Include CameraX exposure and MediaPipe latency. A newer exposure must still
     // confirm the exact zone before the tap can become a hit.
     static final double FRAME_LIMIT = .25;
-    static final double CONFIRM_LIMIT = .34;
+    // Bound motion by exposure time, independently of processing latency.
+    static final double NEXT_EXPOSURE_LIMIT = .23;
+    static final double CONFIRM_LIMIT = NEXT_EXPOSURE_LIMIT + FRAME_LIMIT;
     static final Sight EMPTY = new Sight(Game.Zone.MISS,null,1,false,false,Double.NEGATIVE_INFINITY);
 
     boolean fresh(double now) {
@@ -32,6 +34,25 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
     }
 
     Game.Zone damageZone(double now) { return fresh(now) ? zone : Game.Zone.MISS; }
+
+    // Match the tracker's three-frame reacquisition. Count exposures, not UI ticks.
+    // Empty scenes must also unlock the trigger so a real miss can still be fired.
+    static final class Warmup {
+        private double last;
+        private int remaining;
+        private boolean awaitingRoom;
+        void restart(double now) { last=now; remaining=3; awaitingRoom=true; }
+        void activated() { if (!waiting()) awaitingRoom=false; }
+        boolean blocksFire() { return awaitingRoom; }
+        boolean waiting() { return remaining>0; }
+        void observe(Sight sight,double now) {
+            if (!waiting() || sight.capturedAt<=last || sight.capturedAt>now ||
+                    now-sight.capturedAt>FRAME_LIMIT) return;
+            if (sight.capturedAt-last>.48) remaining=3;
+            last=sight.capturedAt;
+            remaining--;
+        }
+    }
 
     static final class Grip {
         private double last = Double.NEGATIVE_INFINITY;
@@ -59,7 +80,8 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
             boolean eligible = active && shot.zone != Game.Zone.MISS && now-shot.time <= CONFIRM_LIMIT;
             if (eligible && sight.capturedAt <= shot.time) return null;
             pending.remove();
-            return eligible && sight.damageZone(now) == shot.zone ? shot.zone : Game.Zone.MISS;
+            return eligible && sight.capturedAt-shot.time <= NEXT_EXPOSURE_LIMIT &&
+                    sight.damageZone(now) == shot.zone ? shot.zone : Game.Zone.MISS;
         }
     }
 
