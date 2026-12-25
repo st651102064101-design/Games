@@ -32,6 +32,8 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private volatile boolean closed, place;
     private Anchor anchor;
     volatile Sample latest;
+    volatile float zoom = 1;
+    private int zoomUniform;
     record Sample(double at, boolean tracked, float[] eye, float[] matrix, float[] base,
                   float range, boolean anchored, float obstacle) {}
 
@@ -94,7 +96,7 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
         GLES20.glTexParameteri(EXTERNAL,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
         session.setCameraTextureName(textures[0]);
         int vertex = shader(GLES20.GL_VERTEX_SHADER,
-                "attribute vec2 xy, st; varying vec2 uv; void main(){ uv=st; gl_Position=vec4(xy,0.,1.); }");
+                "attribute vec2 xy, st; uniform float zoom; varying vec2 uv; void main(){ uv=st; gl_Position=vec4(xy*zoom,0.,1.); }");
         int fragment = shader(GLES20.GL_FRAGMENT_SHADER,
                 "#extension GL_OES_EGL_image_external : require\nprecision mediump float; " +
                 "uniform samplerExternalOES camera; varying vec2 uv; void main(){gl_FragColor=texture2D(camera,uv);}");
@@ -104,6 +106,7 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
         GLES20.glLinkProgram(program);
         GLES20.glDeleteShader(vertex);
         GLES20.glDeleteShader(fragment);
+        zoomUniform = GLES20.glGetUniformLocation(program,"zoom");
         xy = GLES20.glGetAttribLocation(program,"xy");
         st = GLES20.glGetAttribLocation(program,"st");
         GLES20.glUseProgram(program);
@@ -128,6 +131,7 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
                     QUAD,Coordinates2d.TEXTURE_NORMALIZED,tex);
             uv.put(tex).position(0);
             GLES20.glUseProgram(program);
+            GLES20.glUniform1f(zoomUniform,zoom);
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
             GLES20.glBindTexture(EXTERNAL,texture);
             GLES20.glVertexAttribPointer(xy,2,GLES20.GL_FLOAT,false,0,vertices);

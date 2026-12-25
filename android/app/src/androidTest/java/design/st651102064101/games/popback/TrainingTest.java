@@ -67,6 +67,8 @@ public class TrainingTest {
                 game.draw(canvas,720,360,Game.clock());
                 game.trigger(false);
                 assertEquals(25,game.round.health[1]);
+                game.zoom=1.5f;
+                game.draw(canvas,720,360,Game.clock());
                 game.trigger(false);
                 assertEquals(1,game.round.score);
                 assertEquals(4,game.round.ammo);

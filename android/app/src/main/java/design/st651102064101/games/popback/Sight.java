@@ -4,11 +4,14 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.PointF;
 import com.google.mediapipe.framework.image.BitmapImageBuilder;
+import com.google.mediapipe.framework.image.ByteBufferExtractor;
 import com.google.mediapipe.framework.image.MPImage;
 import com.google.mediapipe.tasks.components.containers.NormalizedLandmark;
 import com.google.mediapipe.tasks.core.BaseOptions;
 import com.google.mediapipe.tasks.vision.core.RunningMode;
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -119,35 +122,83 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
             }
             return Game.Zone.MISS;
         }
-        float[] shirt(Bitmap frame) {
-            float[] rgb = new float[3];
+        Clothing clothing(Bitmap frame) {
+            int[] shirt = new int[16];
             int count = 0;
             for (float f : new float[]{.43f,.54f,.65f,.76f}) {
                 for (float offset : new float[]{-.29f,-.15f,.15f,.29f}) {
                     float x = shoulder.x+f*(hips.x-shoulder.x)+offset*width;
                     float y = shoulder.y+f*(hips.y-shoulder.y);
-                    if (x < 0 || y < 0 || x >= 1 || y >= 1) continue;
-                    int pixel = frame.getPixel((int)(x*frame.getWidth()), (int)(y*frame.getHeight()));
-                    for (int i=0; i<3; i++) rgb[i] += (pixel >> (16-i*8)) & 255;
-                    count++;
+                    if (x < 0 || x >= 1 || y < 0 || y >= 1) continue;
+                    shirt[count++] = frame.getPixel((int)(x*frame.getWidth()), (int)(y*frame.getHeight()));
                 }
             }
             if (count < 8) return null;
-            for (int i=0; i<3; i++) rgb[i] /= count*255f;
-            return rgb;
+            int[] legs = new int[12];
+            int n = 0;
+            if (points[25] != null && points[26] != null) {
+                for (int i=0;i<2;i++) {
+                    PointF hip = points[23+i], knee = points[25+i];
+                    for (float f : new float[]{.16f,.25f,.34f}) {
+                        for (float offset : new float[]{-.04f,.04f}) {
+                            float x = hip.x+f*(knee.x-hip.x)+offset*width;
+                            float y = hip.y+f*(knee.y-hip.y);
+                            if (x < 0 || x >= 1 || y < 0 || y >= 1) continue;
+                            legs[n++] = frame.getPixel((int)(x*frame.getWidth()),(int)(y*frame.getHeight()));
+                        }
+                    }
+                }
+            }
+            return new Clothing(java.util.Arrays.copyOf(shirt,count),n>=10 ? java.util.Arrays.copyOf(legs,n) : null);
         }
     }
 
-    record Candidate(Pose pose, float[] color) {}
+    // Keep the mean and spread per RGB channel, never the pixels.
+    static final class Clothing {
+        private final float[] shirt, legs;
+        Clothing(int[] shirt, int[] legs) {
+            this.shirt = region(shirt);
+            this.legs = legs == null ? null : region(legs);
+        }
+        private static float[] region(int[] pixels) {
+            float[] result = new float[6];
+            for (int i=0;i<3;i++) {
+                double sum=0, squares=0;
+                for (int pixel : pixels) {
+                    double value = ((pixel >> (16-8*i)) & 255)/255.0;
+                    sum += value;
+                    squares += value*value;
+                }
+                double mean = sum/pixels.length;
+                result[i] = (float)mean;
+                result[3+i] = (float)Math.sqrt(Math.max(0,squares/pixels.length-mean*mean));
+            }
+            return result;
+        }
+        private static boolean close(float[] a,float[] b,double limit) {
+            double color=0, spread=0;
+            for (int i=0;i<3;i++) {
+                color += Math.pow(a[i]-b[i],2);
+                spread += Math.pow(a[i+3]-b[i+3],2);
+            }
+            return color < limit*limit && spread < .28*.28;
+        }
+        boolean matches(Clothing other, double limit) {
+            return close(shirt,other.shirt,limit) &&
+                    (legs == null || other.legs == null || close(legs,other.legs,.30));
+        }
+    }
+
+    record Candidate(Pose pose, Clothing clothing, boolean onPerson) {}
 
     static final class Tracker {
-        private float[] color;
+        private Clothing outfit;
         private Pose last;
         private double seen;
         private int streak;
         private boolean reacquiring;
         void resume(double time) {
-            if (color == null) return;
+            if (outfit == null) return;
             seen = time;
             reacquiring = true;
             streak = 0;
@@ -164,14 +215,13 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
                     if (!p.accepts(badge)) continue;
                 } else {
                     if (last == null || age > (reacquiring ? 5 : 2)) continue;
-                    double distance = 0;
-                    for (int i=0; i<3; i++) distance += Math.pow(color[i]-candidate.color[i],2);
-                    distance = Math.sqrt(distance);
+                    double limit = reacquiring ? .18 : (age < .48 ? .21 : .105);
+                    if (!outfit.matches(candidate.clothing,limit)) continue;
                     double travel = Math.hypot(p.shoulder.x-last.shoulder.x,(p.shoulder.y-last.shoulder.y)/p.aspect);
                     boolean recent = age < .48;
                     if (reacquiring) {
-                        if (people.size() != 1 || distance >= .18) continue;
-                    } else if (distance >= (recent ? .21 : .105) || p.width/last.width < .52 ||
+                        if (people.size() != 1) continue;
+                    } else if (p.width/last.width < .52 ||
                             p.width/last.width > 1.90 ||
                             travel >= Math.max(recent ? .13 : .24,last.width*(recent ? 1.1 : 1.5))) continue;
                 }
@@ -181,24 +231,24 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
             boolean crowded = people.size() > 1;
             if (matches != 1) {
                 streak = 0;
-                return new Sight(Game.Zone.MISS,null,1,color!=null,crowded,time);
+                return new Sight(Game.Zone.MISS,null,1,outfit!=null,crowded,time);
             }
             for (Candidate other : people) {
                 Pose p = other.pose;
                 if (other != best && (p.hit(.5f,.5f) != Game.Zone.MISS ||
                         Math.abs(p.shoulder.x-best.pose.shoulder.x) < Math.max(p.width,best.pose.width)*.95)) {
                     streak = 0;
-                    return new Sight(Game.Zone.MISS,null,1,color!=null,true,time);
+                    return new Sight(Game.Zone.MISS,null,1,outfit!=null,true,time);
                 }
             }
-            if (badge != null) { color = best.color; streak = 3; }
+            if (badge != null) { outfit = best.clothing; streak = 3; }
             else if (age > .48) streak = 0;
             seen = time;
             streak++;
             last = best.pose;
             if (streak < 3) return new Sight(Game.Zone.MISS,null,1,true,crowded,time);
             reacquiring = false;
-            return new Sight(last.hit(.5f,.5f),last.label(),last.aspect,true,false,time);
+            return new Sight(best.onPerson ? last.hit(.5f,.5f) : Game.Zone.MISS,last.label(),last.aspect,true,false,time);
         }
     }
 
@@ -212,7 +262,8 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
         Detector(Context context) {
             BaseOptions base = BaseOptions.builder().setModelAssetPath("pose.task").build();
             model = PoseLandmarker.createFromOptions(context, PoseLandmarker.PoseLandmarkerOptions.builder()
-                    .setBaseOptions(base).setNumPoses(3).setRunningMode(RunningMode.VIDEO).build());
+                    .setBaseOptions(base).setNumPoses(3).setRunningMode(RunningMode.VIDEO)
+                    .setOutputSegmentationMasks(true).build());
         }
 
         Sight detect(Bitmap frame, double capturedAt, PointF badge) {
@@ -222,29 +273,65 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
         Sight detect(Bitmap frame, double capturedAt, PointF badge, boolean singlePlayer) {
             lastTime = Math.max(lastTime + 1, (long)(capturedAt * 1000));
             try (MPImage image = new BitmapImageBuilder(frame).build()) {
-                List<List<NormalizedLandmark>> people = model.detectForVideo(image, lastTime).landmarks();
-                if (singlePlayer && people.size() > 1) {
-                    tracker.sample(List.of(),null,capturedAt);
-                    return new Sight(Game.Zone.MISS,null,1,false,true,capturedAt);
+                var result = model.detectForVideo(image,lastTime);
+                var masks = result.segmentationMasks().orElse(List.of());
+                try {
+                    return track(frame,capturedAt,badge,singlePlayer,result.landmarks(),masks);
+                } finally {
+                    for (MPImage mask:masks) mask.close();
                 }
-                List<Candidate> candidates = new ArrayList<>();
-                for (List<NormalizedLandmark> landmarks : people) {
-                    PointF[] points = new PointF[landmarks.size()];
-                    for (int i=0; i<landmarks.size(); i++) {
-                        NormalizedLandmark p = landmarks.get(i);
-                        if (p.visibility().orElse(0f) >= .32f && p.presence().orElse(0f) >= .32f)
-                            points[i] = new PointF(p.x(),p.y());
-                    }
-                    if (points[11] == null || points[12] == null) continue;
-                    Pose pose = new Pose(points,(float)frame.getWidth()/frame.getHeight());
-                    if (!pose.valid()) continue;
-                    float[] color = pose.shirt(frame);
-                    if (color != null) candidates.add(new Candidate(pose,color));
-                }
-                if (people.size() > 1 && people.size() != candidates.size())
-                    return new Sight(Game.Zone.MISS,null,1,false,true,capturedAt);
-                return tracker.sample(candidates,badge,capturedAt);
             }
+        }
+
+        // PoseLandmarker gives one float mask for each pose, in detection order.
+        static boolean coversCenter(FloatBuffer values, int w, int h) {
+            if (w < 3 || h < 3 || (long)w*h > values.limit()) return false;
+            int center = h/2*w+w/2;
+            if (!(values.get(center) >= .65f)) return false;
+            int step = Math.max(1,Math.min(w,h)/240), votes = 0;
+            for (int x=-1; x<=1; x++) {
+                for (int y=-1; y<=1; y++) {
+                    if (values.get(center+(x+y*w)*step) >= .65f) votes++;
+                }
+            }
+            return votes >= 5;
+        }
+
+        private static boolean coversCenter(MPImage mask) {
+            if (mask.getContainedImageProperties().get(0).getImageFormat() != MPImage.IMAGE_FORMAT_VEC32F1)
+                return false;
+            var values = ByteBufferExtractor.extract(mask).order(ByteOrder.nativeOrder()).asFloatBuffer();
+            return coversCenter(values,mask.getWidth(),mask.getHeight());
+        }
+
+        private Sight track(Bitmap frame,double capturedAt,PointF badge,boolean singlePlayer,
+                            List<List<NormalizedLandmark>> people,List<MPImage> masks) {
+            if (singlePlayer && people.size() > 1) {
+                tracker.sample(List.of(),null,capturedAt);
+                return new Sight(Game.Zone.MISS,null,1,false,true,capturedAt);
+            }
+            List<Candidate> candidates = new ArrayList<>();
+            for (int index=0;index<people.size();index++) {
+                var landmarks = people.get(index);
+                PointF[] points = new PointF[landmarks.size()];
+                for (int i=0; i<landmarks.size(); i++) {
+                    NormalizedLandmark p = landmarks.get(i);
+                    if (p.visibility().orElse(0f) >= .32f && p.presence().orElse(0f) >= .32f)
+                        points[i] = new PointF(p.x(),p.y());
+                }
+                if (points[11] == null || points[12] == null) continue;
+                Pose pose = new Pose(points,(float)frame.getWidth()/frame.getHeight());
+                if (!pose.valid()) continue;
+                Clothing outfit = pose.clothing(frame);
+                if (outfit == null) continue;
+                boolean onPerson = people.size() == masks.size() && coversCenter(masks.get(index));
+                candidates.add(new Candidate(pose,outfit,onPerson));
+            }
+            if (people.size() > 1 && people.size() != candidates.size()) {
+                tracker.sample(List.of(),null,capturedAt);
+                return new Sight(Game.Zone.MISS,null,1,false,true,capturedAt);
+            }
+            return tracker.sample(candidates,badge,capturedAt);
         }
 
         @Override public void close() { model.close(); }

@@ -34,7 +34,8 @@ final class Hud extends FrameLayout {
     private final MainActivity owner;
     private final Blaster blaster;
     private final Button primary, close, mute, fire, refill, guide, credits, rescan, training;
-    private final Button create, pause, torch, resume, quit;
+    private final Button create, pause, torch, resume, quit, aim;
+    private float zoom = 1;
     private final CombatOverlay overlay = new CombatOverlay();
     boolean lit, recovering;
     private Practice practice;
@@ -73,6 +74,7 @@ final class Hud extends FrameLayout {
             if (practice != null) practice.trigger(false);
             else if (game != null) owner.submit(game.trigger());
         });
+        aim = button("เล็ง",() -> setZoom(zoom == 1 ? 1.5f : 1));
         refill = button("เติมกระสุน", () -> {
             if (practice != null) practice.trigger(true);
             else if (game != null && game.canReload()) owner.submit(Game.Action.RELOAD);
@@ -102,6 +104,17 @@ final class Hud extends FrameLayout {
         addView(portrait);
         show(Screen.HOME);
     }
+
+    private void setZoom(float value) {
+        if (value == zoom) return;
+        zoom = value;
+        owner.zoom(value);
+        if (practice != null) practice.zoom = value;
+        aim.setContentDescription(value == 1 ? "เล็งขยาย 1.5 เท่า" : "กลับมุมปกติ");
+        invalidate();
+    }
+
+    void resetAim() { setZoom(1); }
 
     void pauseTraining() {
         if (practice != null && practice.playing() && !practice.counting()) practice.paused = true;
@@ -156,7 +169,7 @@ final class Hud extends FrameLayout {
         shape.setCornerRadius((button == primary || button == create || button == training || button == resume || button == mute ? 15 : 60) * unit);
         shape.setColor(fill);
         shape.setStroke(Math.round((button == fire ? 2.5f : 1)*unit),
-                button == fire || button == pause || button == torch || button == refill ? color : 0x44ffffff);
+                button == fire || button == pause || button == torch || button == aim || button == refill ? color : 0x44ffffff);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x558acaff), shape, null));
         button.setText(label);
         if (button == primary || button == fire || button == training || button == mute) button.setContentDescription(label);
@@ -172,6 +185,7 @@ final class Hud extends FrameLayout {
 
     void show(Screen next) {
         screen = next;
+        if (next != Screen.ARENA && next != Screen.PRACTICE) resetAim();
         if (next == Screen.HOME) {
             overlay.clear();
             hurtAt = -10;
@@ -277,6 +291,7 @@ final class Hud extends FrameLayout {
         place(resume,w/2,h/2-22,228,49,17);
         place(mute,w/2,h/2+36,228,49,17);
         place(quit,w/2,h/2+94,228,46,17);
+        aim.setVisibility(live ? VISIBLE : GONE);
         fire.setVisibility(live ? VISIBLE : GONE);
         refill.setVisibility(live ? VISIBLE : GONE);
         place(primary, home ? column : w/2, h/2+(home ? 0 : solo ? 37 : 83), 240, 51, 17);
@@ -286,7 +301,8 @@ final class Hud extends FrameLayout {
         place(rescan,w/2,h-45,184,48,16);
         style(rescan,"สแกนเพื่อนใหม่",GLASS,WHITE,true);
         place(fire, w-94, h-71, 88, 88, 22);
-        place(refill, 86, h-71, 72, 72, 30);
+        place(aim, 86, h-71, 76, 76, 20);
+        place(refill, 163, h-71, 52, 52, 24);
         style(close, "×", GLASS, WHITE, true);
     }
 
@@ -338,15 +354,22 @@ final class Hud extends FrameLayout {
                 game != null && game.phase == Game.Phase.LIVE && !game.scanning();
         boolean paused = live && (solo ? practice.paused : game.paused);
         boolean drill = !solo && game != null && game.drill;
+        boolean play = live && !paused && !recovering && !drill;
+        if (!play) resetAim();
+        aim.setVisibility(play ? VISIBLE : GONE);
         if ((live && !drill) || recovering || solo) {
             close.setVisibility(recovering || (solo && !practice.playing()) ? VISIBLE : GONE);
-            boolean play = live && !paused && !recovering && !drill;
             fire.setVisibility(play ? VISIBLE : GONE);
             refill.setVisibility(play ? VISIBLE : GONE);
             if (!play) rescan.setVisibility(GONE);
             pause.setVisibility(play ? VISIBLE : GONE);
             torch.setVisibility(play ? VISIBLE : GONE);
             if (play) {
+                style(aim,zoom > 1 ? "1.5×" : "เล็ง",zoom > 1 ? MINT : 0x55000000,zoom > 1 ? INK : WHITE,true);
+                if (zoom > 1) {
+                    ink(0xbbffffff,1.5f);
+                    c.drawCircle(w/2,h/2,39,p);
+                }
                 style(pause,"Ⅱ",0x55000000,WHITE,true);
                 style(torch,"",0x55000000,lit ? MINT : WHITE,owner.hasTorch());
                 torch.setContentDescription(lit ? "ปิดไฟฉาย" : "เปิดไฟฉาย");
@@ -506,7 +529,7 @@ final class Hud extends FrameLayout {
                 label(c,"หันกล้องหาเพื่อน • แตะหนึ่งครั้งยิงหนึ่งนัด",x,y-44,16,WHITE);
                 label(c,"หัว 50     ตัว 25     แขน 15     ขา 12",x,y-18,16,WHITE);
             }
-            if (ended) overlay.effects(c,w,h,now,hurtAt);
+            if (ended) overlay.effects(c,w,h,now,hurtAt,zoom);
             boolean ready = game.friend.ready();
             label(c,ready ? "เพื่อนพร้อมแล้ว" : "กำลังรอเพื่อน",x,y+26,15,ready ? MINT : PALE);
             style(primary,!cameraReady ? "เปิดกล้อง…" : game.me.ready() ? "รออีกเครื่อง" : ended ? "เล่นอีก" : "พร้อม",
@@ -520,11 +543,11 @@ final class Hud extends FrameLayout {
         boolean busy = game.me.reloading();
         int accent = locked ? MINT : WHITE;
         if (!game.drill) blaster.draw(c,x,h,h/448f,now);
-        overlay.effects(c,w,h,now,hurtAt);
+        overlay.effects(c,w,h,now,hurtAt,zoom);
         if (!game.drill) overlay.bars(c,w,h,game.me.hp(),game.me.ammo(),
                 (int)Math.max(0,(game.paused ? game.pausedAt : now+offset)-game.beginAt),-1);
         if (game.active && sight.fresh(now)) {
-            float height = Math.max(h,w/sight.aspect());
+            float height = zoom*Math.max(h,w/sight.aspect());
             float left = x+(sight.label().x-.5f)*height*sight.aspect();
             float top = y+(sight.label().y-.5f)*height;
             if (left >= 0 && left <= w && top <= h) {

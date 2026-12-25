@@ -256,6 +256,13 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         if (!muted) audio.play(tag,.68f,.68f,1,0,1);
     }
 
+    void zoom(float factor) {
+        // Magnify the displayed image only. The analysis frame stays uncropped.
+        preview.setScaleX(factor);
+        preview.setScaleY(factor);
+        if (floor != null) floor.zoom = factor;
+    }
+
     boolean hasTorch() {
         return floor != null ? getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)
                 : lens != null && lens.hasTorch();
@@ -307,6 +314,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         shots.clear();
         drill.reset();
         held = false;
+        hud.resetAim();
         hud.sight = Sight.EMPTY;
         hud.cameraReady = false;
     }

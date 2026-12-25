@@ -78,6 +78,15 @@ public class HudTest {
                     hud.install(state("live"),Game.clock());
                     hud.sight = new Sight(Game.Zone.TORSO,new android.graphics.PointF(.5f,.23f),2f,true,false,Game.clock());
                     render(hud,"live","ยิง",true);
+                    Button aim = null;
+                    for (int i=0;i<hud.getChildCount();i++)
+                        if (hud.getChildAt(i) instanceof Button b && "เล็ง".contentEquals(b.getText())) aim=b;
+                    assertNotNull(aim);
+                    assertTrue(aim.performClick());
+                    hud.sight = new Sight(Game.Zone.TORSO,new android.graphics.PointF(.55f,.35f),2f,true,false,Game.clock());
+                    render(hud,"zoom","1.5×",true);
+                    assertTrue(aim.performClick());
+                    render(hud,"wide","เล็ง",true);
                     Referee referee = new Referee();
                     for (Game.Action action:new Game.Action[]{Game.Action.VERIFIED,Game.Action.READY,Game.Action.HELD}) {
                         double time = action == Game.Action.HELD ? 6 : 0;
@@ -91,8 +100,10 @@ public class HudTest {
                     hud.install(new Game(referee.tick(6.2)),Game.clock());
                     hud.sight = new Sight(Game.Zone.TORSO,new android.graphics.PointF(.5f,.23f),2f,true,false,Game.clock());
                     render(hud,"hit","ยิง",true);
+                    aim.performClick();
                     hud.install(new Game(referee.apply(true,Game.Action.PAUSE,Game.Zone.MISS,6.21)),Game.clock());
                     render(hud,"paused","เล่นต่อ",true);
+                    assertEquals(View.GONE,aim.getVisibility());
                     hud.connection(true);
                     render(hud,"reconnecting","×",true);
                     hud.connection(false);

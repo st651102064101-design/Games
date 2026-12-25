@@ -15,6 +15,7 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private let queue = DispatchQueue(label: "popback.frames", qos: .userInitiated)
     private let output = AVCaptureVideoDataOutput()
     private let body = VNDetectHumanBodyPoseRequest()
+    private let mask = PersonMask.request()
     private let barcode = VNDetectBarcodesRequest()
     private var mode = Mode.idle
     private var configured = false
@@ -149,7 +150,9 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
         let now = GameClock.now
-        guard mode != .idle, now - lastFrame >= 0.075,
+        let thermal = ProcessInfo.processInfo.thermalState
+        let interval = (mode == .scan || thermal == .serious || thermal == .critical) ? 0.075 : 0.049
+        guard mode != .idle, now - lastFrame >= interval,
               let pixels = CMSampleBufferGetImageBuffer(sample) else { return }
         if waitingForFrame {
             waitingForFrame = false
@@ -189,20 +192,29 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                 badge = CGPoint(x:box.midX, y:1-box.midY)
             }
             let width = CVPixelBufferGetWidth(pixels), height = CVPixelBufferGetHeight(pixels)
+            let observations = body.results ?? []
+            let poses = observations.compactMap { Pose($0,aspect:CGFloat(width)/CGFloat(height)) }.filter { $0.valid }
+            // Use the same image handler and the same exposure as the pose.
+            // A segmentation failure can never turn an unconfirmed shot into a hit.
+            var onPerson = false
+            if poses.contains(where: { $0.hit() != .miss }),
+               (try? handler.perform([mask])) != nil {
+                onPerson = PersonMask.coversCenter(mask.results?.first?.pixelBuffer)
+            }
             let stride = CVPixelBufferGetBytesPerRow(pixels)
             guard CVPixelBufferLockBaseAddress(pixels, .readOnly) == kCVReturnSuccess else { return }
             defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
             guard let base = CVPixelBufferGetBaseAddress(pixels)?.assumingMemoryBound(to: UInt8.self) else { return }
-            let people: [Candidate] = (body.results ?? []).compactMap { person in
-                let pose = Pose(person, aspect:CGFloat(width)/CGFloat(height))
-                guard let pose, pose.valid, let color = pose.shirt({ x,y in
+            let people: [Candidate] = poses.compactMap { pose in
+                guard let clothing = pose.clothing({ x,y in
                     guard x >= 0, x < 1, y >= 0, y < 1 else { return nil }
                     let i = Int(y*CGFloat(height))*stride + Int(x*CGFloat(width))*4
                     return SIMD3(Float(base[i+2]),Float(base[i+1]),Float(base[i])) / 255
                 }) else { return nil }
-                return Candidate(pose:pose,color:color)
+                return Candidate(pose:pose,clothing:clothing,onPerson:onPerson)
             }
-            if people.count < (body.results?.count ?? 0) && (body.results?.count ?? 0) > 1 {
+            if people.count < observations.count && observations.count > 1 {
+                _ = tracker.sample([],badge:nil,at:captured)
                 result = Sight(crowded:true, capturedAt:captured)
             } else {
                 result = tracker.sample(people, badge:badge, at:captured)

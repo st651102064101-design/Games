@@ -297,19 +297,19 @@ function trigger(label,col,age,active) {
   hand(x-2,y+9,age)
 }
 function reloadButton(ammo,age,focus) {
-  const x=120,y=231,busy=age>=0 && age<.90
+  const x=163,y=231,busy=age>=0 && age<.90
+  disc(86,y,38,'#071920ea',white,1.5)
+  text('เล็ง',86,y+6,20,white)
   group(x,y,()=>{
     if(focus) glow(0,0,80,'#62ffdf63')
     disc(0,0,38,'#071920ea',focus?mint:'#54808a',focus?3:1.7)
     const col=focus?mint:white
     if(busy) arc(0,0,30,-Math.PI/2,-Math.PI/2+tau*age/.9,mint,4)
     else {
-      arc(0,-7,12,-1.04,3.98,col,3)
-      draw('M-13 -12 L-8 -21 L-2 -13 Z',col)
-      text('เติม',0,24,16,col)
+      arc(0,0,15,-1.04,3.98,col,3.5)
+      draw('M-16 -6 L-10 -17 L-3 -6 Z',col)
     }
-  })
-
+  },.69)
 }
 function beam(x,y,ex,ey,t,col) {
   if(t<0||t>.32)return

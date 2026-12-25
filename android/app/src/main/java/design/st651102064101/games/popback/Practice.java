@@ -32,6 +32,7 @@ final class Practice {
     private double last, hurt = -10, flash = -10;
     private boolean tracked, canPlace;
     boolean paused;
+    float zoom = 1;
     final CombatOverlay overlay = new CombatOverlay();
     boolean counting() { return playing() && round.elapsed < 0; }
     TrainingRound round;
@@ -163,7 +164,7 @@ final class Practice {
             return;
         }
         if (round.finished()) {
-            overlay.effects(c,w,h,now,hurt);
+            overlay.effects(c,w,h,now,hurt,zoom);
             label(c,round.score+" คะแนน",x,y-12,24,Hud.MINT);
             return;
         }
@@ -191,12 +192,12 @@ final class Practice {
                 Matrix.multiplyMV(projected,0,s.matrix(),0,bots[i],0);
                 float depth = projected[3];
                 if (depth <= .1f) continue;
-                float dx = x*projected[0]/depth, dy = -y*projected[1]/depth;
-                float scale = focal/depth;
+                float dx = zoom*x*projected[0]/depth, dy = -zoom*y*projected[1]/depth;
+                float scale = zoom*focal/depth;
                 if (Math.abs(dx) < x && Math.abs(dy) < y) visible = true;
                 if (depth < nearest && depth < s.obstacle()+.12f && Math.hypot(dx,dy) <= .155f*scale) {
                     target = i;
-                    hitX = (x+dx)/w; hitY = (y+dy)/h;
+                    hitX = (x+dx/zoom)/w; hitY = (y+dy/zoom)/h;
                     nearest = depth;
                 }
                 drone(c,x+dx,y+dy,scale*.0047f,i);
@@ -212,8 +213,8 @@ final class Practice {
                 projectile[3]=1;
                 Matrix.multiplyMV(projected,0,s.matrix(),0,projectile,0);
                 if (projected[3] > .075f) {
-                    float px=x+x*projected[0]/projected[3], py=y-y*projected[1]/projected[3];
-                    float r=Math.min(64,.027f*focal/projected[3]);
+                    float px=x+zoom*x*projected[0]/projected[3], py=y-zoom*y*projected[1]/projected[3];
+                    float r=Math.min(64,.027f*zoom*focal/projected[3]);
                     fill(0x77ff5800); c.drawCircle(px,py,1.6f*r,paint);
                     fill(Hud.ORANGE); c.drawCircle(px,py,r,paint);
                     fill(Color.WHITE); c.drawCircle(px,py,.58f*r,paint);
@@ -222,7 +223,7 @@ final class Practice {
         }
         last = now;
         blaster.draw(c,x,h,h/448f,now);
-        overlay.effects(c,w,h,now,hurt);
+        overlay.effects(c,w,h,now,hurt,zoom);
         overlay.bars(c,w,h,round.hp,round.ammo,(int)Math.ceil(TrainingRound.LENGTH-round.elapsed),round.score);
         if (!tracked) label(c,"ส่องพื้นเดิม",x,h-50,16,Hud.MINT);
         else if (round.refill > 0) label(c,"กำลังเติม",x,y+66,16,Hud.MINT);

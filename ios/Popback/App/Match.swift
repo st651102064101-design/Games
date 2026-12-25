@@ -17,6 +17,8 @@ final class Match: ObservableObject {
     @Published var sound = true
     @Published var recovering = false
     @Published var torch = false
+    @Published var aiming = false
+    var zoom: CGFloat { aiming ? 1.5 : 1 }
     @Published var numbers: [DamageNumber] = []
     var solo = false
     private var tag: AVAudioPlayer?
@@ -76,6 +78,7 @@ final class Match: ObservableObject {
         }
         link.interrupted = { [weak self] in
             guard let self else { return }
+            self.aiming = false
             self.recovering = true
             self.shots = ShotQueue()
             self.held = false
@@ -99,6 +102,7 @@ final class Match: ObservableObject {
         camera.onInterrupted = { [weak self] in
             guard let self else { return }
             self.setTorch(false)
+            self.aiming = false
             self.submit(.pause)
             self.shots = ShotQueue()
             self.held = false
@@ -194,6 +198,7 @@ final class Match: ObservableObject {
     func leave() {
         setTorch(false)
         recovering = false
+        aiming = false
         numbers = []
         solo = false
         confirmLeave = false
@@ -292,7 +297,10 @@ final class Match: ObservableObject {
         if state.duel.drill && game.scanning != nil && state.duel.scanning == nil {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         }
-        if state.duel.paused || state.duel.phase == .finished { setTorch(false) }
+        if state.duel.paused || state.duel.phase != .live || state.duel.scanning != nil {
+            aiming = false
+            setTorch(false)
+        }
         if state.duel.round == game.round {
             let count = game[side.other].hits.count
             for loss in state.duel[side.other].hits.dropFirst(count) {

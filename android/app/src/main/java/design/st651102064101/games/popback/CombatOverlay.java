@@ -19,7 +19,7 @@ final class CombatOverlay {
     }
     void clear() { numbers.clear(); }
 
-    void effects(Canvas c,float w,float h,double now,double hurtAt) {
+    void effects(Canvas c,float w,float h,double now,double hurtAt,float zoom) {
         double age = now-hurtAt;
         if (age >= 0 && age < .68) {
             p.setStyle(Paint.Style.FILL);
@@ -33,8 +33,8 @@ final class CombatOverlay {
         for (Number n:numbers) {
             float elapsed = (float)(now-n.at);
             if (elapsed < 0 || elapsed >= .85) continue;
-            float x = Math.max(45,Math.min(w-45,n.x*w+(n.lane==0 ? 44 : n.lane==1 ? -44 : 68)));
-            float y = Math.max(38,n.y*h-24-81*elapsed-n.lane*13);
+            float x = Math.max(45,Math.min(w-45,(.5f+(n.x-.5f)*zoom)*w+(n.lane==0 ? 44 : n.lane==1 ? -44 : 68)));
+            float y = Math.max(38,(.5f+(n.y-.5f)*zoom)*h-24-81*elapsed-n.lane*13);
             int alpha = Math.min(255,(int)((.85f-elapsed)*1020));
             p.setTextSize(34*(1+.23f*Math.max(0,1-elapsed*5)));
             p.setColor(Color.BLACK);

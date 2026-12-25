@@ -28,7 +28,12 @@ struct VisionCheck {
         let source = CGImageSourceCreateWithURL(file as CFURL, nil)!
         let frame = CGImageSourceCreateImageAtIndex(source, 0, nil)!
         let poses = VNDetectHumanBodyPoseRequest()
-        try VNImageRequestHandler(cgImage: frame, orientation: .up).perform([poses])
+        let handler = VNImageRequestHandler(cgImage:frame,orientation:.up)
+        let mask = PersonMask.request()
+        try handler.perform([poses])
+        try handler.perform([mask])
+        precondition(PersonMask.coversCenter(mask.results?.first?.pixelBuffer))
+        print("PASS: Vision person segmentation agrees with center of test image")
         guard poses.results?.count == 1, let pose = poses.results?.first else {
             fatalError("Expect one centered test player")
         }

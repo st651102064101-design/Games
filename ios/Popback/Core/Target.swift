@@ -68,24 +68,81 @@ struct Pose {
         return .miss
     }
 
-    // Sample clothing only, away from the hands and the phone at chest height.
-    func shirt(_ read: (CGFloat, CGFloat) -> SIMD3<Float>?) -> SIMD3<Float>? {
-        var total = SIMD3<Float>.zero
-        var count: Float = 0
+    // Avoid the phone in the middle of the chest. Use the upper legs only if
+    // the camera can see both thighs. Do not infer their colors from a crop.
+    func clothing(_ read: (CGFloat, CGFloat) -> SIMD3<Float>?) -> Clothing? {
+        var shirt: [SIMD3<Float>] = []
         for f: CGFloat in [0.43,0.54,0.65,0.76] {
             for offset: CGFloat in [-0.29,-0.15,0.15,0.29] {
                 let x = shoulder.x + f*(hips.x-shoulder.x) + offset*width
                 let y = shoulder.y + f*(hips.y-shoulder.y)
-                if let color = read(x,y) { total += color; count += 1 }
+                if let color = read(x,y) { shirt.append(color) }
             }
         }
-        return count >= 8 ? total/count : nil
+        guard shirt.count >= 8 else { return nil }
+        var legs: [SIMD3<Float>] = []
+        if let leftHip, let leftKnee, let rightHip, let rightKnee {
+            for (hip,knee) in [(leftHip,leftKnee),(rightHip,rightKnee)] {
+                for f: CGFloat in [0.16,0.25,0.34] {
+                    let y = hip.y + f*(knee.y-hip.y)
+                    for offset: CGFloat in [-0.04,0.04] {
+                        let x = hip.x + f*(knee.x-hip.x) + offset*width
+                        if let color = read(x,y) { legs.append(color) }
+                    }
+                }
+            }
+        }
+        return Clothing(shirt:shirt,legs:legs.count >= 10 ? legs : [])
+    }
+}
+
+// Only compact color statistics survive the frame. Mean plus channel spread
+// distinguishes solid fabric from two-tone fabric with the same average.
+struct Clothing {
+    private struct Region {
+        let mean, spread: SIMD3<Float>
+        init(_ samples: [SIMD3<Float>]) {
+            let rgb = samples.reduce(SIMD3<Float>.zero,+) / Float(samples.count)
+            mean = rgb
+            var variance = SIMD3<Float>.zero
+            for sample in samples { variance += (sample-rgb)*(sample-rgb) }
+            spread = (variance / Float(samples.count)).squareRoot()
+        }
+        func matches(_ other: Region, limit: Float) -> Bool {
+            let delta = mean - other.mean, variation = spread - other.spread
+            return (delta*delta).sum() < limit*limit && (variation*variation).sum() < 0.28*0.28
+        }
+    }
+    private let shirt: Region
+    private let legs: Region?
+    init(shirt: [SIMD3<Float>], legs: [SIMD3<Float>] = []) {
+        self.shirt = Region(shirt)
+        self.legs = legs.isEmpty ? nil : Region(legs)
+    }
+    func matches(_ other: Clothing, limit: Float) -> Bool {
+        guard shirt.matches(other.shirt,limit:limit) else { return false }
+        if let legs, let second = other.legs { return legs.matches(second,limit:0.30) }
+        return true
+    }
+}
+
+enum PersonMask {
+    // Require the center and a majority of its neighborhood in this same frame.
+    static func coversCenter(width: Int, height: Int, read: (Int,Int) -> Float) -> Bool {
+        guard width >= 3, height >= 3, read(width/2,height/2) >= 0.65 else { return false }
+        var votes = 0
+        let step = max(1,min(width,height)/240)
+        for x in -1...1 {
+            for y in -1...1 where read(width/2+x*step,height/2+y*step) >= 0.65 { votes += 1 }
+        }
+        return votes >= 5
     }
 }
 
 struct Candidate {
     let pose: Pose
-    let color: SIMD3<Float>
+    let clothing: Clothing
+    let onPerson: Bool
 }
 
 struct Sight: Equatable {
@@ -101,9 +158,9 @@ struct Sight: Equatable {
     }
     func damageZone(_ now: Double) -> HitZone { fresh(now) ? zone : .miss }
 
-    func screenPoint(_ size: CGSize) -> CGPoint? {
+    func screenPoint(_ size: CGSize, zoom: CGFloat = 1) -> CGPoint? {
         guard let p = label else { return nil }
-        let h = max(size.height,size.width/aspect)
+        let h = max(size.height,size.width/aspect) * zoom
         let x = size.width/2 + (p.x-0.5)*h*aspect
         let y = size.height/2 + (p.y-0.5)*h
         guard x >= 0, x <= size.width, y <= size.height else { return nil }
@@ -145,7 +202,7 @@ struct ShotQueue {
 
 // A room-specific badge enrolls a pose. No face templates or camera frames leave the phone.
 struct RivalTracker {
-    private var color: SIMD3<Float>?
+    private var outfit: Clothing?
     private var last: Pose?
     private var seen = -Double.infinity
     private var streak = 0
@@ -154,7 +211,7 @@ struct RivalTracker {
     // When showing our own QR, the rear camera points away from the other player.
     // Allow a fresh position after turning the phone back, but keep the enrolled shirt.
     mutating func resume(at time: Double) {
-        guard color != nil else { return }
+        guard outfit != nil else { return }
         seen = time
         reacquiring = true
         streak = 0
@@ -162,30 +219,25 @@ struct RivalTracker {
 
     mutating func sample(_ people: [Candidate], badge: CGPoint?, at time: Double) -> Sight {
         let candidates = people.filter { $0.pose.valid }
-        var sight = Sight(verified:color != nil, crowded:people.count > 1, capturedAt:time)
+        var sight = Sight(verified:outfit != nil, crowded:people.count > 1, capturedAt:time)
         var best: Int?
         if let badge {
             let matches = candidates.indices.filter { candidates[$0].pose.acceptsBadge(badge) }
             if matches.count == 1 {
                 best = matches[0]
-                color = candidates[matches[0]].color
-                streak = 3
             }
-        } else if let color, let last {
+        } else if let outfit, let last {
             let age = time - seen
             guard age <= (reacquiring ? 5 : 2) else { streak = 0; return sight }
             let matches = candidates.indices.filter { i in
                 let candidate = candidates[i]
                 let p = candidate.pose
-                let delta = candidate.color-color
-                let colorDistance = sqrt(delta.x*delta.x+delta.y*delta.y+delta.z*delta.z)
-                let travel = hypot(p.shoulder.x-last.shoulder.x,(p.shoulder.y-last.shoulder.y)/p.aspect)
-                if reacquiring {
-                    return candidates.count == 1 && colorDistance < 0.18
-                }
                 let recent = age < 0.48
-                return colorDistance < (recent ? 0.21 : 0.105) &&
-                    travel < max(recent ? 0.13 : 0.24, last.width*(recent ? 1.1 : 1.5)) &&
+                let limit: Float = reacquiring ? 0.18 : (recent ? 0.21 : 0.105)
+                guard outfit.matches(candidate.clothing,limit:limit) else { return false }
+                let travel = hypot(p.shoulder.x-last.shoulder.x,(p.shoulder.y-last.shoulder.y)/p.aspect)
+                if reacquiring { return candidates.count == 1 }
+                return travel < max(recent ? 0.13 : 0.24, last.width*(recent ? 1.1 : 1.5)) &&
                     (0.52...1.90).contains(p.width/last.width)
             }
             if matches.count == 1 { best = matches[0] }
@@ -197,11 +249,13 @@ struct RivalTracker {
             return i != best && (other.hit() != .miss ||
                 abs(other.shoulder.x-p.shoulder.x) < max(p.width, other.width)*0.95)
         }) {
-            if badge != nil { color = nil }
             streak = 0
             return sight
         }
-        if badge == nil && time-seen > 0.48 { streak = 0 }
+        if badge != nil {
+            outfit = candidates[best].clothing
+            streak = 3
+        } else if time-seen > 0.48 { streak = 0 }
         seen = time
         last = p
         streak += 1
@@ -211,13 +265,33 @@ struct RivalTracker {
         sight.crowded = false
         sight.label = p.label
         sight.aspect = p.aspect
-        sight.zone = p.hit()
+        sight.zone = candidates[best].onPerson ? p.hit() : .miss
         return sight
     }
 }
 
 #if canImport(Vision)
 import Vision
+
+extension PersonMask {
+    static func request() -> VNGeneratePersonSegmentationRequest {
+        let request = VNGeneratePersonSegmentationRequest()
+        request.qualityLevel = .fast
+        request.outputPixelFormat = kCVPixelFormatType_OneComponent8
+        return request
+    }
+
+    static func coversCenter(_ pixels: CVPixelBuffer?) -> Bool {
+        guard let pixels, CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_OneComponent8,
+              CVPixelBufferLockBaseAddress(pixels,.readOnly) == kCVReturnSuccess else { return false }
+        defer { CVPixelBufferUnlockBaseAddress(pixels,.readOnly) }
+        guard let bytes = CVPixelBufferGetBaseAddress(pixels)?.assumingMemoryBound(to:UInt8.self) else { return false }
+        let stride = CVPixelBufferGetBytesPerRow(pixels)
+        return coversCenter(width:CVPixelBufferGetWidth(pixels),height:CVPixelBufferGetHeight(pixels)) {
+            x,y in Float(bytes[y*stride+x])/255
+        }
+    }
+}
 
 extension Pose {
     init?(_ person: VNHumanBodyPoseObservation, aspect: CGFloat) {

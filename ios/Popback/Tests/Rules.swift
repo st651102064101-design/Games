@@ -184,8 +184,34 @@ struct Rules {
         partialPose.nose = nil
         precondition(partialPose.hit() == .miss)
         var tracker = RivalTracker()
-        let rival = Candidate(pose:pose,color:[1,0,0])
-        let stranger = Candidate(pose:pose,color:[0,0,1])
+        let rival = Candidate(pose:pose,clothing:Clothing(shirt:[[1,0,0]]),onPerson:true)
+        let stranger = Candidate(pose:pose,clothing:Clothing(shirt:[[0,0,1]]),onPerson:true)
+        let uniform = Clothing(shirt:[[0,0,0],[1,1,1]],legs:[[0,0,1]])
+        let grey = Clothing(shirt:[[0.5,0.5,0.5]],legs:[[0,0,1]])
+        let otherLegs = Clothing(shirt:[[1,1,1],[0,0,0]],legs:[[1,0,0]])
+        let match = Candidate(pose:pose,clothing:uniform,onPerson:true)
+        var cover = RivalTracker()
+        precondition(cover.sample([match],badge:pose.shoulder,at:1).zone == .torso)
+        let blocked = Candidate(pose:pose,clothing:uniform,onPerson:false)
+        let behind = cover.sample([blocked],badge:nil,at:1.1)
+        precondition(behind.verified && behind.damageZone(1.1) == .miss)
+        for look in [grey, otherLegs] {
+            let passer = Candidate(pose:pose,clothing:look,onPerson:true)
+            for at in [1.2,1.3,1.4] {
+                precondition(cover.sample([passer],badge:nil,at:at).zone == .miss)
+            }
+        }
+        cover.resume(at:2)
+        for t in [2.1,2.2,2.3] {
+            precondition(cover.sample([match],badge:nil,at:t).fresh(t) == (t == 2.3))
+        }
+        let partialOutfit = Clothing(shirt:[[1,1,1],[0,0,0]])
+        let cropped = Candidate(pose:pose,clothing:partialOutfit,onPerson:true)
+        precondition(cover.sample([cropped],badge:nil,at:2.4).zone == .torso)
+        precondition(!PersonMask.coversCenter(width:5,height:5) { x,y in (x == 2 && y == 2) ? 0 : 1 })
+        precondition(!PersonMask.coversCenter(width:5,height:5) { x,y in (x == 2 && y == 2) ? 1 : 0 })
+        precondition(PersonMask.coversCenter(width:5,height:5) { _,_ in 1 })
+        print("PASS: foreground at reticle, same mean shirt, leg mismatch and cropped reacquisition")
         precondition(!tracker.sample([rival],badge:nil,at:0).verified)
         precondition(!tracker.sample([rival],badge:.zero,at:0).verified)
         precondition(!tracker.sample([rival,stranger],badge:pose.shoulder,at:0).verified)
@@ -210,6 +236,10 @@ struct Rules {
             precondition(tracker.sample([rival],badge:nil,at:time).fresh(time) == (time == 5.3))
         }
         precondition(enrolled.screenPoint(.init(width:800,height:400))?.x == 400)
+        let offCenter = Sight(label:.init(x:0.6,y:0.5),aspect:2)
+        let size = CGSize(width:800,height:400)
+        precondition(offCenter.screenPoint(size)?.x == 480 && offCenter.screenPoint(size,zoom:1.5)?.x == 520)
+        precondition(enrolled.screenPoint(size,zoom:1.5)?.x == 400)
         print("PASS: player tag, aim regions, bystanders, magazine, replay, framing, double KO and rematch")
     }
 }

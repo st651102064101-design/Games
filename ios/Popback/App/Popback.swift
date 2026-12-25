@@ -38,7 +38,8 @@ private struct Root: View {
                                center:UnitPoint(x:0.746,y:0.52),startRadius:0,endRadius:size.size.width*0.64)
             }.ignoresSafeArea()
             if match.page == .scanning || (match.page == .arena && !match.game.drill) {
-                CameraFeed(lens: match.camera, ready: match.cameraReady).ignoresSafeArea()
+                CameraFeed(lens: match.camera, ready: match.cameraReady)
+                    .scaleEffect(match.zoom).ignoresSafeArea().allowsHitTesting(false)
                 LinearGradient(stops: [.init(color:.black.opacity(0.66),location:0),
                                        .init(color:.clear,location:0.27),
                                        .init(color:.clear,location:0.68),
@@ -377,7 +378,7 @@ private struct Arena: View {
         let busy = me.refillAt != nil
         return ZStack {
             GeometryReader { proxy in
-                if game.active, fresh, let anchor = sight.screenPoint(proxy.size) {
+                if game.active, fresh, let anchor = sight.screenPoint(proxy.size,zoom:match.zoom) {
                     HStack(spacing:6) {
                         Capsule().fill(.white.opacity(0.25)).frame(width:80,height:7)
                             .overlay(alignment:.leading) {
@@ -434,8 +435,8 @@ struct DamageLayer: View {
             ForEach(match.numbers) { n in
                 let age = now-n.at
                 if age >= 0 && age < 0.85 {
-                    let x = n.point.x*size.width + [44,-44,68][n.lane]
-                    let y = n.point.y*size.height - 30 - (reduce ? 0 : CGFloat(age)*81) - CGFloat(n.lane)*13
+                    let x = (0.5 + (n.point.x-0.5)*match.zoom)*size.width + [44,-44,68][n.lane]
+                    let y = (0.5 + (n.point.y-0.5)*match.zoom)*size.height - 30 - (reduce ? 0 : CGFloat(age)*81) - CGFloat(n.lane)*13
                     Text("−\(n.loss)").font(.system(size:35,weight:.black,design:.rounded).italic())
                         .foregroundStyle(.white).shadow(color:.black,radius:1,x:1,y:2).shadow(color:.black,radius:3)
                         .scaleEffect(reduce ? 1 : 1+0.23*max(0,1-age*5))
@@ -474,7 +475,11 @@ struct PlayHUD: View {
         let color = locked ? ice : .white
         ZStack {
             DamageLayer(match:match,now:now,hurt:hurt)
-            Image(systemName:"scope").font(.system(size:35)).foregroundStyle(color).shadow(radius:2)
+            if match.aiming {
+                Circle().stroke(color.opacity(0.7),lineWidth:1.5).frame(width:78,height:78)
+                    .shadow(radius:3).allowsHitTesting(false)
+            }
+            Image(systemName:"scope").font(.system(size:match.aiming ? 27 : 35)).foregroundStyle(color).shadow(radius:2)
                 .scaleEffect(flash >= 0 && flash < 0.10 && !busy ? 1.22 : 1)
             VStack(spacing:0) {
                 HStack {
@@ -502,8 +507,15 @@ struct PlayHUD: View {
             }.padding(.horizontal,14).padding(.top,11)
             VStack {
                 Spacer()
-                HStack {
-                    Button(action:reload) { ring("arrow.clockwise",size:74) }
+                HStack(spacing:10) {
+                    Button { match.aiming.toggle() } label: {
+                        Text(match.aiming ? "1.5×" : "เล็ง").font(.title3.bold())
+                            .frame(width:76,height:76)
+                            .foregroundStyle(match.aiming ? ink : .white)
+                            .background(match.aiming ? ice : .black.opacity(0.32),in:Circle())
+                            .overlay(Circle().stroke(.white.opacity(0.9),lineWidth:1.5))
+                    }.accessibilityLabel(match.aiming ? "กลับมุมปกติ" : "เล็งขยาย 1.5 เท่า")
+                    Button(action:reload) { ring("arrow.clockwise",size:52) }
                         .accessibilityLabel("รีโหลด").disabled(busy || ammo == 6 || !canShoot)
                     Spacer()
                     if let rescan {
@@ -516,7 +528,7 @@ struct PlayHUD: View {
                         Text("ยิง").font(.title2.bold()).frame(width:90,height:90)
                             .background(.black.opacity(0.26),in:Circle()).overlay(Circle().stroke(color,lineWidth:2))
                     }.disabled(!canShoot || busy).opacity(busy ? 0.46 : 1)
-                }.padding(.horizontal,49).padding(.bottom,26)
+                }.padding(.horizontal,43).padding(.bottom,26)
             }
             if paused {
                 Color.black.opacity(0.8).ignoresSafeArea().contentShape(Rectangle()).onTapGesture {}

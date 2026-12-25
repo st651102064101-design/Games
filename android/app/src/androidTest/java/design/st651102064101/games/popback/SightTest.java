@@ -34,8 +34,8 @@ public class SightTest {
         partial[0] = null;
         assertFalse(new Sight.Pose(partial,1.5f).valid());
         Sight.Tracker tracker = new Sight.Tracker();
-        Sight.Candidate red = new Sight.Candidate(pose,new float[]{1,0,0});
-        Sight.Candidate blue = new Sight.Candidate(pose,new float[]{0,0,1});
+        Sight.Candidate red = new Sight.Candidate(pose,new Sight.Clothing(new int[]{0xff0000},null),true);
+        Sight.Candidate blue = new Sight.Candidate(pose,new Sight.Clothing(new int[]{0x0000ff},null),true);
         assertFalse(tracker.sample(List.of(red),null,1).verified());
         assertFalse(tracker.sample(List.of(red,blue),pose.shoulder,1).verified());
         Sight tagged = tracker.sample(List.of(red),pose.shoulder,2);
@@ -48,6 +48,43 @@ public class SightTest {
         for (int i=1;i<=3;i++) assertEquals(i==3, tracker.sample(List.of(red),null,6.1).fresh(6.1));
         assertNull(Room.parse("https://example.org"));
         assertNull(Room.parse("popback/1/AAAA"));
+    }
+
+    @Test public void coverAndClothing() {
+        PointF[] points = new PointF[33];
+        points[0] = new PointF(.5f,.22f);
+        points[11] = new PointF(.4f,.35f);
+        points[12] = new PointF(.6f,.35f);
+        points[23] = new PointF(.44f,.66f);
+        points[24] = new PointF(.56f,.66f);
+        Sight.Pose pose = new Sight.Pose(points,1.5f);
+        Sight.Tracker tracker = new Sight.Tracker();
+        int[] stripe = {0,0xffffff}, blue = {0xff};
+        Sight.Clothing uniform = new Sight.Clothing(stripe,blue);
+        Sight.Candidate tag = new Sight.Candidate(pose,uniform,true);
+        assertEquals(Game.Zone.TORSO, tracker.sample(List.of(tag),pose.shoulder,1).zone());
+        Sight.Candidate cover = new Sight.Candidate(pose,uniform,false);
+        Sight behind = tracker.sample(List.of(cover),null,1.1);
+        assertTrue(behind.verified());
+        assertEquals(Game.Zone.MISS,behind.damageZone(1.1));
+        for (Sight.Clothing clothes:List.of(new Sight.Clothing(new int[]{0x808080},blue),
+                new Sight.Clothing(stripe,new int[]{0xff0000}))) {
+            Sight.Candidate passer = new Sight.Candidate(pose,clothes,true);
+            for (int i=1;i<=3;i++)
+                assertEquals(Game.Zone.MISS,tracker.sample(List.of(passer),null,1.1+.1*i).zone());
+        }
+        tracker.resume(2);
+        for (int i=1;i<=3;i++)
+            assertEquals(i==3,tracker.sample(List.of(tag),null,2+i*.1).fresh(2+i*.1));
+        Sight.Candidate cropped = new Sight.Candidate(pose,new Sight.Clothing(stripe,null),true);
+        assertEquals(Game.Zone.TORSO,tracker.sample(List.of(cropped),null,2.4).zone());
+        var mask = java.nio.FloatBuffer.allocate(25);
+        mask.put(12,1f);
+        assertFalse(Sight.Detector.coversCenter(mask,5,5));
+        for (int i=0;i<25;i++) mask.put(i,1f);
+        assertTrue(Sight.Detector.coversCenter(mask,5,5));
+        mask.put(12,0);
+        assertFalse(Sight.Detector.coversCenter(mask,5,5));
     }
 
     @Test public void flatAndLostTarget() {
