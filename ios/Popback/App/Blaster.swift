@@ -17,6 +17,12 @@ struct Blaster: UIViewRepresentable {
     var paused=false
     var time:Double=0
 
+    // Two simulators share a GPU. Leave time for the camera sample after a tap.
+    #if targetEnvironment(simulator)
+    static let frameInterval=1.0/30
+    #else
+    static let frameInterval=1.0/60
+    #endif
     final class Rig {
         let model = SCNNode()
         let cell = SCNNode()
@@ -36,6 +42,7 @@ struct Blaster: UIViewRepresentable {
             #if targetEnvironment(simulator)
             // Two full SceneKit scenes share the Mac GPU during local play.
             scaled = true
+            view.preferredFramesPerSecond = 30
             view.contentScaleFactor = 1
             view.antialiasingMode = .none
             #else

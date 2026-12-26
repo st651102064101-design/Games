@@ -37,6 +37,8 @@ for id in "$IP" "$PAD"; do
     xcrun simctl install "$id" "$Q/build/Build/Products/Release-iphonesimulator/Popback.app"
     installed+=("$id")
 done
+# Allow simulator startup services to settle before loading both 3D scenes.
+if [[ -n "${started[*]:-}" ]]; then sleep 20; fi
 for mode in normal stress; do
     xcrun simctl launch "$PAD" "$P" host "$mode"
     sleep 2
@@ -62,6 +64,9 @@ for mode in normal stress; do
         grep -q 'me=mini/98/363 other=mini/98/363' "$dir/test.txt"
         [[ $(grep -c '^event fire' "$dir/test.txt") == 4 ]] || { echo "Unexpected events in $out/$mode-$id.log" >&2; exit 1; }
         [[ $(grep -c '^rendered ' "$dir/test.txt") == 6 ]] || { echo "Unexpected events in $out/$mode-$id.log" >&2; exit 1; }
+        grep -qx results "$dir/test.txt"
+        grep -qx rematch "$dir/test.txt"
+        if [[ $mode == normal ]] && grep -qx interrupted "$dir/test.txt"; then exit 1; fi
         if [[ $mode == stress ]]; then
             [[ $(grep -cx interrupted "$dir/test.txt") == 1 ]] || { echo "Unexpected events in $out/$mode-$id.log" >&2; exit 1; }
             [[ $(grep -cx resumed "$dir/test.txt") == 1 ]] || { echo "Unexpected events in $out/$mode-$id.log" >&2; exit 1; }

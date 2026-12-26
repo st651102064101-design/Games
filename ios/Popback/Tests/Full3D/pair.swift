@@ -39,6 +39,27 @@ extension Match {
         if stage==0 && game.phase == .lobby {
             stage=1;submit(.equip(weapon:.mini));submit(.ready);return
         }
+        if stage>=8 {
+            if stage==8 && mine && peerDone {
+                guard let end=judge.tick(game.beginAt+Duel.duration+1) else {return}
+                // Publish at the real clock so the next round has a valid offset.
+                guard end.duel.phase == .finished else {return}
+                publish(judge.snapshot(now:now))
+            }
+            if stage==8 && game.phase == .finished {
+                logTest("results")
+                stage=9; lastAction=now
+                if mine { Thread.sleep(forTimeInterval:3.2) }
+            } else if stage==9 && now-lastAction>5 {
+                submit(.ready); stage=10
+            } else if stage==10 && game.round==2 && game.phase == .live && triggerReady {
+                guard me.hp==500 && peer.hp==500 else {return}
+                logTest("rematch")
+                logTest("PASS")
+                stage=11
+            }
+            return
+        }
         guard game.phase == .live else{return}
         if lastRev != revision {
             lastRev=revision
@@ -80,7 +101,10 @@ extension Match {
         if stage==2 && stress { grip=Grip() }
         logTest("step \(stage) center=\(field.centered(t)) grip=\(grip.held(clock))")
         lastAction=now
-        if stage<=3 {trigger()} else if stage<7 {exchange()} else { for f in captures { captureTest(f) }; logTest("PASS") }
+        if stage<=3 {trigger()} else if stage<7 {exchange()} else {
+            for f in captures { captureTest(f) }
+            if !mine { link.send(.input(Request(round:game.round,serial:-1,move:.held))) }
+        }
         stage+=1
     }
 }

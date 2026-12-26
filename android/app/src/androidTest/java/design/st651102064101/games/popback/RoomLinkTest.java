@@ -190,6 +190,32 @@ public class RoomLinkTest {
             assertTrue(guest.next().paused);
             runner.runOnMainSync(() -> assertTrue(owner.latest.paused));
             assertEquals(2,owner.interruptions);
+            runner.runOnMainSync(() -> owner.link.send(owner.latest,Game.Action.RESUME,Game.Zone.MISS));
+            assertFalse(owner.next().paused);
+            assertFalse(guest.next().paused);
+            // Expire the actual round without sleeping for the three-minute match.
+            var field=RoomLink.class.getDeclaredField("judge");
+            field.setAccessible(true);
+            Referee referee=(Referee)field.get(owner.link);
+            var start=Referee.class.getDeclaredField("begin");
+            start.setAccessible(true);
+            start.setDouble(referee,Game.clock()-Game.DURATION-1);
+            runner.runOnMainSync(owner.link::tick);
+            assertEquals(Game.Phase.FINISHED,owner.next().phase);
+            assertEquals(Game.Phase.FINISHED,guest.next().phase);
+            runner.runOnMainSync(() -> android.os.SystemClock.sleep(3200));
+            runner.runOnMainSync(() -> owner.link.send(owner.latest,Game.Action.READY,Game.Zone.MISS));
+            owner.next();
+            guest.next();
+            runner.runOnMainSync(() -> guest.link.send(guest.latest,Game.Action.READY,Game.Zone.MISS));
+            assertEquals(Game.Phase.COUNTDOWN,owner.next().phase);
+            assertEquals(2,guest.next().round);
+            Thread.sleep(5200);
+            runner.runOnMainSync(owner.link::tick);
+            assertEquals(Game.Phase.LIVE,owner.next().phase);
+            assertEquals(Game.Phase.LIVE,guest.next().phase);
+            assertEquals(2,owner.interruptions);
+            assertEquals(2,guest.interruptions);
 
         } finally {
             runner.runOnMainSync(() -> { guest.link.close(); owner.link.close(); });

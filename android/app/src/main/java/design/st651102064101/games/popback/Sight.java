@@ -411,6 +411,8 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
                     // Associate the same player through a quick scale change. This
                     // sets the tracking overlap, not pose or mask confidence.
                     .setMinTrackingConfidence(.25f)
+                    // Suppress weak duplicate detections when a cropped torso fills the frame.
+                    .setMinPoseDetectionConfidence(.65f)
                     .setOutputSegmentationMasks(true).build());
         }
 

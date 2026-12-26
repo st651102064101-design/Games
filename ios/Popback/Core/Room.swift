@@ -67,14 +67,26 @@ final class RoomLink {
     private var peer: NWConnection?
     private var input = PacketBuffer()
     private var watchdog: DispatchSourceTimer?
-    private var lastRead: TimeInterval = 0
+    // A result-screen render may block main for seconds while the peer is
+    // still sending heartbeats. Track arrival on the transport queue itself.
+    private final class Activity {
+        private let lock=NSLock()
+        private var time=GameClock.now
+        // Bound queued deliveries while the renderer is blocked.
+        let slots=DispatchSemaphore(value:64)
+        func mark() { lock.lock(); time=GameClock.now; lock.unlock() }
+        var idle:Double { lock.lock(); defer {lock.unlock()}; return GameClock.now-time }
+    }
+    private var activity=Activity()
+    private var showingResults=false
+    private static let pingBytes=Data("{\"ping\":{}}\n".utf8)
     // Keep transport liveness independent of SceneKit and camera callbacks.
     // The timer owns no game state and can only send a ping on its own socket.
     private let transport=DispatchQueue(label:"popback.transport",qos:.userInitiated)
     private var heartbeat: DispatchSourceTimer?
     private func makeHeartbeat(_ link:NWConnection) -> DispatchSourceTimer {
         let timer=DispatchSource.makeTimerSource(queue:transport)
-        let ping=Data("{\"ping\":{}}\n".utf8)
+        let ping=Self.pingBytes
         timer.schedule(deadline:.now(),repeating:0.5,leeway:.milliseconds(50))
         timer.setEventHandler { [weak link] in
             guard let link, case .ready = link.state else { return }
@@ -197,13 +209,13 @@ final class RoomLink {
             guard !self.online else { return }
             self.online = true
             if !recovering { deadline=nil }
-            self.lastRead = self.clock
+            activity=Activity()
             self.lastLoadout = nil
             self.warmUntil = self.clock + 12
             self.browser?.cancel()
             self.browser = nil
             // Keep the original Bonjour service for a short, authenticated reconnect.
-            self.read(link)
+            self.read(link,activity:activity)
             if recovering { send(.ping) }
             else { connected() }
         case .failed, .cancelled:
@@ -212,15 +224,24 @@ final class RoomLink {
         }
     }
 
-    private func read(_ link: NWConnection) {
+    private func read(_ link: NWConnection,activity:Activity) {
         link.receive(minimumIncompleteLength: 1, maximumLength: 16384) { [weak self, weak link] bytes, _, eof, error in
+            guard let link else { return }
+            if let bytes, !bytes.isEmpty { activity.mark() }
+            guard activity.slots.wait(timeout:.now()) == .success else {
+                link.cancel()
+                return
+            }
+            // Re-arm on the transport queue. Waiting for main here would stop
+            // observing pings for the entire duration of a cold SceneKit load.
+            if !eof && error == nil { self?.read(link,activity:activity) }
             DispatchQueue.main.async { [weak self, weak link] in
+                defer { activity.slots.signal() }
                 guard let self, let link, self.peer === link else { return }
                 if let bytes {
                     do {
                         for packet in try self.input.append(bytes) {
                             guard self.peer === link else { return }
-                            self.lastRead = self.clock
                             if packet == .leave { self.fail("เพื่อนออกจากห้องแล้ว"); return }
                             // A replacement socket can reach .ready just as
                             // its other end retries. Require a valid peer packet
@@ -237,7 +258,7 @@ final class RoomLink {
                     } catch { self.fail("ข้อมูลไม่ตรงกัน กรุณาใช้แอปรุ่นเดียวกัน"); return }
                 }
                 guard self.peer === link else { return }
-                if eof || error != nil { self.lost() } else { self.read(link) }
+                if eof || error != nil { self.lost() }
             }
         }
     }
@@ -246,6 +267,7 @@ final class RoomLink {
     // can block main-queue ping handling. Never extend hit or grip validity.
     private func observeLoadout(_ packet: Packet) {
         guard case .state(let state) = packet else { return }
+        showingResults=state.duel.phase == .finished
         let current = (state.duel[.host].weapon, state.duel[.guest].weapon)
         if let previous = lastLoadout, previous != current {
             warmUntil = max(warmUntil, clock + 10)
@@ -286,8 +308,8 @@ final class RoomLink {
             } else if self.online {
                 // Cold 3D and camera startup can delay the peer's first UI ticks.
                 // EOF and explicit disconnects still recover immediately.
-                let idleLimit:Double = now < self.warmUntil ? 8 : 2.4
-                if now - self.lastRead > idleLimit { self.lost() }
+                let idleLimit:Double = self.showingResults || now < self.warmUntil ? 8 : 2.4
+                if self.activity.idle > idleLimit { self.lost() }
             }
         }
         timer.resume()
@@ -334,6 +356,7 @@ final class RoomLink {
             peer = nil
             link.send(content:Data("{\"leave\":{}}\n".utf8),completion:.contentProcessed { _ in link.cancel() })
         }
+        showingResults=false
         room = nil
         recovering = false
         watchdog?.cancel()

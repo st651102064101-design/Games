@@ -15,6 +15,7 @@ patch('Core/Room.swift','self.search(room)','self.attach(NWConnection(host:"127.
 patch('App/Match.swift','    private var judge = Referee()', '''    private var judge = Referee()
     private var trial:Timer?
     private var stage=0
+    private var peerDone=false
     private var captures=[CombatField.Flight]()
     private var stableSince:Double?
     private var lastSample = -100.0
@@ -44,3 +45,7 @@ patch('App/Match.swift','        revision = state.revision','''        if game.p
         revision = state.revision''')
 patch('App/Match.swift','    func fail(_ message: String) {','''    func fail(_ message: String) {
         logTest("FAIL " + message)''')
+
+# An isolated probe packet synchronizes the two captures before time expires.
+patch('App/Match.swift','        case (.host, .input(let request)):', '''        case (.host, .input(let request)):
+            if request.serial == -1 { peerDone=true; return }''')

@@ -273,7 +273,7 @@ private struct Arena: View {
                     }.allowsHitTesting(false)
                 }
             } else if game.phase == .live || game.phase == .countdown {
-                TimelineView(.animation(minimumInterval:1/60.0,paused:game.paused)) { tick in
+                TimelineView(.animation(minimumInterval:Blaster.frameInterval,paused:game.paused)) { tick in
                     Blaster(ammo:me.ammo,event:match.effect,stamp:match.effectTime,side:match.side,
                             reducedMotion:reduced,carbine:match.weapon.long,aiming:match.aiming || game.paused,
                             weapon:match.weapon,walking:match.gait.moving(ProcessInfo.processInfo.systemUptime),

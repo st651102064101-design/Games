@@ -55,7 +55,7 @@ final class RoomLink implements AutoCloseable {
     private final WifiManager.MulticastLock multicast;
     private final Listener listener;
     private final Room room;
-    private volatile boolean closed;
+    private volatile boolean closed, showingResults;
     private volatile Socket socket, attachedSocket;
     private volatile OutputStream output;
     private volatile ServerSocket server;
@@ -202,6 +202,7 @@ final class RoomLink implements AutoCloseable {
     private void publish(JSONObject state) throws JSONException {
         if (state == null || closed) return;
         Game game = new Game(state,true);
+        showingResults=game.phase==Game.Phase.FINISHED;
         revision = game.revision;
         if (output != null) write(new JSONObject().put("state",new JSONObject().put("_0",state)).toString());
         listener.update(game,Game.clock());
@@ -364,6 +365,7 @@ final class RoomLink implements AutoCloseable {
         // A closed connection still raises EOF without waiting for this timer.
         double warmUntil=Game.clock()+12;
         Game.Weapon remoteWeapon=null;
+        boolean extended=true;
         byte[] line = new byte[8192];
         int size = 0;
         for (int c; !closed && (c = input.read()) != -1;) {
@@ -374,9 +376,12 @@ final class RoomLink implements AutoCloseable {
             }
             JSONObject packet = new JSONObject(new String(line, 0, size, StandardCharsets.UTF_8));
             size = 0;
-            if (warmUntil>0 && Game.clock()>=warmUntil) {
-                transport.setSoTimeout(2600);
-                warmUntil=0;
+            // Result screens and rematch uploads may block the peer's rendering.
+            // Keep reading pings. EOF still triggers immediate recovery.
+            boolean grace=showingResults || Game.clock()<warmUntil;
+            if (extended!=grace) {
+                transport.setSoTimeout(grace ? 8500:2600);
+                extended=grace;
             }
             if (packet.has("ping")) continue;
             if (packet.has("position")) {
@@ -395,6 +400,7 @@ final class RoomLink implements AutoCloseable {
                 // grace window local to this connection, never to hit timing.
                 if (request.getJSONObject("move").has("equip")) {
                     warmUntil=Math.max(warmUntil,Game.clock()+10);
+                    extended=true;
                     transport.setSoTimeout(8500);
                 }
                 main.post(() -> {
@@ -411,8 +417,10 @@ final class RoomLink implements AutoCloseable {
             Game game = new Game(packet.getJSONObject("state").getJSONObject("_0"));
             if (remoteWeapon!=null && remoteWeapon!=game.friend.weapon()) {
                 warmUntil=Math.max(warmUntil,Game.clock()+10);
+                extended=true;
                 transport.setSoTimeout(8500);
             }
+            showingResults=game.phase==Game.Phase.FINISHED;
             remoteWeapon=game.friend.weapon();
             double at = Game.clock();
             main.post(() -> {
