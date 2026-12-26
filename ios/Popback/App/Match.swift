@@ -24,24 +24,47 @@ private final class CompassAccess: NSObject, CLLocationManagerDelegate {
     }
 }
 
-// All sounds are short offline mono recordings at 44.1 kHz. Use independent
-// voices so the next round never clips the tail of a previous shot. Reload
-// has a reserved voice and can sound alongside the last round in the magazine.
+// Configure the session, decode samples and start the engine off the UI thread.
+// One queue owns the bank, so even a shot during warm-up runs in input order.
 private final class WeaponAudio {
+    private let queue = DispatchQueue(label:"popback.audio", qos:.userInitiated)
+    private lazy var bank = WeaponBank()
+
+    init() { queue.async { [weak self] in _ = self?.bank } }
+
+    func play(_ gun:Weapon, reloading:Bool = false, volume:Float) {
+        queue.async { [weak self] in self?.bank.play(gun, reloading:reloading, volume:volume) }
+    }
+
+    func impact(received:Bool) {
+        queue.async { [weak self] in self?.bank.impact(received:received) }
+    }
+
+    func stop() {
+        queue.async { [weak self] in self?.bank.stop() }
+    }
+}
+
+// All clips are mono recordings at 44.1 kHz. Reserve three independent voices
+// for reloading, landing a hit and taking damage so none cuts off a shot.
+private final class WeaponBank {
     private let engine = AVAudioEngine()
-    private let voices = (0..<12).map { _ in AVAudioPlayerNode() }
+    private static let shotCount = 11
+    private let voices = (0..<(WeaponBank.shotCount + 3)).map { _ in AVAudioPlayerNode() }
     private var clips = [String:AVAudioPCMBuffer]()
     private var variant = [String:Int]()
     private var cursor = 0
     private let format = AVAudioFormat(standardFormatWithSampleRate:44100,channels:1)!
 
     init() {
-        let names = Set(Weapon.allCases.flatMap { gun in
+        try? AVAudioSession.sharedInstance().setCategory(.playback,options:[.mixWithOthers])
+        let reports = Set(Weapon.allCases.flatMap { gun in
             [gun.report+"0", gun.report+"1"] + (gun.lob ? [] : ["load_"+gun.handling])
         })
         let directory = Bundle.main.bundleURL.appendingPathComponent("Sidearm/Sounds")
-        for name in names {
-            let url = directory.appendingPathComponent(name+".wav")
+        for name in reports.union(["tag","hurt"]) {
+            let root = reports.contains(name) ? directory : Bundle.main.bundleURL
+            let url = root.appendingPathComponent(name+".wav")
             guard let file = try? AVAudioFile(forReading:url),
                   let samples = AVAudioPCMBuffer(pcmFormat:format,frameCapacity:AVAudioFrameCount(file.length)),
                   (try? file.read(into:samples)) != nil else { continue }
@@ -59,18 +82,26 @@ private final class WeaponAudio {
         engine.pause()
     }
 
-    func play(_ gun:Weapon, reloading:Bool = false, volume:Float) {
+    func impact(received:Bool) {
+        schedule(received ? "hurt" : "tag", voice:voices[Self.shotCount + (received ? 2 : 1)],
+                 volume:received ? 0.93 : 0.65)
+    }
+
+    func play(_ gun:Weapon, reloading:Bool, volume:Float) {
         if gun.lob && reloading { return }
         let n = variant[gun.report, default:0]
         let name = reloading ? "load_"+gun.handling : gun.report+String(n)
+        schedule(name, voice:voices[reloading ? Self.shotCount : cursor], volume:volume)
+        if !reloading {
+            variant[gun.report] = 1-n
+            cursor = (cursor+1) % Self.shotCount
+        }
+    }
+
+    private func schedule(_ name:String, voice:AVAudioPlayerNode, volume:Float) {
         guard let samples = clips[name] else { return }
         if !engine.isRunning {
             do { try engine.start() } catch { return }
-        }
-        let voice = voices[reloading ? voices.count-1 : cursor]
-        if !reloading {
-            variant[gun.report] = 1-n
-            cursor = (cursor+1) % (voices.count-1)
         }
         voice.volume = volume
         voice.scheduleBuffer(samples, at:nil, options:.interrupts)
@@ -90,11 +121,7 @@ final class Match: ObservableObject {
     @Published private(set) var error = ""
     @Published var sound = true {
         didSet {
-            if !sound {
-                arsenal.stop()
-                tag?.stop()
-                hurt?.stop()
-            }
+            if !sound { arsenal.stop() }
         }
     }
     @Published var recovering = false
@@ -104,9 +131,7 @@ final class Match: ObservableObject {
     var zoom: CGFloat { aiming ? 1.5 : 1 }
     @Published var numbers: [DamageNumber] = []
     var solo = false
-    private var tag: AVAudioPlayer?
-    private var hurt: AVAudioPlayer?
-    private lazy var arsenal = WeaponAudio()
+    private let arsenal = WeaponAudio()
     @Published var confirmLeave = false
     let camera = Lens()
     let link = RoomLink()
@@ -342,10 +367,6 @@ final class Match: ObservableObject {
             self.room = room
             self.link.join(room)
         }
-        try? AVAudioSession.sharedInstance().setCategory(.playback,options:[.mixWithOthers])
-        _ = arsenal
-        tag = load("tag")
-        hurt = load("hurt")
     }
 
     var torchAvailable: Bool {
@@ -368,7 +389,7 @@ final class Match: ObservableObject {
     func confirmed(_ loss: Int, point: CGPoint = CGPoint(x:0.5,y:0.5), now: Double) {
         numbers.removeAll { now - $0.at > 0.85 }
         numbers.append(DamageNumber(loss:loss,point:point,at:now,lane:numbers.count%3))
-        play(tag,volume:0.65)
+        if sound { arsenal.impact(received:false) }
     }
 
     func host() { multiplayer(host:true) }
@@ -615,7 +636,7 @@ final class Match: ObservableObject {
             }
             kind = who == side ? .medium : .light
         case .impact(let victim):
-            play(hurt,volume:0.93)
+            if sound { arsenal.impact(received:true) }
             kind = victim == side ? .heavy : .light
         }
         UIImpactFeedbackGenerator(style: kind).impactOccurred()
@@ -654,17 +675,4 @@ final class Match: ObservableObject {
         }
     }
 
-    private func load(_ name: String) -> AVAudioPlayer? {
-        guard let path = Bundle.main.url(forResource: name, withExtension: "wav"),
-              let player = try? AVAudioPlayer(contentsOf: path) else { return nil }
-        player.prepareToPlay()
-        return player
-    }
-
-    private func play(_ player: AVAudioPlayer?, volume: Float) {
-        guard sound, let player else { return }
-        player.volume = volume
-        player.currentTime = 0
-        player.play()
-    }
 }
