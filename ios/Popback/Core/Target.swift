@@ -137,8 +137,12 @@ struct Sight: Equatable {
     var shoulder: CGPoint?
     var span: CGFloat = 0
     var color = -1
+    // An unavailable detector is not an empty scene. No timestamp from
+    // a failed exposure may unlock the trigger or confirm an earlier tap.
+    static let unavailable = Sight(analysisFailed:true)
+    var analysisFailed = false
 
-    func current(_ now: Double) -> Bool { (0...0.20).contains(now-capturedAt) }
+    func current(_ now: Double) -> Bool { !analysisFailed && (0...0.20).contains(now-capturedAt) }
     func fresh(_ now: Double) -> Bool {
         label != nil && verified && !crowded && current(now)
     }
@@ -180,7 +184,7 @@ struct AimWarmup {
     mutating func restart(at now: Double) { last = now; remaining = 3; blocksFire = true }
     mutating func activated() { if !waiting { blocksFire = false } }
     mutating func observe(_ sight: Sight, at now: Double) {
-        guard waiting, sight.capturedAt > last, (0...0.20).contains(now-sight.capturedAt) else { return }
+        guard waiting, sight.capturedAt > last, sight.current(now) else { return }
         if sight.capturedAt-last > 0.48 { remaining = 3 }
         last = sight.capturedAt
         remaining -= 1
@@ -439,10 +443,10 @@ final class PersonDetector {
 
     func detect(_ pixels: CVPixelBuffer, captured: Double, singlePlayer: Bool = false) -> Sight {
         guard CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_32BGRA else {
-            return Sight(capturedAt:captured)
+            return .unavailable
         }
         let handler = VNImageRequestHandler(cvPixelBuffer:pixels,orientation:.up)
-        guard (try? handler.perform([body])) != nil else { return Sight(capturedAt:captured) }
+        guard (try? handler.perform([body])) != nil else { return .unavailable }
         let width = CVPixelBufferGetWidth(pixels), height = CVPixelBufferGetHeight(pixels)
         let observations = body.results ?? []
         if singlePlayer && observations.count > 1 {
@@ -454,14 +458,16 @@ final class PersonDetector {
         var onPerson = false
         if let centered = poses.first(where: { $0.hit() != .miss }) {
             let request = centered.width < 0.065 ? detailMask : mask
-            if (try? handler.perform([request])) != nil {
-                onPerson = PersonMask.coversCenter(request.results?.first?.pixelBuffer)
-            }
+            guard (try? handler.perform([request])) != nil,
+                  let pixels = request.results?.first?.pixelBuffer,
+                  CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_OneComponent8
+            else { return .unavailable }
+            onPerson = PersonMask.coversCenter(pixels)
         }
         let stride = CVPixelBufferGetBytesPerRow(pixels)
-        guard CVPixelBufferLockBaseAddress(pixels, .readOnly) == kCVReturnSuccess else { return Sight(capturedAt:captured) }
+        guard CVPixelBufferLockBaseAddress(pixels, .readOnly) == kCVReturnSuccess else { return .unavailable }
         defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
-        guard let base = CVPixelBufferGetBaseAddress(pixels)?.assumingMemoryBound(to: UInt8.self) else { return Sight(capturedAt:captured) }
+        guard let base = CVPixelBufferGetBaseAddress(pixels)?.assumingMemoryBound(to: UInt8.self) else { return .unavailable }
         let people: [Candidate] = poses.compactMap { pose in
             guard let clothing = pose.clothing({ x,y in
                 guard x >= 0, x < 1, y >= 0, y < 1 else { return nil }

@@ -27,9 +27,9 @@ def mix(folder):
     assert np.max(abs(pcm))<.90
     wavfile.write(folder/'reel.wav',SR,np.round(pcm*32767).astype('<i2'))
     with (folder/'chapters.ffmeta').open('w') as f:
-        f.write(';FFMETADATA1\ntitle=Popback 0.6.6 / Armory\n')
+        f.write(';FFMETADATA1\ntitle=Popback 0.6.7 / Armory\n')
         f.write('artist=Popback\ncomment=SceneKit studio preview. AnimatedPistol by JUST (CC BY 4.0). '
-                'Model and sound credits https://github.com/st651102064101-design/Games/tree/popback-v0.6.6/ios/Popback/Resources/Sidearm\n')
+                'Model and sound credits https://github.com/st651102064101-design/Games/tree/popback-v0.6.7/ios/Popback/Resources/Sidearm\n')
         for line in chapters:
             start,stop,name=line.split('\t')
             f.write(f'[CHAPTER]\nTIMEBASE=1/30\nSTART={start}\nEND={stop}\ntitle={name}\n')

@@ -55,7 +55,15 @@ struct VisionCheck {
             context.render(source.composited(over:background),to:p!)
             return p!
         }
-        detector.prepare(pixels(CIImage(color:.black).cropped(to:rect)))
+        let black = pixels(CIImage(color:.black).cropped(to:rect))
+        detector.prepare(black)
+        var invalid: CVPixelBuffer?
+        CVPixelBufferCreate(nil,32,32,kCVPixelFormatType_OneComponent8,nil,&invalid)
+        let failure = detector.detect(invalid!,captured:1)
+        precondition(failure.analysisFailed && !failure.current(1.01) && failure.damageZone(1.01) == .miss)
+        let empty = detector.detect(black,captured:1.2)
+        precondition(!empty.analysisFailed && empty.current(1.21) && empty.damageZone(1.21) == .miss)
+        print("PASS: analysis error blocks firing, next valid empty scene is a real miss")
         let person = CIImage(cgImage:frame)
         var time = 10.0
         func shot(_ pixels: CVPixelBuffer) -> HitZone {

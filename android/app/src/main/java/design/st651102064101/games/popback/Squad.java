@@ -129,7 +129,7 @@ final class Squad {
         while(iter.hasNext()) {
             Shot s=iter.next();
             Member victim=players[s.target];
-            if(victim.held<=now) { iter.remove(); continue; }
+            if(victim.held<=Math.min(now,s.due) || s.due>start+Game.DURATION) { iter.remove(); continue; }
             if(s.due>now) continue;
             iter.remove();
             int loss=Math.min(victim.hp,s.damage);

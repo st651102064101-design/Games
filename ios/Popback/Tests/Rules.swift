@@ -2,6 +2,52 @@ import Foundation
 
 @main
 struct Rules {
+    static func delayedHost() {
+        func room() -> Referee {
+            var room = Referee()
+            for side:Side in [.host,.guest] { _ = room.apply(.ready,from:side,now:0) }
+            _ = room.tick(5)
+            for side:Side in [.host,.guest] { _ = room.apply(.held,from:side,now:5) }
+            return room
+        }
+        let shot = Move.fire(zone:.torso)
+        var delayed = room()
+        _ = delayed.apply(shot,from:.guest,now:5.01)
+        _ = delayed.apply(shot,from:.host,now:5.09)
+        _ = delayed.tick(5.18)
+        precondition(delayed.duel[.host].hp==475 && delayed.duel[.guest].hp==500)
+        _ = delayed.tick(6.72) // Rendering stalled after the first impact.
+        precondition(!delayed.duel.active && delayed.duel[.guest].hp==475)
+        for side:Side in [.host,.guest] { _ = delayed.apply(.held,from:side,now:6.80) }
+        _ = delayed.tick(6.94)
+        for side:Side in [.host,.guest] {
+            precondition(delayed.duel[side].hits==[25] && delayed.duel[side].ammo==16)
+        }
+        var late = room()
+        _ = late.apply(shot,from:.host,now:5.05)
+        _ = late.apply(shot,from:.host,now:5.43)
+        _ = late.apply(.held,from:.guest,now:5.8)
+        _ = late.apply(.held,from:.host,now:5.8)
+        _ = late.tick(6)
+        precondition(late.duel[.guest].hits==[25] && late.duel[.host].ammo==15)
+        for (flatAt,hp) in [(5.08,500),(5.30,475)] {
+            var flat = room()
+            _ = flat.apply(shot,from:.host,now:5.01)
+            _ = flat.apply(.flat,from:.guest,now:flatAt)
+            _ = flat.tick(6)
+            precondition(flat.duel[.guest].hp==hp && !flat.duel.active)
+        }
+        var squad = Squad(count:3)
+        for s in 1...2 { squad.connect(s,true,at:0) }
+        for s in 0...2 { _ = squad.apply(.ready,from:s,at:0) }
+        for s in 0...2 { _ = squad.apply(.held,from:s,at:5) }
+        for at in [5.1,5.41] { _ = squad.apply(.tag(zone:.torso,target:1),from:0,at:at) }
+        _ = squad.tick(6)
+        let frames=squad.frames(6)
+        precondition(frames[1].duel[.guest].hp==475 && frames[0].duel[.guest].hits==[25])
+        print("PASS: late host frame preserves both timely hits exactly once, cancels out-of-time and flat shots in duels and teams")
+    }
+
     static func dodgeDrill() {
         let room = Room(drill:true)
         precondition(room.code.hasPrefix("popback/drill/3/") && Room(code:room.code) == room)
@@ -193,6 +239,7 @@ struct Rules {
     }
 
     static func main() throws {
+        delayedHost()
         heldFire()
         weaponTracks()
         tiltGesture()

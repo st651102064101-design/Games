@@ -114,6 +114,8 @@ final class Match: ObservableObject {
     @Published var chooseSize = false
     @Published var dark = false
     @Published var needsTracking = false
+    @Published private(set) var analysisUnavailable = false
+    private var analysisFailedAt: Double?
     @Published private(set) var qr: UIImage?
     private var size = 2
     private var team: Squad?
@@ -301,6 +303,18 @@ final class Match: ObservableObject {
         camera.onSight = { [weak self] sample, pose in
             guard let self, self.page == .arena else { return }
             guard !self.recovering else { return }
+            if sample.analysisFailed {
+                if self.analysisFailedAt == nil { self.analysisFailedAt = self.clock }
+                if !self.analysisUnavailable, let first = self.analysisFailedAt, self.clock-first >= 0.5 {
+                    self.analysisUnavailable = true
+                }
+                self.sight = .unavailable
+                self.shots = ShotQueue()
+                if self.isDrillCamera { self.updateDrill(.unavailable) }
+                return
+            }
+            self.analysisFailedAt = nil
+            if self.analysisUnavailable { self.analysisUnavailable = false }
             let limited = pose?.tracked == false
             if self.needsTracking != limited { self.needsTracking=limited }
             var current = sample
@@ -422,6 +436,8 @@ final class Match: ObservableObject {
         offline.removeAll()
         dark = false
         needsTracking = false
+        analysisFailedAt = nil
+        analysisUnavailable = false
         link.stop()
         qr = nil
         serial = 0
@@ -471,7 +487,7 @@ final class Match: ObservableObject {
     private func updateGrip() {
         guard link.online, !recovering, !syncingAim, cameraReady, game.phase == .live, !game.paused, game.scanning == nil else { return }
         let now = clock
-        let up = grip.held(now)
+        let up = grip.held(now) && !analysisUnavailable
         if up != held || (up && now-lastSent >= 0.16) {
             held = up
             lastSent = now

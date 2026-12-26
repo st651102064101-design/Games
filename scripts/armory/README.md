@@ -1,6 +1,6 @@
-# Popback Armory 0.6.6
+# Popback Armory 0.6.7
 
-[ดาวน์โหลดชุดโมเดล](https://github.com/st651102064101-design/Games/releases/download/popback-v0.6.6/Popback-Armory-0.6.6.zip) · [ชมคลิปพร้อมเสียง](https://github.com/st651102064101-design/Games/releases/download/popback-v0.6.6/Popback-Armory-0.6.6.mp4) · [ดูภาพตัวอย่าง](https://github.com/st651102064101-design/Games/releases/download/popback-v0.6.6/Armory-Studio.jpg)
+[ดาวน์โหลดชุดโมเดล](https://github.com/st651102064101-design/Games/releases/download/popback-v0.6.7/Popback-Armory-0.6.7.zip) · [ชมคลิปพร้อมเสียง](https://github.com/st651102064101-design/Games/releases/download/popback-v0.6.7/Popback-Armory-0.6.7.mp4) · [ดูภาพตัวอย่าง](https://github.com/st651102064101-design/Games/releases/download/popback-v0.6.7/Armory-Studio.jpg)
 
 ในเกม แตะ **เล่นคนเดียว → รูปปืน** หรือแตะรูปอาวุธในห้องก่อนกดพร้อม เลือกหมวด แตะภาพ กด **ฟังเสียง** แล้วเลือก **ใช้อาวุธนี้** แตะยิงหนึ่งนัด กดนิ่งเพื่อยิงต่อเนื่อง ปล่อยหรือลากเพื่อหยุด เมื่อเติมกระสุนเสร็จให้กดใหม่ ของขว้างใช้การแตะทีละลูก
 

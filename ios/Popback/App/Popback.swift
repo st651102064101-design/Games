@@ -296,7 +296,13 @@ private struct Arena: View {
             }
         }
         .overlay {
-            if (game.phase == .live || game.phase == .countdown) && !game.paused {
+            if match.analysisUnavailable && !game.paused && game.phase != .finished {
+                Label("ระบบตรวจจับคนขัดข้อง • กำลังลองใหม่",systemImage:"person.crop.circle.badge.exclamationmark")
+                    .font(.subheadline.bold()).foregroundStyle(.black)
+                    .padding(.horizontal,16).padding(.vertical,9).background(.yellow,in:Capsule())
+                    .frame(maxHeight:.infinity,alignment:.top).padding(.top,game.phase == .lobby ? 8:65)
+                    .allowsHitTesting(false)
+            } else if (game.phase == .live || game.phase == .countdown) && !game.paused {
                 if match.dark { DarkWarning() }
                 else if match.needsTracking { TrackingWarning() }
             }
@@ -410,7 +416,7 @@ private struct Arena: View {
                     Button { match.submit(.ready) } label: {
                         Action(title:me.ready ? "รอเพื่อน" : match.cameraReady ? (ended ? "เล่นอีก" : "พร้อม") : "เปิดกล้อง…",
                                symbol:me.ready ? "checkmark" : "play.fill",color:ice)
-                    }.disabled(me.ready || !match.cameraReady)
+                    }.disabled(me.ready || !match.cameraReady || match.analysisUnavailable)
                 }
             }.frame(width:full ? 220:134)
         }.padding(18).background(ink.opacity(0.94),in:RoundedRectangle(cornerRadius:24))

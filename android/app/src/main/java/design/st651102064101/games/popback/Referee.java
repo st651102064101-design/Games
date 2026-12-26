@@ -44,11 +44,6 @@ final class Referee {
             dirty = true;
         }
         if (!playing()) return dirty;
-        if (active && Math.min(a.held,b.held) <= now) {
-            active = false;
-            bolts.clear();
-            dirty = true;
-        }
         for (Player p : new Player[]{a,b}) {
             if (p.reload > 0 && p.reload <= now) {
                 p.ammo = p.weapon.capacity;
@@ -56,11 +51,19 @@ final class Referee {
                 dirty = true;
             }
         }
-        while (!bolts.isEmpty() && bolts.peek().due <= now) {
+        // Resolve by impact time before expiring the heartbeat on a late frame.
+        double heldDeadline = Math.min(a.held,b.held);
+        while (!bolts.isEmpty() && bolts.peek().due <= Math.min(now,begin+Game.DURATION)) {
             Bolt hit = bolts.remove();
+            if (hit.due >= heldDeadline) continue;
             int loss = Math.min(hit.target.hp,hit.amount);
             if (loss > 0) hit.target.hits.add(loss);
             hit.target.hp -= loss;
+            dirty = true;
+        }
+        if (active && heldDeadline <= now) {
+            active = false;
+            bolts.clear();
             dirty = true;
         }
         if ((bolts.isEmpty() && Math.min(a.hp,b.hp) == 0) || now>=begin+Game.DURATION) {

@@ -54,7 +54,7 @@ func backdrop(_ item:Weapon,_ section:Int) -> CGImage {
     }
     let chapter=String(format:"%02d / %02d",section+1,demoIDs.count)
     label(chapter,1130,643,18,ink.withAlphaComponent(0.83),weight:.regular,mono:true)
-    label("V 0.6.6     /     3D VIEW",50,39,13,ink.withAlphaComponent(0.68),kern:1.8)
+    label("V 0.6.7     /     3D VIEW",50,39,13,ink.withAlphaComponent(0.68),kern:1.8)
     context.flushGraphics()
     return rep.cgImage!
 }

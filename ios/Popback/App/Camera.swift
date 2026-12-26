@@ -61,7 +61,8 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private var interfaceFlipped = false
     func rotateWorld(_ reversed: Bool) { queue.async { self.interfaceFlipped = reversed } }
     #endif
-    private let detector = PersonDetector()
+    private var detector = PersonDetector()
+    private var nextDetectorReset = 0.0
     private let barcode = VNDetectBarcodesRequest()
     private var mode = Mode.idle
     private var singlePlayer = false
@@ -224,6 +225,13 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 
     private func process(_ pixels: CVPixelBuffer, now: Double, captured: Double, room: RoomPose?, depth: CVPixelBuffer?) {
         guard mode != .aim || captured > acceptAfter else { return }
+        guard CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_32BGRA || mode == .scan else {
+            let id = frameScanID
+            DispatchQueue.main.async {
+                if self.requested && id == self.scanID { self.onSight(.unavailable,nil) }
+            }
+            return
+        }
         if waitingForFrame {
             if mode == .aim { detector.prepare(pixels) }
             waitingForFrame = false
@@ -252,6 +260,11 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             var pose = room
             let id = frameScanID
             let current = detector.detect(pixels,captured:captured,singlePlayer:singlePlayer)
+            // Recreate a failed Vision session without disconnecting from the room.
+            if current.analysisFailed && now >= nextDetectorReset {
+                detector = PersonDetector()
+                nextDetectorReset = now + 2
+            }
             #if !targetEnvironment(simulator)
             if let point = current.shoulder, let depth {
                 pose?.torso = DepthMap.read(depth,x:point.x,y:point.y+current.span*current.aspect*0.18,flip:flip)

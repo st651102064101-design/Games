@@ -54,11 +54,18 @@ final class Hud extends FrameLayout {
     Game game;
     Sight sight = Sight.EMPTY;
     boolean cameraReady;
+    double analysisFailedAt=Double.NaN;
+    void analysisFailed(double now) {
+        if (Double.isNaN(analysisFailedAt)) analysisFailedAt=now;
+        sight=Sight.EMPTY;
+        invalidate();
+    }
+    boolean analysisUnavailable(double now) { return now-analysisFailedAt>=.5; }
     final Sight.Warmup warmup = new Sight.Warmup();
     boolean syncingAim() { return game!=null && !game.drill && warmup.waiting(); }
 
     boolean canFire() {
-        return game!=null && game.trigger()!=null && cameraReady && !recovering &&
+        return game!=null && game.trigger()!=null && cameraReady && !recovering && Double.isNaN(analysisFailedAt) &&
                 game.active && (game.drill || !warmup.blocksFire());
     }
 
@@ -281,6 +288,7 @@ final class Hud extends FrameLayout {
             sight = Sight.EMPTY;
             game = null;
             cameraReady = false;
+            analysisFailedAt = Double.NaN;
             flash = null;
         }
         position();
@@ -500,7 +508,12 @@ final class Hud extends FrameLayout {
                 style(quit,"ออกจากเกม",GLASS,ORANGE,true);
             }
         }
-        if (!paused && !recovering && ((solo && (practice.preparing() || live)) || (game!=null && screen==Screen.ARENA &&
+        if (!paused && !recovering && game!=null && screen==Screen.ARENA &&
+                game.phase!=Game.Phase.FINISHED && analysisUnavailable(now)) {
+            float top=game.phase==Game.Phase.LOBBY ? 8:63;
+            rect(c,w/2-162,top,324,35,16,0xffffd751);
+            label(c,"ระบบตรวจจับคนขัดข้อง • กำลังลองใหม่",w/2,top+23,14,INK);
+        } else if (!paused && !recovering && ((solo && (practice.preparing() || live)) || (game!=null && screen==Screen.ARENA &&
                 (game.phase==Game.Phase.COUNTDOWN || game.phase==Game.Phase.LIVE)))) {
             var sample=owner.frame();
             boolean limited=solo ? practice.needsTracking() : sample!=null && !sample.tracked();
@@ -661,7 +674,7 @@ final class Hud extends FrameLayout {
             label(c,ended?(game.draw?"เสมอ":game.won?"ชนะ":"แพ้"):"พร้อมเล่น",mid,y-79,25,MINT);
             label(c,"03:00  •  ก้มเครื่องเพื่อพัก",mid,y-43,15,PALE);
             style(primary,!cameraReady?"เปิดกล้อง…":game.me.ready()?"รอเพื่อน":ended?"เล่นอีก":"พร้อม",
-                    MINT,INK,cameraReady && !game.me.ready());
+                    MINT,INK,cameraReady && !game.me.ready() && Double.isNaN(analysisFailedAt));
         }
     }
 

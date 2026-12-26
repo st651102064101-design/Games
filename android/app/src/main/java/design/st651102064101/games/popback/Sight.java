@@ -341,6 +341,8 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
                 var result = model.detectForVideo(image,lastTime);
                 var masks = result.segmentationMasks().orElse(List.of());
                 try {
+                    if (!result.landmarks().isEmpty() && result.landmarks().size()!=masks.size())
+                        throw new IllegalStateException("Missing segmentation result");
                     return track(frame,capturedAt,singlePlayer,result.landmarks(),masks);
                 } finally {
                     for (MPImage mask:masks) mask.close();
@@ -364,7 +366,7 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
 
         private static boolean coversCenter(MPImage mask) {
             if (mask.getContainedImageProperties().get(0).getImageFormat() != MPImage.IMAGE_FORMAT_VEC32F1)
-                return false;
+                throw new IllegalStateException("Invalid segmentation format");
             var values = ByteBufferExtractor.extract(mask).order(ByteOrder.nativeOrder()).asFloatBuffer();
             return coversCenter(values,mask.getWidth(),mask.getHeight());
         }
@@ -392,7 +394,7 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
                 }
                 Clothing outfit = pose.clothing(frame);
                 if (outfit == null) { uncertain=true; continue; }
-                boolean onPerson = people.size() == masks.size() && coversCenter(masks.get(index));
+                boolean onPerson = coversCenter(masks.get(index));
                 candidates.add(new Candidate(pose,outfit,onPerson));
             }
             if (uncertain) {

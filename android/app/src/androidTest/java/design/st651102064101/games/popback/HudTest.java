@@ -461,6 +461,15 @@ public class HudTest {
                     hud.install(state("live"),Game.clock());
                     hud.sight = new Sight(Game.Zone.TORSO,new android.graphics.PointF(.5f,.23f),2f,true,false,Game.clock());
                     render(hud,"live","ยิง",true);
+                    double failedAt=Game.clock()-.8;
+                    hud.analysisFailed(failedAt);
+                    assertFalse(hud.canFire());
+                    assertFalse(hud.analysisUnavailable(failedAt+.3));
+                    assertTrue(hud.analysisUnavailable(failedAt+.6));
+                    assertSame(Sight.EMPTY,hud.sight);
+                    render(hud,"analysis-retry","ยิง",false);
+                    hud.analysisFailedAt=Double.NaN;
+                    assertTrue(hud.canFire());
                     assertTrue(hud.canPause());
                     for (int i=0;i<hud.getChildCount();i++) {
                         View child=hud.getChildAt(i);

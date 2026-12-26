@@ -29,6 +29,7 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
         default void torchFailed() {}
         default void light(boolean dim) {}
         default void cameraInterrupted() {}
+        default void analysisFailed() {}
     }
 
     private final ComponentActivity owner;
@@ -43,6 +44,26 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
     private Preview preview;
     private Camera camera;
     private Sight.Detector detector;
+    private double retryAfter;
+    // Keep a transient model failure out of the shot queue. Reopen the
+    // detector on the same worker without tearing down the room or camera.
+    private Sight detect(Bitmap input,double captured,boolean training,int id) {
+        if (Game.clock()<retryAfter) return null;
+        try {
+            if (detector==null) detector=new Sight.Detector(owner.getApplicationContext());
+            Sight result=detector.detect(input,captured,training);
+            lastAnalyzed=captured;
+            return result;
+        } catch (RuntimeException | LinkageError failure) {
+            if (detector!=null) {
+                try { detector.close(); } catch (RuntimeException | LinkageError ignored) { }
+                detector=null;
+            }
+            retryAfter=Game.clock()+.55;
+            main.post(() -> { if (!closed && generation==id) listener.analysisFailed(); });
+            return null;
+        }
+    }
     private volatile boolean aiming, closed, processing;
     private volatile boolean fallback;
     private volatile double lastAnalyzed = -1;
@@ -211,12 +232,13 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
         worker.execute(() -> {
             try {
                 if (closed || fallback || captured<=acceptAfter) return;
-                if (detector==null) detector=new Sight.Detector(owner.getApplicationContext());
                 int id=active;
                 Bitmap cameraFrame=rgb(w,h,step,rotation);
                 checkLight(cameraFrame,captured);
-                Sight sight=detector.detect(cameraFrame,captured,false);
-                lastAnalyzed=captured;
+                Sight sight;
+                try { sight=detect(cameraFrame,captured,false,id); }
+                finally { if (!cameraFrame.isRecycled()) cameraFrame.recycle(); }
+                if (sight==null) return;
                 double torso=0;
                 if (sight.shoulder()!=null && dw>0) {
                     double x=sight.shoulder().x, y=sight.shoulder().y+sight.span()*sight.aspect()*.18;
@@ -278,18 +300,19 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
                         main.post(() -> { if (!closed) listener.scanned(room); });
                     }
                 } else {
-                    if (detector == null) detector = new Sight.Detector(owner.getApplicationContext());
                     int id = active;
                     int step=sampleStep(frame.getWidth(),frame.getHeight());
                     Bitmap input=step==1 ? frame : Bitmap.createScaledBitmap(frame,
                             frame.getWidth()/step,frame.getHeight()/step,true);
                     checkLight(input,captured);
-                    Sight sight = detector.detect(input,captured,drill);
-                    lastAnalyzed=captured;
+                    Sight sight;
+                    try { sight=detect(input,captured,drill,id); }
+                    finally { if (input!=frame && !input.isRecycled()) input.recycle(); }
+                    if (sight==null) return;
                     main.post(() -> { if (!closed && generation == id) listener.sample(sight); });
                 }
             } finally {
-                frame.recycle();
+                if (!frame.isRecycled()) frame.recycle();
             }
         } catch (RuntimeException | LinkageError e) {
             main.post(() -> { if (!closed) listener.failed("ประมวลผลภาพไม่ได้ กรุณาลองเปิดกล้องใหม่"); });

@@ -288,14 +288,17 @@ struct Duel: Equatable, Codable {
 
     // The referee resolves all previously fired bolts, including shots already
     // in flight when the shooter is eliminated. A double knockout is a draw.
-    mutating func advance(_ time: Double) {
+    fileprivate mutating func advance(_ time: Double, heldUntil: Double) {
         guard !paused else { return }
         if phase == .countdown && time >= beginAt { phase = .live }
         guard phase == .live else { return }
         a.advance(time)
         b.advance(time)
-        while let hit = bolts.first, time >= hit.due {
+        // A busy host can deliver a frame after the grip timeout. An impact
+        // already due while both phones were raised is still valid.
+        while let hit = bolts.first, hit.due <= min(time,beginAt + Self.duration) {
             bolts.removeFirst()
+            guard hit.due < heldUntil else { continue }
             let loss = min(self[hit.target].hp,hit.damage)
             if loss > 0 {
                 self[hit.target].hp -= loss
@@ -313,8 +316,7 @@ struct Duel: Equatable, Codable {
         }
     }
 
-    mutating func apply(_ move: Move, from side: Side, now: Double) -> Effect? {
-        advance(now)
+    fileprivate mutating func handle(_ move: Move, from side: Side, now: Double) -> Effect? {
         if phase == .live, scanning == nil, bothAlive, !drill || side == .host {
             if move == .pause || (drill && move == .rescan) {
                 if !paused { pausedAt = now }
@@ -404,9 +406,20 @@ struct Referee {
     // Only the host clock is authoritative. Neither phone has to aim back.
     private var heldUntil: [Side: Double] = [:]
 
+    private var heldDeadline: Double {
+        min(heldUntil[.host, default: 0], heldUntil[.guest, default: 0])
+    }
+
+    // Settle impacts before expiring or updating either heartbeat. A new
+    // heartbeat must never restore a shot whose deadline was already missed.
+    private mutating func advance(_ now: Double) {
+        duel.advance(now, heldUntil: heldDeadline)
+        checkPresence(now)
+    }
+
     private mutating func checkPresence(_ now: Double) {
         if duel.phase != .live || duel.scanning != nil || duel.paused { heldUntil.removeAll() }
-        duel.setActive(heldUntil[.host, default: 0] > now && heldUntil[.guest, default: 0] > now)
+        duel.setActive(heldDeadline > now)
     }
 
     mutating func snapshot(now: Double, event: Effect? = nil) -> Snapshot {
@@ -416,20 +429,19 @@ struct Referee {
 
     mutating func tick(_ now: Double) -> Snapshot? {
         let before = duel
-        checkPresence(now)
-        duel.advance(now)
+        advance(now)
         guard before != duel else { return nil }
         return snapshot(now: now)
     }
 
     mutating func apply(_ move: Move, from side: Side, now: Double) -> Snapshot? {
         let before = duel
-        checkPresence(now)
+        advance(now)
         if move == .held || move == .flat {
             heldUntil[side] = move == .held ? now + 0.5 : nil
             checkPresence(now)
         }
-        let event = duel.apply(move, from: side, now: now)
+        let event = duel.handle(move, from: side, now: now)
         if duel.scanning != nil || duel.phase != .live || duel.paused { heldUntil.removeAll() }
         guard before != duel else { return nil }
         return snapshot(now: now, event: event)
@@ -582,7 +594,7 @@ struct Squad {
         let pending = shots
         shots.removeAll(keepingCapacity:true)
         for s in pending {
-            guard until[s.target]>now else { continue }
+            guard until[s.target]>min(now,s.due), s.due<=start+Duel.duration else { continue }
             if s.due>now { shots.append(s); continue }
             let damage = min(players[s.target].hp,s.damage)
             if damage>0 {

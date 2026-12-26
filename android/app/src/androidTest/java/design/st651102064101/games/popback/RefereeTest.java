@@ -12,6 +12,71 @@ public class RefereeTest {
         return snapshot == null ? null : new Game(snapshot,host);
     }
 
+    private void raisedRoom() throws Exception {
+        move(true,Game.Action.READY,0);
+        move(false,Game.Action.READY,0);
+        judge.tick(5);
+        move(true,Game.Action.HELD,5);
+        move(false,Game.Action.HELD,5);
+    }
+
+    @Test public void delayedFrameKeepsBothImpactsExactlyOnce() throws Exception {
+        raisedRoom();
+        move(false,Game.Action.FIRE,5.01);
+        move(true,Game.Action.FIRE,5.09);
+        Game first = new Game(judge.tick(5.18),true);
+        assertEquals(475,first.me.hp());
+        assertEquals(500,first.friend.hp());
+        Game next = new Game(judge.tick(6.72),true);
+        assertFalse(next.active);
+        assertEquals(475,next.friend.hp());
+        move(true,Game.Action.HELD,6.80);
+        move(false,Game.Action.HELD,6.80);
+        judge.tick(6.94);
+        for (boolean host : new boolean[]{true,false}) {
+            Game finalState = new Game(judge.snapshot(6.94),host);
+            assertArrayEquals(new int[]{25},finalState.hits);
+            assertEquals(16,finalState.me.ammo());
+        }
+    }
+
+    @Test public void lateHeartbeatDoesNotReviveExpiredShots() throws Exception {
+        raisedRoom();
+        move(true,Game.Action.FIRE,5.05);
+        move(true,Game.Action.FIRE,5.43);
+        move(false,Game.Action.HELD,5.8);
+        move(true,Game.Action.HELD,5.8);
+        judge.tick(6);
+        Game state = new Game(judge.snapshot(6),true);
+        assertArrayEquals(new int[]{25},state.hits);
+        assertEquals(15,state.me.ammo());
+    }
+
+    @Test public void flatBeforeImpactCancelsButFlatAfterImpactKeepsDamage() throws Exception {
+        raisedRoom();
+        move(true,Game.Action.FIRE,5.01);
+        move(false,Game.Action.FLAT,5.08);
+        move(false,Game.Action.HELD,5.12);
+        move(true,Game.Action.FIRE,5.15);
+        move(false,Game.Action.FLAT,5.40);
+        judge.tick(6);
+        Game state = new Game(judge.snapshot(6),true);
+        assertFalse(state.active);
+        assertArrayEquals(new int[]{25},state.hits);
+    }
+
+    @Test public void delayedTeamFrameHonorsTargetPresenceAtImpact() throws Exception {
+        Squad squad=new Squad(3);
+        for (int i=1;i<3;i++) squad.connect(i,true,0);
+        for (int i=0;i<3;i++) squad.apply(i,Game.Action.READY,Game.Zone.MISS,-1,0);
+        for (int i=0;i<3;i++) squad.apply(i,Game.Action.HELD,Game.Zone.MISS,-1,5);
+        for (double t : new double[]{5.1,5.41}) squad.apply(0,Game.Action.TAG,Game.Zone.TORSO,1,t);
+        squad.tick(6);
+        var frames=squad.frames(6);
+        assertEquals(475,new Game(frames[1]).me.hp());
+        assertArrayEquals(new int[]{25},new Game(frames[0],true).hits);
+    }
+
     @Test public void roomAndDuel() throws Exception {
         Room created = Room.create();
         Room scanned = new Scanner().scan(Scanner.badge(created.code()));

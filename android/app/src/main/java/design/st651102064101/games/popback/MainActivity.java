@@ -493,7 +493,14 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         hud.cameraReady = false;
     }
 
+    @Override public void analysisFailed() {
+        hud.analysisFailed(Game.clock());
+        shots.clear();
+        updateDrill(Sight.EMPTY);
+    }
+
     @Override public void sample(Sight sight) {
+        hud.analysisFailedAt=Double.NaN;
         hud.cameraReady = true;
         if (hud.recovering) return;
         if (hud.game!=null && !hud.game.paused && hud.game.phase==Game.Phase.LIVE)
@@ -551,7 +558,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         if (room == null || hud.game == null || !hud.cameraReady || hud.recovering || hud.syncingAim() ||
                 hud.game.phase != Game.Phase.LIVE || hud.game.scanning() || hud.game.paused) return;
         double now = Game.clock();
-        boolean up = grip.held(now);
+        boolean up = grip.held(now) && !hud.analysisUnavailable(now);
         if (up != held || (up && now-lastSent >= .16)) {
             held = up;
             lastSent = now;
