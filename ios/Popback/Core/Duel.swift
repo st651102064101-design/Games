@@ -171,7 +171,9 @@ struct TriggerPress {
 
     mutating func tick(at now: Double) -> Bool {
         guard let next = due, now >= next else { return false }
-        due = max(next + interval, now + interval * 0.95)
+        // Recover up to 15% of one interval, as Android does. A long
+        // stall still produces just one shot and never a catch-up burst.
+        due = max(next + interval, now + interval * 0.85)
         repeated = true
         return true
     }

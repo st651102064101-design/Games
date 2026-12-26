@@ -235,6 +235,19 @@ struct Rules {
         }
         precondition(Weapon.smg.intervalMS < Weapon.pistol.intervalMS &&
                      Weapon.pistol.intervalMS < Weapon.shotgun.intervalMS)
+        // A late frame must not permanently move the next M16 beat. The
+        // following tick is still at least 85% of an interval from the last.
+        let gap = Double(Weapon.m16.intervalMS)/1000
+        let first = 10.1451
+        press.begin(at:10,intervalMS:Weapon.m16.intervalMS)
+        precondition(press.tick(at:first))
+        precondition(press.tick(at:first+1.12*gap))
+        precondition(!press.tick(at:first+1.94*gap))
+        precondition(press.tick(at:first+2*gap))
+        precondition(press.tick(at:first+8.6*gap))
+        precondition(!press.tick(at:first+9*gap))
+        precondition(!press.end(at:first+9.1*gap) && !press.tick(at:first+12*gap))
+        print("PASS: phase after a late frame, no backlog after a stall or lift")
         print("PASS: tap once, held cadence by weapon, no extra shot after drag, cancel or stalls")
     }
 

@@ -1,12 +1,9 @@
 import XCTest
 
-/// These tests use the simulator's existing virtual training room. They never
-/// request a camera feed, run a room server, or capture a player's surroundings.
+/// The armory and range are offline on all devices. Only a simulator goes
+/// into drone training, so these tests never request a camera feed.
 final class ArmoryUITests:XCTestCase {
     @MainActor func testArmoryHoldTapAndDrag() throws {
-        #if !targetEnvironment(simulator)
-        throw XCTSkip("UI test requires the virtual camera")
-        #else
         continueAfterFailure=false
         let app=XCUIApplication()
         app.launchArguments=["-seenDuelGuideV2","YES"]
@@ -25,6 +22,14 @@ final class ArmoryUITests:XCTestCase {
             proof.name=title
             proof.lifetime = .keepAlways
             add(proof)
+        }
+        func waitForFullMagazine() {
+            // A previously resolved button may still report the pre-reload
+            // value when SwiftUI has replaced its accessibility element.
+            let filled = app.buttons.matching(NSPredicate(
+                format:"label == %@ AND value == %@", "ยิง", "30 นัด"
+            )).firstMatch
+            XCTAssertTrue(filled.waitForExistence(timeout:6),"M16 did not refill to 30")
         }
         button("เล่นคนเดียว").tap()
         let picker=app.buttons.matching(NSPredicate(format:"label BEGINSWITH %@", "เลือกอาวุธ")).firstMatch
@@ -46,6 +51,7 @@ final class ArmoryUITests:XCTestCase {
         testFire.press(forDuration:0.74)
         let testLeft=try localAmmo()
         XCTAssertTrue((21...24).contains(testLeft),"Unexpected rounds left \(testLeft)")
+        print("M16 range: 30 → 29 → \(testLeft)")
         photo("Range")
         button("เดิน").tap()
         button("หยุดเดิน").tap()
@@ -53,8 +59,8 @@ final class ArmoryUITests:XCTestCase {
         XCTAssertTrue(button("กลับมุมปกติ").exists)
         photo("Bench")
         button("รีโหลด").tap()
-        let due=XCTNSPredicateExpectation(predicate:NSPredicate(format:"value BEGINSWITH %@", "30 "),object:testFire)
-        XCTAssertEqual(XCTWaiter.wait(for:[due],timeout:6),.completed)
+        waitForFullMagazine()
+        XCTAssertEqual(try localAmmo(),30)
         button("ปิดการลองยิง").tap()
         button("ใช้อาวุธ M16").tap()
         XCTAssertTrue(picker.waitForExistence(timeout:6))
@@ -64,6 +70,7 @@ final class ArmoryUITests:XCTestCase {
         button("ปิดคลังอาวุธ").tap()
         XCTAssertTrue(picker.waitForExistence(timeout:6))
         XCTAssertTrue(picker.label.contains("M16"))
+        #if targetEnvironment(simulator)
         button("ฝึกยิงโดรน").tap()
         let fire=button("ยิง",timeout:25)
         func rounds() throws -> Int {
@@ -79,6 +86,7 @@ final class ArmoryUITests:XCTestCase {
         // First shot after 145 ms, then 90 ms between shots. Allow some
         // scheduling latency on the simulator, but reject a burst on release.
         XCTAssertTrue((21...24).contains(left),"Expected 5–8 rounds, fired \(29-left)")
+        print("M16 simulator: 30 → 29 → \(left)")
         photo("Hold")
         XCTAssertEqual(try rounds(),left)
         let before=fire.frame
@@ -91,10 +99,12 @@ final class ArmoryUITests:XCTestCase {
         XCTAssertTrue(button("กลับมุมปกติ").exists)
         photo("Aim")
         button("รีโหลด").tap()
-        let filled=NSPredicate(format:"value BEGINSWITH %@", "30 ")
-        let wait=XCTNSPredicateExpectation(predicate:filled,object:fire)
-        XCTAssertEqual(XCTWaiter.wait(for:[wait],timeout:6),.completed)
+        waitForFullMagazine()
+        XCTAssertEqual(try rounds(),30)
         photo("Refilled")
+        #else
+        button("กลับ").tap()
+        XCTAssertTrue(button("เล่นคนเดียว").exists)
         #endif
     }
 }

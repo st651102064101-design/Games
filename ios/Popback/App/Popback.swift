@@ -524,15 +524,25 @@ struct DamageLayer: View {
 // iPadOS. Start the trigger directly from the touch-down event. Use a fixed
 // window coordinate space even though the button follows the finger.
 private struct Contact: UIViewRepresentable {
+    let enabled: Bool
+    let intervalMS: Int
+    let action: () -> Void
     let start: () -> Void
     let motion: (CGSize) -> Void
-    let finish: (CGSize) -> Void
+    let finish: (CGSize, Bool) -> Void
     let cancel: () -> Void
 
     final class Pad: UIView {
-        var owner: Contact
+        var owner: Contact {
+            didSet {
+                if !owner.enabled || owner.intervalMS != oldValue.intervalMS { disarm() }
+            }
+        }
         private var origin: CGPoint?
         private weak var finger: UITouch?
+        private var press = TriggerPress()
+        private var timer: DispatchSourceTimer?
+        private var dragging = false
 
         init(owner:Contact) {
             self.owner=owner
@@ -542,6 +552,38 @@ private struct Contact: UIViewRepresentable {
         }
         required init?(coder:NSCoder) { nil }
 
+        // UITouch.timestamp and systemUptime use the same clock. Arm on the
+        // input event instead of waiting for a SwiftUI refresh or a 3D frame.
+        private func schedule() {
+            guard let due = press.due else { return }
+            if timer == nil {
+                let source = DispatchSource.makeTimerSource(queue:.main)
+                source.setEventHandler { [weak self] in self?.pulse() }
+                timer = source
+                source.activate()
+            }
+            let wait = max(0,due - ProcessInfo.processInfo.systemUptime)
+            timer?.schedule(deadline:.now() + wait, leeway:.milliseconds(1))
+        }
+        private func pulse() {
+            guard let finger, finger.phase != .ended, finger.phase != .cancelled,
+                  !dragging, owner.enabled, window?.windowScene?.activationState == .foregroundActive
+            else { disarm(); return }
+            let shoot = press.tick(at:ProcessInfo.processInfo.systemUptime)
+            schedule()
+            if shoot { owner.action() }
+        }
+        private func disarm() {
+            timer?.cancel()
+            timer = nil
+            press.cancel()
+        }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil { disarm() }
+        }
+        deinit { timer?.cancel() }
+
         override func point(inside point:CGPoint, with event:UIEvent?) -> Bool {
             hypot(point.x-bounds.midX,point.y-bounds.midY)<=min(bounds.width,bounds.height)/2
         }
@@ -549,6 +591,11 @@ private struct Contact: UIViewRepresentable {
             guard origin==nil, touches.count==1, let input=touches.first else { abort(); return }
             finger=input
             origin=input.location(in:window)
+            dragging=false
+            if owner.enabled {
+                press.begin(at:input.timestamp,intervalMS:owner.intervalMS)
+                schedule()
+            }
             owner.start()
         }
         private func delta(_ touches:Set<UITouch>) -> CGSize? {
@@ -557,17 +604,25 @@ private struct Contact: UIViewRepresentable {
             return CGSize(width:p.x-origin.x,height:p.y-origin.y)
         }
         override func touchesMoved(_ touches:Set<UITouch>,with event:UIEvent?) {
-            if let d=delta(touches) { owner.motion(d) }
+            guard let d=delta(touches), dragging || hypot(d.width,d.height) >= 8 else { return }
+            dragging=true
+            disarm()
+            owner.motion(d)
         }
         override func touchesEnded(_ touches:Set<UITouch>,with event:UIEvent?) {
-            guard let d=delta(touches) else { return }
+            guard let d=delta(touches), let input=finger else { abort(); return }
+            let moved = dragging || hypot(d.width,d.height) >= 8
+            let tapped = !moved && owner.enabled && press.end(at:input.timestamp)
+            disarm()
             finger=nil
             origin=nil
-            owner.finish(d)
+            owner.finish(d,moved)
+            if tapped { owner.action() }
         }
         override func touchesCancelled(_ touches:Set<UITouch>,with event:UIEvent?) { abort() }
         private func abort() {
             guard origin != nil else { return }
+            disarm()
             finger=nil
             origin=nil
             owner.cancel()
@@ -587,40 +642,18 @@ private struct PlayControl<Face:View>: View {
     let action: () -> Void
     @ViewBuilder let face: () -> Face
     @State private var down = false
-    @State private var trigger = TriggerPress()
     @State private var offset: CGSize?
 
     var body: some View {
         face().contentShape(Circle())
             .opacity(down ? 0.93 : (enabled ? 0.5 : 0.32))
             .overlay {
-                Contact(start:{
-                    down=true
-                    if enabled { trigger.begin(at:GameClock.now,intervalMS:intervalMS) }
-                },motion:{ d in
-                    if offset != nil || hypot(d.width,d.height) >= 8 {
-                        trigger.cancel()
-                        offset=d
-                    }
-                },finish:{ d in
-                    if offset != nil || hypot(d.width,d.height) >= 8 {
-                        layout.move(key,in:size,by:d)
-                    } else if enabled && trigger.end(at:GameClock.now) {
-                        action()
-                    }
+                Contact(enabled:enabled,intervalMS:intervalMS,action:action,
+                        start:{ down=true },motion:{ offset=$0 },finish:{ d,moved in
+                    if moved { layout.move(key,in:size,by:d) }
                     reset()
                 },cancel:reset)
             }
-            .task(id:trigger.started) { @MainActor in
-                guard let start = trigger.started else { return }
-                while let next = trigger.due {
-                    do { try await Task.sleep(for:.seconds(max(0,next-GameClock.now))) }
-                    catch { return }
-                    guard !Task.isCancelled, trigger.started == start, down, offset == nil else { return }
-                    if trigger.tick(at:GameClock.now) { action() }
-                }
-            }
-            .onChange(of:enabled) { _,active in if !active { trigger.cancel() } }
             .onDisappear { reset() }
             .accessibilityElement(children:.ignore).accessibilityLabel(label)
             .accessibilityHint(!enabled ? "ยังใช้ไม่ได้ ลากเพื่อย้าย" : intervalMS > 0 ? "แตะยิงหนึ่งนัด กดค้างยิงต่อเนื่อง ลากเพื่อย้าย" : "แตะเพื่อใช้ ลากเพื่อย้าย")
@@ -631,7 +664,6 @@ private struct PlayControl<Face:View>: View {
     }
 
     private func reset() {
-        trigger.cancel()
         offset = nil
         down = false
     }
