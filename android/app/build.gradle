@@ -9,8 +9,8 @@ android {
         applicationId 'design.st651102064101.games.popback'
         minSdk 28
         targetSdk 35
-        versionCode 15
-        versionName '0.6.5'
+        versionCode 16
+        versionName '0.6.6'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     compileOptions {

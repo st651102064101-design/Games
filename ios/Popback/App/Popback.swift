@@ -631,6 +631,48 @@ private struct PlayControl<Face:View>: View {
     }
 }
 
+// Live matches and the offline armory share gesture routing, timing,
+// target sizes and cancellation. Each owns its ammunition and layout.
+struct WeaponControls: View {
+    let size: CGSize
+    @Binding var layout: ControlLayout
+    @Binding var aiming: Bool
+    let weapon: Weapon
+    let ammo: Int
+    let enabled: Bool
+    let color: Color
+    let reload, fire: () -> Void
+
+    private func ring(_ icon:String, size:CGFloat) -> some View {
+        Image(systemName:icon).font(.system(size:size*0.39,weight:.bold))
+            .frame(width:size,height:size).background(.black.opacity(0.32),in:Circle())
+            .overlay(Circle().stroke(.white.opacity(0.88),lineWidth:1.5))
+    }
+    var body: some View {
+        ZStack {
+            PlayControl(key:.aim,size:size,layout:$layout,
+                        label:aiming ? "กลับมุมปกติ" : "เล็งขยาย 1.5 เท่า",
+                        action:{ aiming.toggle() }) {
+                Text(aiming ? "1.5×" : "เล็ง").font(.title3.bold())
+                    .frame(width:76,height:76)
+                    .foregroundStyle(aiming ? ink : .white)
+                    .background(aiming ? ice : .black.opacity(0.32),in:Circle())
+                    .overlay(Circle().stroke(.white.opacity(0.9),lineWidth:1.5))
+            }
+            PlayControl(key:.reload,size:size,layout:$layout,label:"รีโหลด",
+                        enabled:enabled && ammo<weapon.capacity,action:reload) {
+                ring("arrow.clockwise",size:52)
+            }
+            PlayControl(key:.fire,size:size,layout:$layout,
+                        label:weapon.lob ? "ปา" : "ยิง",enabled:enabled,
+                        intervalMS:weapon.intervalMS,action:fire) {
+                Text(weapon.lob ? "ปา" : "ยิง").font(.title2.bold()).frame(width:90,height:90)
+                    .background(.black.opacity(0.26),in:Circle()).overlay(Circle().stroke(color,lineWidth:2))
+            }.accessibilityValue("\(ammo) "+(weapon.lob ? "ลูก" : "นัด"))
+        }
+    }
+}
+
 struct PlayHUD: View {
     @ObservedObject var match: Match
     let hp, ammo: Int
@@ -643,11 +685,6 @@ struct PlayHUD: View {
     let note: String?
     let pause, leave, reload, fire: () -> Void
 
-    private func ring(_ icon:String, size:CGFloat) -> some View {
-        Image(systemName:icon).font(.system(size:size*0.39,weight:.bold))
-            .frame(width:size,height:size).background(.black.opacity(0.32),in:Circle())
-            .overlay(Circle().stroke(.white.opacity(0.88),lineWidth:1.5))
-    }
     var body: some View {
         let color = locked ? ice : .white
         ZStack {
@@ -672,25 +709,9 @@ struct PlayHUD: View {
                         Text(text).padding(10).background(.black.opacity(0.52),in:Capsule())
                             .position(x:size.width/2,y:size.height-55).allowsHitTesting(false)
                     }
-                    PlayControl(key:.aim,size:size,layout:$match.controls,
-                                label:match.aiming ? "กลับมุมปกติ" : "เล็งขยาย 1.5 เท่า",
-                                action:{ match.aiming.toggle() }) {
-                        Text(match.aiming ? "1.5×" : "เล็ง").font(.title3.bold())
-                            .frame(width:76,height:76)
-                            .foregroundStyle(match.aiming ? ink : .white)
-                            .background(match.aiming ? ice : .black.opacity(0.32),in:Circle())
-                            .overlay(Circle().stroke(.white.opacity(0.9),lineWidth:1.5))
-                    }
-                    PlayControl(key:.reload,size:size,layout:$match.controls,label:"รีโหลด",
-                                enabled:canShoot && !busy && ammo<match.weapon.capacity,action:reload) {
-                        ring("arrow.clockwise",size:52)
-                    }
-                    PlayControl(key:.fire,size:size,layout:$match.controls,
-                                label:match.weapon.lob ? "ปา" : "ยิง",enabled:canShoot && !busy,
-                                intervalMS:match.weapon.intervalMS,action:fire) {
-                        Text(match.weapon.lob ? "ปา" : "ยิง").font(.title2.bold()).frame(width:90,height:90)
-                            .background(.black.opacity(0.26),in:Circle()).overlay(Circle().stroke(color,lineWidth:2))
-                    }.accessibilityValue("\(ammo) "+(match.weapon.lob ? "ลูก" : "นัด"))
+                    WeaponControls(size:size,layout:$match.controls,aiming:$match.aiming,
+                                   weapon:match.weapon,ammo:ammo,enabled:canShoot && !busy,
+                                   color:color,reload:reload,fire:fire)
                 }
             } else {
                 // In pause the weapon returns to the optical axis. Dock the

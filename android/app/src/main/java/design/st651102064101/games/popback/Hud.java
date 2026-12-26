@@ -5,8 +5,6 @@ import android.graphics.Bitmap;
 import android.graphics.RectF;
 import android.graphics.Outline;
 import android.view.View;
-import android.view.MotionEvent;
-import android.view.ViewConfiguration;
 import android.view.ViewOutlineProvider;
 import android.widget.ImageView;
 import android.graphics.Color;
@@ -81,13 +79,13 @@ final class Hud extends FrameLayout {
             muted = owner.toggleMute();
             updateMuteLabel();
         });
-        fire = movable("ยิง", () -> {
+        fire = movable("ยิง",true, () -> {
             if (practice != null) practice.trigger(false);
             else if (game != null) owner.submit(game.trigger());
         });
         fire.setSoundEffectsEnabled(false);
-        aim = movable("เล็ง",() -> setZoom(zoom == 1 ? 1.5f : 1));
-        refill = movable("เติมกระสุน", () -> {
+        aim = movable("เล็ง",false,() -> setZoom(zoom == 1 ? 1.5f : 1));
+        refill = movable("เติมกระสุน",false, () -> {
             if (practice != null) practice.trigger(true);
             else if (game != null && game.canReload()) owner.submit(Game.Action.RELOAD);
         });
@@ -214,138 +212,9 @@ final class Hud extends FrameLayout {
         mute.setContentDescription(muted ? "เปิดเสียง" : "ปิดเสียง");
     }
 
-    // Raw screen deltas keep the finger attached as the view moves. An
-    // interrupted drag must not fire, including a pause while dragging.
-    private final class PlayButton extends Button {
-        private final int slop;
-        private float rawX,rawY,initialX,initialY;
-        private float savedX=Float.NaN,savedY;
-        private boolean down,moved,tappable,repeated;
-        private int interval;
-        private long nextShot;
-        private final Runnable repeat = new Runnable() {
-            @Override public void run() {
-                if (!down || moved || !tappable || !isEnabled() || !isShown() || !hasWindowFocus()) return;
-                repeated=true;
-                performClick();
-                if (!down || !tappable || !isEnabled()) return;
-                long now=android.os.SystemClock.uptimeMillis();
-                nextShot=Math.max(nextShot+interval,now+Math.round(.95f*interval));
-                postDelayed(this,nextShot-now);
-            }
-        };
-
-        private void stopRepeating() {
-            tappable=false;
-            removeCallbacks(repeat);
-        }
-
-        @Override public void setEnabled(boolean enabled) {
-            if (!enabled && down) stopRepeating();
-            super.setEnabled(enabled);
-        }
-
-        @Override protected void onDetachedFromWindow() {
-            cancel();
-            super.onDetachedFromWindow();
-        }
-
-        @Override public void onWindowFocusChanged(boolean focused) {
-            if (!focused) cancel();
-            super.onWindowFocusChanged(focused);
-        }
-
-        PlayButton(MainActivity context) {
-            super(context);
-            slop=ViewConfiguration.get(context).getScaledTouchSlop();
-        }
-
-        private void moveTo(float x,float y) {
-            setX(Math.max(6*unit,Math.min(w*unit-getWidth()-6*unit,x)));
-            setY(Math.max(61*unit,Math.min(h*unit-getHeight()-6*unit,y)));
-        }
-
-        @Override protected void onLayout(boolean changed,int left,int top,int right,int bottom) {
-            super.onLayout(changed,left,top,right,bottom);
-            if (changed && !down && !Float.isNaN(savedX))
-                moveTo(savedX*w*unit-getWidth()/2f,savedY*h*unit-getHeight()/2f);
-        }
-
-        private boolean overlaps(Button other) {
-            if (this==other) return false;
-            float x=getX()+getWidth()/2f-other.getX()-other.getWidth()/2f;
-            float y=getY()+getHeight()/2f-other.getY()-other.getHeight()/2f;
-            return Math.hypot(x,y)<(getWidth()+other.getWidth())/2f+4*unit;
-        }
-
-        private void cancel() {
-            if (!down) return;
-            stopRepeating();
-            down=false;
-            setPressed(false);
-            setX(initialX);
-            setY(initialY);
-        }
-
-        @Override protected void onVisibilityChanged(View changed,int visibility) {
-            super.onVisibilityChanged(changed,visibility);
-            if (visibility!=VISIBLE) cancel();
-        }
-
-        @Override public boolean onTouchEvent(MotionEvent event) {
-            int action=event.getActionMasked();
-            if (action==MotionEvent.ACTION_DOWN) {
-                down=true;
-                moved=false;
-                tappable=isEnabled();
-                repeated=false;
-                interval=owner.weapon.intervalMS();
-                removeCallbacks(repeat);
-                if (this==fire && tappable && interval>0) {
-                    nextShot=android.os.SystemClock.uptimeMillis()+145;
-                    postDelayed(repeat,145);
-                }
-                rawX=event.getRawX();
-                rawY=event.getRawY();
-                initialX=getX();
-                initialY=getY();
-                setPressed(true);
-                return true;
-            }
-            if (!down) return false;
-            if (action==MotionEvent.ACTION_CANCEL || action==MotionEvent.ACTION_POINTER_DOWN) {
-                cancel();
-                return true;
-            }
-            float dx=event.getRawX()-rawX, dy=event.getRawY()-rawY;
-            moved |= Math.hypot(dx,dy)>=slop;
-            if (moved) {
-                if (tappable) stopRepeating();
-                moveTo(initialX+dx,initialY+dy);
-            }
-            if (action==MotionEvent.ACTION_UP) {
-                if (moved && (overlaps(aim) || overlaps(fire) || overlaps(refill))) {
-                    cancel();
-                    return true;
-                }
-                removeCallbacks(repeat);
-                down=false;
-                setPressed(false);
-                if (moved) {
-                    savedX=(getX()+getWidth()/2f)/(w*unit);
-                    savedY=(getY()+getHeight()/2f)/(h*unit);
-                } else if (!repeated && tappable && isEnabled() && event.getEventTime()-event.getDownTime()<400) {
-                    performClick();
-                }
-            }
-            return true;
-        }
-
-        @Override public boolean performClick() { return super.performClick(); }
-    }
-
-    private Button movable(String label,Runnable action) {
-        return setup(new PlayButton(owner),label,action);
+    private Button movable(String label,boolean repeat,Runnable action) {
+        return setup(new PlayButton(owner,()->repeat ? owner.weapon.intervalMS():0,
+                ()->new Button[]{aim,fire,refill},()->unit),label,action);
     }
 
     private Button button(String label, Runnable action) {

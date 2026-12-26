@@ -69,13 +69,17 @@ final class Blaster implements TextureView.SurfaceTextureListener {
     }
 
     // Keep only the latest pose if the GPU falls behind.
-    synchronized void draw(float w,float h,double now,boolean aimed,int ammo) {
+    void draw(float w,float h,double now,boolean aimed,int ammo) {
+        draw(w,h,now,aimed,ammo,gait.moving(now));
+    }
+
+    synchronized void draw(float w,float h,double now,boolean aimed,int ammo,boolean walking) {
         float step=(float)Math.min(1,Math.max(0,(now-last)*7));
         aim=aimed ? Math.min(1,aim+step):Math.max(0,aim-step);
         last=now;
         if (worker!=null && layer.isAvailable()) {
             newest=new Frame(weapon,ammo,now,now-kick,now-reload,aim,w,h,bots.clone(),layer.getWidth(),layer.getHeight(),
-                    generation,gait.moving(now),aimed,paused,!android.animation.ValueAnimator.areAnimatorsEnabled());
+                    generation,walking,aimed,paused,!android.animation.ValueAnimator.areAnimatorsEnabled());
             if (!queued) {
                 queued=true;
                 worker.post(this::render);

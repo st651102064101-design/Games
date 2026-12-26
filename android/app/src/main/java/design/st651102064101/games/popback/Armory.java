@@ -66,6 +66,12 @@ final class Armory extends Dialog {
     private TextView count,title,group,capacity,capacityLabel,power,pace,paceLabel,equip;
     private GridView grid;
     private ImageView photo;
+    private WeaponRange range;
+
+    @Override protected void onStop() {
+        if (range!=null) range.dismiss();
+        super.onStop();
+    }
 
     Armory(MainActivity host,Game.Weapon current,boolean sound) {
         super(host,android.R.style.Theme_Material_NoActionBar_Fullscreen);
@@ -108,11 +114,20 @@ final class Armory extends Dialog {
         count.setBackground(pill(0x2059ffed,18));
         header.addView(count,margin(px(45),px(31),10,0));
         header.addView(new View(owner),flex(true,1));
+        TextView test=text("▶   ลองยิง",15,INK);
+        test.setContentDescription("ลองยิง");
+        button(test,ICE,22,v->{
+            if (range!=null) return;
+            range=new WeaponRange(owner,selected);
+            range.setOnDismissListener(dialog->range=null);
+            range.show();
+        });
+        header.addView(test,params(px(108),px(40)));
         TextView preview=text(soundOn?"ıΙıΙı   ฟังเสียง":"ปิดเสียงอยู่",15,soundOn?ICE:DIM);
         preview.setContentDescription(soundOn?"ฟังเสียง":"ปิดเสียงอยู่");
         button(preview,0x15ffffff,22,v->owner.playWeapon(selected,false,.62f));
         preview.setEnabled(soundOn);
-        header.addView(preview,params(px(121),px(40)));
+        header.addView(preview,margin(px(121),px(40),8,0));
 
         LinearLayout body=box(true);
         var fill=flex(false,1);

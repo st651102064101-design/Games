@@ -580,6 +580,12 @@ final class Match: ObservableObject {
         if sound { arsenal.play(item,volume:0.62) }
     }
 
+    func previewReload(_ item:Weapon) {
+        if sound { arsenal.play(item,reloading:true,volume:0.62) }
+    }
+
+    func stopPreview() { arsenal.stop() }
+
     func feedback(_ e: Effect,source:Weapon? = nil) {
         let kind: UIImpactFeedbackGenerator.FeedbackStyle
         switch e {

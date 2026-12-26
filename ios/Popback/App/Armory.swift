@@ -45,8 +45,7 @@ struct WeaponPicker: View {
         }
         .accessibilityLabel("เลือกอาวุธ \(match.weapon.title) \(match.weapon.capacity) "+(match.weapon.lob ? "ลูก" : "นัด"))
         .fullScreenCover(isPresented:$showing) {
-            Armory(initial:match.weapon, soundOn:match.sound,
-                   preview:match.preview, close:{ showing=false }) { item in
+            Armory(match:match, close:{ showing=false }) { item in
                 if match.page == .arena { match.submit(.equip(weapon:item)) }
                 else { match.weapon=item }
                 showing=false
@@ -59,17 +58,16 @@ struct Armory: View {
     private let groups = ["ทั้งหมด","ปืนพก","ปืนกลมือ","ไรเฟิล","ลูกซอง","สไนเปอร์","ปืนกลหนัก","เครื่องยิง","ระเบิด"]
     @State private var selected: Weapon
     @State private var filter = 0
-    private let soundOn: Bool
-    private let preview: (Weapon) -> Void
+    @State private var trying = false
+    private let match: Match
+    private var soundOn: Bool { match.sound }
     private let close: () -> Void
     private let equip: (Weapon) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduced
 
-    init(initial:Weapon,soundOn:Bool,preview:@escaping (Weapon)->Void,
-         close:@escaping ()->Void,equip:@escaping (Weapon)->Void) {
-        _selected=State(initialValue:initial)
-        self.soundOn=soundOn
-        self.preview=preview
+    init(match:Match,close:@escaping ()->Void,equip:@escaping (Weapon)->Void) {
+        _selected=State(initialValue:match.weapon)
+        self.match=match
         self.close=close
         self.equip=equip
     }
@@ -94,13 +92,19 @@ struct Armory: View {
                         .foregroundStyle(ice).padding(.horizontal,11).padding(.vertical,4)
                         .background(ice.opacity(0.12),in:Capsule())
                     Spacer()
-                    Button { preview(selected) } label: {
+                    Button { trying=true } label: {
+                        Label("ลองยิง",systemImage:"play.fill")
+                            .font(.subheadline.bold()).foregroundStyle(ink)
+                            .padding(.horizontal,small ? 11:17).frame(height:40)
+                            .background(ice,in:Capsule())
+                    }.accessibilityLabel("ลองยิง")
+                    Button { match.preview(selected) } label: {
                         Label(soundOn ? "ฟังเสียง" : "ปิดเสียงอยู่",systemImage:soundOn ? "waveform" : "speaker.slash")
                             .font(.subheadline.bold()).foregroundStyle(soundOn ? ice : .gray)
-                            .padding(.horizontal,17).frame(height:39)
+                            .padding(.horizontal,small ? 11:17).frame(height:40)
                             .background(.white.opacity(0.07),in:Capsule())
                     }.disabled(!soundOn)
-                }.frame(height:small ? 39:46)
+                }.lineLimit(1).minimumScaleFactor(0.72).frame(height:small ? 39:46)
                 HStack(alignment:.top,spacing:pad) {
                     VStack(spacing:small ? 7:11) {
                         feature(compact:small)
@@ -121,6 +125,9 @@ struct Armory: View {
         .background(LinearGradient(colors:[Color(red:0.045,green:0.093,blue:0.121),ink],
                                    startPoint:.top,endPoint:.bottom).ignoresSafeArea())
         .buttonStyle(.plain).foregroundStyle(.white)
+        .fullScreenCover(isPresented:$trying) {
+            WeaponRange(match:match,item:selected).preferredColorScheme(.dark).statusBarHidden()
+        }
     }
 
     private func feature(compact:Bool) -> some View {
@@ -224,6 +231,135 @@ struct Armory: View {
             }
             .onAppear { reader.scrollTo(selected,anchor:.top) }
             .onChange(of:filter) { _,_ in if let first=choices.first { reader.scrollTo(first,anchor:.top) } }
+        }
+    }
+}
+
+// This is a separate local magazine. There is no Action/Request path here,
+// even when the catalog was opened from a multiplayer lobby.
+private struct WeaponRange: View {
+    let match: Match
+    let item: Weapon
+    private let background: UIImage
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var player: Player
+    @State private var layout = ControlLayout()
+    @State private var aiming = false
+    @State private var walking = false
+    @State private var effect: Effect?
+    @State private var stamp: Double = 0
+    @State private var shots = 0
+
+    init(match: Match,item: Weapon) {
+        self.match=match
+        self.item=item
+        _player=State(initialValue:Player(weapon:item,ammo:item.capacity))
+        let url=Bundle.main.bundleURL.appendingPathComponent("Sidearm/range.jpg")
+        background=UIImage(contentsOfFile:url.path) ?? UIImage()
+    }
+
+    var body: some View {
+        ZStack {
+            TimelineView(.animation(minimumInterval:1.0/60,paused:phase != .active)) { _ in
+                let now=GameClock.now
+                ZStack {
+                    GeometryReader { proxy in
+                        let size=proxy.size
+                        Image(uiImage:background)
+                            .resizable().scaledToFill().frame(width:size.width,height:size.height)
+                            .clipped().overlay { impacts(now) }
+                            .scaleEffect(aiming ? 1.5:1)
+                            .animation(reduced ? nil:.easeOut(duration:0.16),value:aiming)
+                    }
+                    Blaster(ammo:player.ammo,event:effect,stamp:stamp,side:.host,
+                            reducedMotion:reduced,carbine:item.long,aiming:aiming,weapon:item,
+                            walking:walking,paused:phase != .active,time:now)
+                }
+            }.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+            GeometryReader { proxy in
+                WeaponControls(size:proxy.size,layout:$layout,aiming:$aiming,
+                               weapon:item,ammo:player.ammo,
+                               enabled:phase == .active && player.refillAt == nil,
+                               color:.white,reload:reload,fire:fire)
+            }
+            VStack {
+                HStack(spacing:10) {
+                    Button { dismiss() } label: {
+                        Image(systemName:"xmark").frame(width:44,height:44)
+                            .background(.black.opacity(0.66),in:Circle())
+                    }.accessibilityLabel("ปิดการลองยิง")
+                    HStack(spacing:10) {
+                        Text("ลองยิง").foregroundStyle(ice)
+                        Text(item.title)
+                    }.padding(.horizontal,16).frame(height:44).background(.black.opacity(0.66),in:Capsule())
+                    Spacer()
+                    Button { walking.toggle() } label: {
+                        Label(walking ? "หยุดเดิน":"เดิน",systemImage:walking ? "figure.stand":"figure.walk")
+                            .padding(.horizontal,17).frame(height:44)
+                            .foregroundStyle(walking ? ink:.white)
+                            .background(walking ? ice:.black.opacity(0.66),in:Capsule())
+                    }
+                }.font(.headline.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer()
+                if player.refillAt != nil && !item.lob {
+                    Text("กำลังเติม").font(.subheadline.bold()).padding(10)
+                        .background(.black.opacity(0.65),in:Capsule()).padding(.bottom,26)
+                        .allowsHitTesting(false)
+                }
+            }.padding(12)
+        }
+        .background(Color.black).foregroundStyle(.white).buttonStyle(.plain)
+        .task(id:player.refillAt) {
+            guard let due=player.refillAt else { return }
+            do { try await Task.sleep(for:.seconds(max(0,due-GameClock.now))) }
+            catch { return }
+            if !Task.isCancelled && player.refillAt == due { player.advance(GameClock.now) }
+        }
+        .onChange(of:phase) { _,value in
+            if value != .active { match.stopPreview() }
+        }
+        .onDisappear { match.stopPreview() }
+    }
+
+    private func fire() {
+        let now=GameClock.now
+        guard phase == .active, player.shoot(now) else { return }
+        stamp=now
+        effect = .fire(.host,.miss)
+        shots += 1
+        match.preview(item)
+        if player.ammo == 0 { match.previewReload(item) }
+    }
+
+    private func reload() {
+        let now=GameClock.now
+        guard phase == .active, player.reload(now) else { return }
+        stamp=now
+        effect = .reload(.host)
+        match.previewReload(item)
+    }
+
+    // Keep marks attached to the target, including on zoom and iPad letterbox changes.
+    private func impacts(_ now:Double) -> some View {
+        Canvas { ctx,size in
+            let unit=max(size.width*0.6,size.height)
+            for index in max(0,shots-18)..<shots {
+                let angle=Double(index)*2.4
+                let distance=unit*0.004*Double(index%7)
+                let point=CGPoint(x:size.width/2+cos(angle)*distance,y:size.height/2+sin(angle)*distance)
+                let radius=max(2,unit*(item.group >= 6 ? 0.011:0.0045))
+                let mark=Path(ellipseIn:CGRect(x:point.x-radius,y:point.y-radius,width:radius*2,height:radius*2))
+                ctx.fill(mark,with:.color(.black.opacity(0.91)))
+                ctx.stroke(mark,with:.color(.white.opacity(0.67)),lineWidth:0.7)
+            }
+            let t=(now-stamp)/0.19
+            if !reduced, case .fire = effect, t>=0 && t<1 {
+                let r=unit*(0.014+t*0.064)
+                let wave=Path(ellipseIn:CGRect(x:size.width/2-r,y:size.height/2-r,width:r*2,height:r*2))
+                ctx.stroke(wave,with:.color(.white.opacity(1-t)),lineWidth:2.4)
+            }
         }
     }
 }

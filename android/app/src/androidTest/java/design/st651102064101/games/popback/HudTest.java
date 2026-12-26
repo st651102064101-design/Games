@@ -275,6 +275,7 @@ public class HudTest {
                     }
                     assertTrue(torch);
                     owner.dark=false;
+                    hud.show(Hud.Screen.HOME);
                 } catch (IOException e) { throw new AssertionError(e); }
             });
         }
@@ -389,6 +390,8 @@ public class HudTest {
                     owner.dark=true;
                     render(hud,"dark","ยิง",true);
                     owner.dark=false;
+                    // Stop the live redraw before ActivityScenario waits for idle.
+                    hud.show(Hud.Screen.HOME);
                 } catch (IOException | JSONException e) { throw new AssertionError(e); }
             });
         }

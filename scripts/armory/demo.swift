@@ -12,7 +12,7 @@ let design=NSColor(srgbRed:0.62,green:0.98,blue:0.8,alpha:1)
 let ink=NSColor(white:0.98,alpha:1)
 let categories=["SIDEARM","SUBMACHINE GUN","RIFLE","SHOTGUN","PRECISION",
                 "MACHINE GUN","LAUNCHER","THROWABLE"]
-let demoIDs=[0,15,3,5,26,33,34,6]
+let demoIDs=[0,15,3,5,29,33,35,6]
 let fast=CommandLine.arguments.contains("--proof")
 var n=0
 var sounds=""
@@ -54,7 +54,7 @@ func backdrop(_ item:Weapon,_ section:Int) -> CGImage {
     }
     let chapter=String(format:"%02d / %02d",section+1,demoIDs.count)
     label(chapter,1130,643,18,ink.withAlphaComponent(0.83),weight:.regular,mono:true)
-    label("V 0.6.5     /     3D VIEW",50,39,13,ink.withAlphaComponent(0.68),kern:1.8)
+    label("V 0.6.6     /     3D VIEW",50,39,13,ink.withAlphaComponent(0.68),kern:1.8)
     context.flushGraphics()
     return rep.cgImage!
 }
@@ -67,7 +67,7 @@ for (section,id) in demoIDs.enumerated() {
         renderer.scene=rig.scene
         renderer.pointOfView=rig.camera
         let first=item.rigged ? 1.38 : 1.12
-        let rounds=min(item.capacity,[4,13,9,2,2,18,1,1][section])
+        let rounds=min(item.capacity,[4,13,9,2,2,18,2,1][section])
         let interval=Double(item.intervalMS)*0.001
         let hipRounds=[1,4,3,1,1,6,1,1][section]
         let aimStart=first+interval*Double(hipRounds-1)+0.32

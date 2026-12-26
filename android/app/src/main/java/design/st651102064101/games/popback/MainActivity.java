@@ -173,7 +173,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         if (!reload) voice=(voice+1)%(playing.length-1);
     }
 
-    private void stopWeaponAudio() {
+    void stopWeaponAudio() {
         for (int stream:playing) if (stream!=0) audio.stop(stream);
         java.util.Arrays.fill(playing,0);
     }

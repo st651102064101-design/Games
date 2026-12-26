@@ -97,6 +97,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('builds', nargs='*', type=Path, help='APK, local IPA or iOS source archive')
     args = parser.parse_args()
+    with Image.open(MOBILE / 'range.jpg') as bg:
+        assert bg.format == 'JPEG' and bg.size == (2304, 1382)
+        bg.verify()
     for path in names(ARMORY, 'png', {g['id'] for g in GUNS}):
         with Image.open(path) as img:
             assert img.size == (760, 328) and 'A' in img.getbands(), path

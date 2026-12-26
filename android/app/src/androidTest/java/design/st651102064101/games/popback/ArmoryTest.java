@@ -2,6 +2,7 @@ package design.st651102064101.games.popback;
 
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.GridView;
@@ -55,6 +56,7 @@ public class ArmoryTest {
                 GridView grid=(GridView)item(window,"grid");
                 assertEquals(40,grid.getCount());
                 assertTrue(item(window,"ฟังเสียง").isEnabled());
+                assertTrue(item(window,"ลองยิง").isEnabled());
                 assertTrue(item(window,"ใช้อาวุธ AK-47").isEnabled());
                 assertTrue(item(window,"600").isShown());
                 render(window,"Armory-Android");
@@ -84,6 +86,89 @@ public class ArmoryTest {
                 assertFalse(sheet[0].isShowing());
                 assertEquals(Game.Weapon.MINI,host.weapon);
             });
+        }
+    }
+
+    private void touch(View v,int action,long start) {
+        long now=android.os.SystemClock.uptimeMillis();
+        MotionEvent e=MotionEvent.obtain(start,now,action,v.getWidth()/2f,v.getHeight()/2f,0);
+        try { assertTrue(v.dispatchTouchEvent(e)); } finally { e.recycle(); }
+    }
+
+    @Test public void offlineMagazineHoldsCancelsAndNeverEquips() throws Exception {
+        try (var scenario=ActivityScenario.launch(MainActivity.class)) {
+            var sheet=new WeaponRange[1];
+            var trigger=new View[1];
+            var runner=InstrumentationRegistry.getInstrumentation();
+            var hostRef=new MainActivity[1];
+            scenario.onActivity(host->{
+                hostRef[0]=host;
+                host.weapon=Game.Weapon.P17;
+                sheet[0]=new WeaponRange(host,Game.Weapon.M16);
+                sheet[0].show();
+            });
+            // ActivityScenario.onActivity waits for an idle looper. A live
+            // animation can defer UP by seconds, so schedule it on DOWN.
+            var ready=new java.util.concurrent.atomic.AtomicBoolean();
+            try {
+                for (int i=0;i<80 && !ready.get();i++) {
+                    Thread.sleep(50);
+                    runner.runOnMainSync(()->ready.set(sheet[0].getWindow().getDecorView().hasWindowFocus()));
+                }
+                assertTrue("range did not gain focus",ready.get());
+                var released=new java.util.concurrent.CountDownLatch(1);
+                var remaining=new int[2];
+                runner.runOnMainSync(()->{
+                    View window=sheet[0].getWindow().getDecorView();
+                    View fire=trigger[0]=item(window,"ยิง");
+                    assertEquals(30,fire.getTag());
+                    assertTrue(fire.performClick());
+                    assertEquals(29,fire.getTag());
+                    assertTrue(item(window,"เดิน").performClick());
+                    assertTrue(item(window,"หยุดเดิน").performClick());
+                    assertTrue(item(window,"เล็งขยาย 1.5 เท่า").performClick());
+                    assertTrue(item(window,"กลับมุมปกติ").performClick());
+                    long start=android.os.SystemClock.uptimeMillis();
+                    touch(fire,MotionEvent.ACTION_DOWN,start);
+                    fire.postDelayed(()->{
+                        remaining[0]=(int)fire.getTag();
+                        touch(fire,MotionEvent.ACTION_UP,start);
+                        remaining[1]=(int)fire.getTag();
+                        released.countDown();
+                    },740);
+                });
+                assertTrue(released.await(6,java.util.concurrent.TimeUnit.SECONDS));
+                assertEquals(remaining[0],remaining[1]);
+                int left=remaining[0];
+                assertTrue("rounds left after hold "+left,left<=26 && left>=20);
+                runner.runOnMainSync(()->{
+                    assertEquals(left,trigger[0].getTag());
+                    assertTrue(item(sheet[0].getWindow().getDecorView(),"รีโหลด").performClick());
+                    assertFalse(trigger[0].isEnabled());
+                });
+                Thread.sleep((long)(Game.Weapon.M16.reload*1000)+450);
+                runner.runOnMainSync(()->{
+                    View fire=trigger[0];
+                    assertTrue(fire.isEnabled());
+                    assertEquals(30,fire.getTag());
+                    for (int i=0;i<30;i++) assertTrue(fire.performClick());
+                    assertEquals(0,fire.getTag());
+                    assertFalse(fire.isEnabled());
+                });
+                Thread.sleep((long)(Game.Weapon.M16.reload*1000)+450);
+                runner.runOnMainSync(()->{
+                    View fire=trigger[0];
+                    assertEquals(30,fire.getTag());
+                    touch(fire,MotionEvent.ACTION_DOWN,android.os.SystemClock.uptimeMillis());
+                    assertTrue(item(sheet[0].getWindow().getDecorView(),"ปิดการลองยิง").performClick());
+                    assertFalse(sheet[0].isShowing());
+                    assertEquals(Game.Weapon.P17,hostRef[0].weapon);
+                });
+                Thread.sleep(375);
+                runner.runOnMainSync(()->assertEquals(30,trigger[0].getTag()));
+            } finally {
+                runner.runOnMainSync(()->sheet[0].dismiss());
+            }
         }
     }
 

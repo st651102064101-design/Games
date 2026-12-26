@@ -317,7 +317,7 @@ def write_inventory(dest,ids,include_props=True):
             still(f'Flash_{i}',effects.flare(i),dest/'Effects')
             still(f'Casing_{i}',effects.brass(i),dest/'Effects')
         still('Tracer',effects.tracer(),dest/'Effects')
-        for name in ['NOTICE.txt','SOUND_CREDITS.txt']:
+        for name in ['NOTICE.txt','SOUND_CREDITS.txt','range.jpg']:
             shutil.copyfile(MOBILE/name,dest/name)
         for name in ['README.md','weapons.csv']:
             shutil.copyfile(HERE/name,dest/name)
