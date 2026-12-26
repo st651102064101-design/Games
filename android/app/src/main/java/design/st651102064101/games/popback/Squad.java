@@ -11,12 +11,14 @@ final class Squad {
     static final String[] COLORS={"แดง","น้ำเงิน","เหลือง","เขียว"};
     private static final class Member {
         Game.Weapon weapon=Game.Weapon.P17;
+        Game.Weapon reserve;
+        int reserveAmmo;
         int hp=Game.HEALTH, ammo=weapon.capacity, serial;
         boolean ready,active;
         double refill,held;
         final ArrayList<Integer> hits=new ArrayList<>();
         JSONObject json() throws JSONException {
-            return new JSONObject().put("weapon",weapon.ordinal()).put("hp",hp).put("ammo",ammo)
+            return new JSONObject().put("weapon",weapon.ordinal()).put("reserve",reserve==null?null:reserve.ordinal()).put("reserveAmmo",reserve==null?null:reserveAmmo).put("hp",hp).put("ammo",ammo)
                 .put("hits",new JSONArray()).put("ready",ready).put("verified",true).put("refillAt",refill>0?refill:null);
         }
     }
@@ -26,6 +28,7 @@ final class Squad {
     private Game.Phase phase=Game.Phase.LOBBY;
     int mask=1;
     private int revision, round=1, winner=-1, source=-1;
+    private int target=-1;
     private Game.Zone effect;
     private double start,pause=-1;
     Squad(int size) {
@@ -71,7 +74,7 @@ final class Squad {
         Member p=players[seat];
         if (phase==Game.Phase.LOBBY || phase==Game.Phase.FINISHED) {
             if (action==Game.Action.EQUIP && !p.ready && arg>=0 && arg<Game.Weapon.values().length) {
-                p.weapon=Game.Weapon.values()[arg]; p.ammo=p.weapon.capacity;
+                p.reserve=null; p.weapon=Game.Weapon.values()[arg]; p.ammo=p.weapon.capacity;
                 return true;
             }
             if (action!=Game.Action.READY || !full() || p.ready) return changed;
@@ -79,7 +82,7 @@ final class Squad {
             for(Member m:players) if(!m.ready) return true;
             if(phase==Game.Phase.FINISHED) round++;
             for(Member m:players) {
-                m.hp=Game.HEALTH; m.ammo=m.weapon.capacity; m.hits.clear(); m.ready=false;
+                m.reserve=null; m.refill=0; m.hp=Game.HEALTH; m.ammo=m.weapon.capacity; m.hits.clear(); m.ready=false;
             }
             winner=-1;
             phase=Game.Phase.COUNTDOWN;
@@ -96,6 +99,14 @@ final class Squad {
         if(action==Game.Action.PAUSE) { freeze(now); return true; }
         if(p.hp<=0) return changed;
         switch(action) {
+            case EQUIP -> {
+                Game.Weapon next=p.reserve==null?p.weapon.supply():p.reserve;
+                if (!p.active || p.refill>0 || p.ammo<=0 || now-start<8 || arg!=next.ordinal()) return changed;
+                int count=p.reserve==null?next.capacity:p.reserveAmmo;
+                p.reserve=p.weapon; p.reserveAmmo=p.ammo;
+                p.weapon=next; p.ammo=count;
+                return true;
+            }
             case HELD, FLAT -> {
                 p.held=action==Game.Action.HELD ? now+.5:0;
                 return tick(now) || changed;
@@ -111,7 +122,7 @@ final class Squad {
                 boolean valid=arg>=0 && arg<players.length && seat%2!=arg%2 && players[arg].held>now
                         && players[arg].hp>0 && zone!=Game.Zone.MISS;
                 if(valid) shots.add(new Shot(seat,arg,p.weapon.damage(zone),now+(p.weapon.lob()?.65:.14)));
-                source=seat; effect=valid?zone:Game.Zone.MISS;
+                source=seat; target=valid?arg:-1; effect=valid?zone:Game.Zone.MISS;
             }
             default -> { return changed; }
         }
@@ -173,13 +184,13 @@ final class Squad {
                 .put("bolts",new JSONArray()).put("tracking","searching").put("nextDrillShot",0);
             result[i]=new JSONObject().put("duel",duel).put("time",now).put("revision",revision);
             if(source>=0) {
-                result[i].put("sourceWeapon",players[source].weapon.ordinal());
+                result[i].put("sourceSeat",source).put("targetSeat",target).put("sourceWeapon",players[source].weapon.ordinal());
                 var args=new JSONObject().put("_0",i==source?me:other);
                 if(effect!=null) args.put("_1",effect.name().toLowerCase(Locale.ROOT));
                 result[i].put("event",new JSONObject().put(effect==null?"reload":"fire",args));
             }
         }
-        source=-1;
+        source=-1; target=-1;
         return result;
     }
 }

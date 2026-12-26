@@ -19,6 +19,15 @@ final class Practice {
     private float yaw,hitX,hitY;
     private int target = -1;
     private double last, hurt = -10, flash = -10;
+    final CombatField field=new CombatField();
+    void exchange() {
+        double now=Game.clock();
+        if(!canFire() || now-field.lastSwap<.45 || !round.exchange()) return;
+        field.lastSwap=now;
+        owner.stopWeaponAudio();
+        owner.weapon=round.weapon;
+        blaster.select(round.weapon);
+    }
     private boolean tracked;
     boolean paused;
     float zoom = 1;
@@ -52,6 +61,7 @@ final class Practice {
     private void reset(FloorView.Sample s) {
         if (s == null || !s.anchored()) return;
         owner.marks.clear();
+        field.reset();
         round = new TrainingRound(owner.weapon);
         round.elapsed = -TrainingRound.COUNTDOWN;
         blaster.select(owner.weapon);
@@ -66,6 +76,7 @@ final class Practice {
 
     void trigger(boolean reload) {
         if (!canFire() || Game.clock()-last > .25) return;
+        if(!reload && round.reserve==null && field.centered(round.elapsed)) { exchange(); return; }
         int before=target<0 ? 0:round.health[target];
         if (reload ? !round.reload() : !round.fire(target)) return;
         if (!reload && target<0) {
@@ -79,7 +90,10 @@ final class Practice {
             if (round.health[target] == 0) target = -1;
         }
         boolean charge = reload || round.ammo == 0;
-        if (!reload) flash = Game.clock();
+        if (!reload) {
+            flash=Game.clock();
+            field.record(round.weapon,flash,false,target>=0,null,zoom);
+        }
         blaster.animate(charge,!reload,Game.clock());
         owner.feedback(false,!reload,charge,true);
     }
@@ -217,6 +231,7 @@ final class Practice {
         blaster.draw(w,h,now,zoom>1 || paused,round.ammo);
         if (paused) return;
         overlay.effects(c,w,h,now,hurt,zoom,round.hp);
+        field.draw(c,w,h,now,round.elapsed,round.reserve==null?round.weapon.supply():null);
         overlay.clock(c,(int)Math.ceil(TrainingRound.LENGTH-round.elapsed),round.score,round.weapon);
         String stage = round.intermission() ? (round.wave == 2 ? "บอสกำลังมา" : "ระลอก 2") :
                     round.boss() ? "BOSS" : round.wave+" / 3";

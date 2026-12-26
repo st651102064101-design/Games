@@ -21,6 +21,10 @@ struct TrainingRound {
     static let flight = 0.65
     private var player = Player()
     private(set) var score = 0
+    var loadout: Player { player }
+    mutating func exchange(_ item: Weapon, at t:Double) -> Bool {
+        !finished(t) && player.exchange(item,elapsed:t-start)
+    }
     var hp: Int { player.hp }
     var ammo: Int { player.ammo }
     var refillAt: Double? { player.refillAt }

@@ -25,6 +25,9 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
     }
     Sight miss() { return new Sight(Game.Zone.MISS,label,aspect,verified,crowded,capturedAt,shoulder,span,color); }
     // Bound both camera latency and the time separating the two exposures.
+    // A partial person can veto a decal even if no hit zone was verified.
+    private static final float PARTIAL_PERSON=-1;
+    boolean personObserved() { return verified || crowded || span==PARTIAL_PERSON; }
     static final double FRAME_LIMIT = .25;
     // Bound motion by exposure time, independently of processing latency.
     static final double NEXT_EXPOSURE_LIMIT = .23;
@@ -465,7 +468,10 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
                 Pose p=person.pose;
                 return new Sight(Game.Zone.MISS,p.label(),p.aspect,true,false,capturedAt,p.shoulder,p.width,person.clothing.color());
             }
-            return freeAim(candidates,capturedAt);
+            Sight result=freeAim(candidates,capturedAt);
+            if (!people.isEmpty() && !result.verified() && !result.crowded())
+                return new Sight(Game.Zone.MISS,null,1,false,false,capturedAt,null,PARTIAL_PERSON,-1);
+            return result;
         }
 
         // Only ignore a partial detection when its entire visible bounds

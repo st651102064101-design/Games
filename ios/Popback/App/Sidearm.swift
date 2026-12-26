@@ -212,8 +212,13 @@ final class Sidearm {
         sample(drive.clip.rawValue,drive.phase,drive.blend)
         let hip=1-drive.aim
         let load=drive.clip == .reload ? sin(Float(drive.phase)*Float.pi):0
-        root.simdPosition=V(0.206+0.358*hip-0.307*load,-0.54-0.088*hip+0.012*load,-1.095-0.21*hip+0.32*load)
-        root.simdEulerAngles=V(0.22-0.01*hip,0.134+0.198*hip-0.135*load,0.022+0.05*hip)
+        root.simdPosition=V(0.206+0.494*hip-0.307*load,-0.47-0.061*hip+0.012*load,-1.095-0.21*hip+0.32*load)
+        // Aim local -Z at the same seven-unit endpoint as the projectile.
+        let roll:Float=0.022+0.05*hip
+        let p=root.simdPosition
+        let x=p.x*cos(roll)+p.y*sin(roll), y=p.y*cos(roll)-p.x*sin(roll)
+        let depth=7+p.z
+        root.simdEulerAngles=V(atan2(-y,hypot(x,depth)),atan2(x,depth)-0.135*load,roll)
     }
 
     private func sample(_ index:Int,_ fraction:Double,_ blend:Float) {

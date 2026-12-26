@@ -303,7 +303,33 @@ struct Rules {
         print("PASS: tap once, held cadence by weapon, no extra shot after drag, cancel or stalls")
     }
 
+    static func supplies() throws {
+        var room=Referee()
+        for s:Side in [.host,.guest] { _=room.apply(.ready,from:s,now:0) }
+        _=room.tick(5)
+        for s:Side in [.host,.guest] { _=room.apply(.held,from:s,now:12.9) }
+        _=room.apply(.fire(zone:.miss),from:.host,now:12.91)
+        _=room.apply(.equip(weapon:.mgl),from:.host,now:12.95)
+        precondition(room.duel[.host].weapon == .pistol)
+        _=room.apply(.equip(weapon:.rpg),from:.host,now:13)
+        precondition(room.duel[.host].weapon == .pistol)
+        let pickup=room.apply(.equip(weapon:.mgl),from:.host,now:13.01)!
+        let data=try JSONEncoder().encode(pickup)
+        let copy=try JSONDecoder().decode(Snapshot.self,from:data)
+        precondition(copy.duel[.host].reserveAmmo==16 && copy.duel[.host].ammo==6)
+        _=room.apply(.fire(zone:.miss),from:.host,now:13.02)
+        _=room.apply(.equip(weapon:.pistol),from:.host,now:13.03)
+        precondition(room.duel[.host].ammo==16 && room.duel[.host].reserveAmmo==5)
+        _=room.apply(.reload,from:.host,now:13.04)
+        _=room.apply(.equip(weapon:.mgl),from:.host,now:13.05)
+        precondition(room.duel[.host].weapon == .pistol)
+        var solo=TrainingRound(start:0,weapon:.mgl)
+        precondition(solo.exchange(.grenade,at:8))
+        precondition(solo.exchange(.mgl,at:9))
+        print("PASS supply, reserve persistence, reload and rejected swaps")
+    }
     static func main() throws {
+        try supplies()
         delayedHost()
         heldFire()
         weaponTracks()

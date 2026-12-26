@@ -74,6 +74,7 @@ final class Game {
             if (100*rounds<=30*capacity) return 1;
             return 100*rounds<=50*capacity ? 2:3;
         }
+        Weapon supply() { return this==MGL ? GRENADE : MGL; }
         boolean rifle() { return group!=0 && !lob(); }
         boolean lob() { return group==7; }
         boolean rigged() { return action.equals("rig") || this==MINI; }
@@ -105,7 +106,8 @@ final class Game {
     final int[] hits;
     final boolean won, draw, active, drill, paused;
     final Effect effect;
-    final Weapon sourceWeapon;
+    final int sourceSeat,targetSeat;
+    final Weapon sourceWeapon, reserve;
 
     Game(JSONObject state) throws JSONException { this(state,false); }
     Game(JSONObject state, boolean host) throws JSONException {
@@ -120,6 +122,8 @@ final class Game {
         round = duel.getInt("round");
         beginAt = duel.getDouble("beginAt");
         phase = Phase.valueOf(duel.getString("phase").toUpperCase(Locale.ROOT));
+        int secondary=duel.getJSONObject(host?"a":"b").optInt("reserve",-1);
+        reserve=secondary>=0 && secondary<Weapon.values().length ? Weapon.values()[secondary]:null;
         me = new Player(duel.getJSONObject(host ? "a" : "b"));
         friend = new Player(duel.getJSONObject(host ? "b" : "a"));
         seat=duel.optInt("seat",host?0:1);
@@ -136,6 +140,7 @@ final class Game {
         for (int j=0; j<hits.length; j++) hits[j] = damage.getInt(j);
         won = (host ? "host" : "guest").equals(duel.optString("winner"));
         draw = phase == Phase.FINISHED && duel.isNull("winner");
+        sourceSeat=state.optInt("sourceSeat",-1); targetSeat=state.optInt("targetSeat",-1);
         int soundID=state.optInt("sourceWeapon",-1);
         sourceWeapon=soundID>=0 && soundID<Weapon.values().length ? Weapon.values()[soundID] : friend.weapon();
         JSONObject event = state.optJSONObject("event");

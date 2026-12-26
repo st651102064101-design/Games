@@ -256,6 +256,7 @@ private struct WeaponRange: View {
     @State private var effect: Effect?
     @State private var stamp: Double = 0
     @State private var shots = 0
+    @State private var field=CombatField()
 
     init(match: Match,item: Weapon) {
         self.match=match
@@ -323,7 +324,7 @@ private struct WeaponRange: View {
                             .foregroundStyle(walking ? ink:.white)
                             .background(walking ? ice:.black.opacity(0.66),in:Capsule())
                     }
-                }.font(.headline.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                }.font(.headline.bold()).lineLimit(1).minimumScaleFactor(0.7).opacity(0.5)
                 Spacer()
                 if player.refillAt != nil && !item.lob {
                     Text("กำลังเติม").font(.subheadline.bold()).padding(10)
@@ -351,6 +352,7 @@ private struct WeaponRange: View {
         stamp=now
         effect = .fire(.host,.miss)
         shots += 1
+        field.record(item,at:now,remote:false,hit:true)
         match.preview(item)
         if player.ammo == 0 { match.previewReload(item) }
     }
@@ -366,12 +368,18 @@ private struct WeaponRange: View {
     // Keep marks attached to the target, including on zoom and iPad letterbox changes.
     private func impacts(_ now:Double) -> some View {
         Canvas { ctx,size in
+            if item.group>=6 {
+                for flight in field.flights {
+                    FieldOverlay.paint(&ctx,size,flight,CGFloat(now-flight.time),reduced:reduced)
+                }
+                return
+            }
             let unit=max(size.width*0.6,size.height)
             for index in max(0,shots-18)..<shots {
                 let angle=Double(index)*2.4
                 let distance=unit*0.004*Double(index%7)
                 let point=CGPoint(x:size.width/2+cos(angle)*distance,y:size.height/2+sin(angle)*distance)
-                let radius=max(2,unit*(item.group >= 6 ? 0.011:0.0045))
+                let radius=max(0.9,unit*0.0022)
                 let mark=Path(ellipseIn:CGRect(x:point.x-radius,y:point.y-radius,width:radius*2,height:radius*2))
                 ctx.fill(mark,with:.color(.black.opacity(0.91)))
                 ctx.stroke(mark,with:.color(.white.opacity(0.67)),lineWidth:0.7)

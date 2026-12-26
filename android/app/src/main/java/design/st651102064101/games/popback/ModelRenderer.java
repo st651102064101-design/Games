@@ -425,6 +425,11 @@ final class ModelRenderer {
                 }
                 Matrix.setIdentityM(model,0);
                 Matrix.translateM(model,0,m[0]*(1-t),(m[1]+(lob?2.7f*t:0))*(1-t),m[2]*(1-t)-7*t);
+                if (!lob) {
+                    float depth=7+m[2];
+                    Matrix.rotateM(model,0,(float)Math.toDegrees(Math.atan2(m[0],depth)),0,1,0);
+                    Matrix.rotateM(model,0,(float)Math.toDegrees(Math.atan2(-m[1],Math.hypot(depth,m[0]))),1,0,0);
+                }
                 if (lob) {
                     rotate(model,10*t,3*t,2*t);
                     Matrix.translateM(model,0,0,.08f,-.13f);

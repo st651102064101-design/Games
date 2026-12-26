@@ -426,6 +426,9 @@ private struct Arena: View {
         let sight = match.sight
         let busy = me.refillAt != nil
         return ZStack {
+            if !game.paused {
+                FieldOverlay(field:match.field,now:now,age:match.supplyAge,player:me,swap:match.exchange)
+            }
             PlayHUD(match:match,hp:me.hp,ammo:me.ammo,now:now,
                     seconds:max(0,Int(ceil(Duel.duration-((game.pausedAt ?? match.time)-game.beginAt)))),score:nil,
                     locked:game.active && !match.syncingAim && sight.damageZone(now) != .miss,busy:busy,paused:game.paused,
@@ -567,7 +570,7 @@ private struct Contact: UIViewRepresentable {
         }
         private func pulse() {
             guard let finger, finger.phase != .ended, finger.phase != .cancelled,
-                  !dragging, owner.enabled, window?.windowScene?.activationState == .foregroundActive
+                  (!dragging || owner.intervalMS > 0), owner.enabled, window?.windowScene?.activationState == .foregroundActive
             else { disarm(); return }
             let shoot = press.tick(at:ProcessInfo.processInfo.systemUptime)
             schedule()
@@ -606,7 +609,7 @@ private struct Contact: UIViewRepresentable {
         override func touchesMoved(_ touches:Set<UITouch>,with event:UIEvent?) {
             guard let d=delta(touches), dragging || hypot(d.width,d.height) >= 8 else { return }
             dragging=true
-            disarm()
+            if owner.intervalMS == 0 { disarm() }
             owner.motion(d)
         }
         override func touchesEnded(_ touches:Set<UITouch>,with event:UIEvent?) {
@@ -647,20 +650,20 @@ private struct PlayControl<Face:View>: View {
 
     var body: some View {
         face().contentShape(Circle())
-            .opacity(down ? 0.93 : (enabled ? 0.5 : 0.32))
+            .opacity(down ? 0.46 : (enabled ? 0.25 : 0.16))
             .overlay {
                 Contact(enabled:enabled,intervalMS:intervalMS,action:action,
                         start:{ down=true },motion:{ delta in
-                    if offset == nil { release?() }
+                    if offset == nil && key != .fire { release?() }
                     offset=delta
                 },finish:{ d,moved in
-                    if moved { layout.move(key,in:size,by:d) }
+                    if moved && key != .fire { layout.move(key,in:size,by:d) }
                     reset()
                 },cancel:reset)
             }
             .onDisappear { reset() }
             .accessibilityElement(children:.ignore).accessibilityLabel(label)
-            .accessibilityHint(!enabled ? "ยังใช้ไม่ได้ ลากเพื่อย้าย" : intervalMS > 0 ? "แตะยิงหนึ่งนัด กดค้างยิงต่อเนื่อง ลากเพื่อย้าย" : "แตะเพื่อใช้ ลากเพื่อย้าย")
+            .accessibilityHint(!enabled ? "ยังใช้ไม่ได้ ลากเพื่อย้าย" : intervalMS > 0 ? "แตะยิงหนึ่งนัด กดค้างลากเพื่อยิงต่อเนื่อง ปล่อยเพื่อคืนตำแหน่ง" : "แตะเพื่อใช้ ลากเพื่อย้าย")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { if enabled { action() } }
             .position(layout.center(key,in:size,drag:offset ?? .zero))
@@ -744,7 +747,7 @@ struct PlayHUD: View {
                     if let score { Label("\(score)",systemImage:"star.fill").foregroundStyle(ice) }
                     Spacer()
                     TorchControl(match:match)
-                }.font(.headline.bold()).shadow(radius:3)
+                }.font(.headline.bold()).shadow(radius:3).opacity(0.5)
                     .padding(.horizontal,14).padding(.top,11)
                     .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
                 GeometryReader { proxy in
@@ -795,5 +798,108 @@ struct PlayHUD: View {
                 }.ignoresSafeArea()
             }
         }
+    }
+}
+
+// Short-lived effects share the game clock, independent of HUD refresh rate.
+struct CombatField {
+    struct Flight {
+        let weapon: Weapon
+        let time: Double
+        let origin: CGPoint?
+        let remote,hit: Bool
+    }
+    var flights=[Flight]()
+    var lastSwap = -10.0
+    private var down=0.0
+    mutating func reset() { flights.removeAll(); lastSwap = -10 }
+    mutating func lower(_ z:Double) { down += 0.35*(z-down) }
+    func offset(_ age:Double) -> Double {
+        max(-0.34,min(0.35,(0.38-down)*0.79))-0.48*pow(max(0,1-(age-8)/0.65),2)
+    }
+    func centered(_ age:Double) -> Bool { age>=8.65 && abs(offset(age))<=0.075 }
+    mutating func record(_ weapon:Weapon,at now:Double,remote:Bool,point:CGPoint?=nil,zoom:CGFloat=1,hit:Bool) {
+        guard remote || weapon.group>=6 else { return }
+        flights.removeAll { now-$0.time>1.5 }
+        if flights.count>=28 { flights.removeFirst() }
+        let origin=point.map { CGPoint(x:0.5+($0.x-0.5)*zoom,y:0.5+($0.y-0.5)*zoom) }
+        flights.append(Flight(weapon:weapon,time:now,origin:origin,remote:remote,hit:hit))
+    }
+}
+
+struct FieldOverlay:View {
+    let field:CombatField
+    let now,age:Double
+    let player:Player
+    let swap:()->Void
+    @Environment(\.accessibilityReduceMotion) var reduced
+    var body:some View {
+        GeometryReader { geo in
+            Canvas { ctx,size in
+                for flight in field.flights {
+                    Self.paint(&ctx,size,flight,CGFloat(now-flight.time),reduced:reduced)
+                }
+            }.allowsHitTesting(false)
+            if player.hp>0, let next=player.reserve {
+                Button(action:swap) {
+                    Label(next.title,systemImage:"arrow.triangle.2.circlepath")
+                        .font(.caption.bold()).padding(.horizontal,14).frame(height:44)
+                        .background(.black.opacity(0.62),in:Capsule())
+                }.foregroundStyle(.white).opacity(0.65).disabled(player.refillAt != nil)
+                    .position(x:geo.size.width*0.5,y:geo.size.height-105)
+            } else if age>=8 && player.hp>0 {
+                let ready=field.centered(age)
+                VStack(spacing:2) {
+                    Image(systemName:"shippingbox.fill").font(.title2)
+                    Text(ready ? "ยิงเพื่อเก็บ" : Player.supply(player.weapon).title+" ↓").font(.caption.bold())
+                }.foregroundStyle(ready ? .black:.white).padding(7)
+                    .background(ready ? Color.mint:Color.black.opacity(0.6),in:RoundedRectangle(cornerRadius:10))
+                    .position(x:geo.size.width/2,y:geo.size.height*(0.5+field.offset(age)))
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    static func paint(_ c:inout GraphicsContext,_ size:CGSize,_ f:CombatField.Flight,_ age:CGFloat,reduced:Bool) {
+        let flight=CGFloat(f.weapon.flight), burst=f.weapon.group>=6
+        guard age>=0,age<flight+(burst ? 0.76:0) else { return }
+        let w=size.width,h=size.height
+        let x=w*(f.remote && !f.hit ? 0.71:0.5), y=h*(f.remote && !f.hit ? 0.67:0.5)
+        func disc(_ px:CGFloat,_ py:CGFloat,_ r:CGFloat,_ color:Color) {
+            c.fill(Path(ellipseIn:CGRect(x:px-r,y:py-r,width:2*r,height:2*r)),with:.color(color))
+        }
+        if age<flight {
+            guard f.remote else { return }
+            let u=age/flight
+            let a=(f.origin?.x ?? 0.5)*w,b=(f.origin?.y ?? 0.5)*h
+            func point(_ t:CGFloat)->CGPoint {
+                let arc:CGFloat=f.weapon.lob && !reduced ? 0.83*t*(1-t)*h:0
+                return CGPoint(x:a+(x-a)*t,y:b+(y-b)*t-arc)
+            }
+            let head=point(u),r=(burst ? 2.5:0.95)*(1+4*u*u)
+            if f.origin != nil && !reduced {
+                var path=Path()
+                path.move(to:point(max(0,u-0.26))); path.addLine(to:head)
+                c.stroke(path,with:.color(.orange.opacity(0.36)),lineWidth:r*2)
+                c.stroke(path,with:.color(.yellow),lineWidth:1.3)
+                if u<0.34 { disc(a,b,9*(1-u),.orange.opacity(0.75)) }
+            }
+            disc(head.x,head.y,r,burst ? .black:.white)
+            disc(head.x,head.y,r*0.53,burst ? .orange:.yellow)
+            return
+        }
+        let t=(age-flight)/0.76
+        let radius=h*(f.remote && f.hit ? 0.29:0.16)
+        for i in 0..<14 {
+            let a=CGFloat(i)*2.4,d=radius*(0.2+t)*CGFloat(3+i%5)/7
+            let dx=cos(a)*d,dy=sin(a)*d
+            disc(x+dx,y+dy-radius*t*0.56,radius*(0.18+t*0.28),.gray.opacity(0.24*(1-t)))
+            if !reduced { disc(x+dx*2,y+dy*2+t*t*radius,2*(1-t),.yellow) }
+        }
+        let r=radius*(0.3+min(0.75,t*3))
+        let area=CGRect(x:x-r,y:y-r,width:r*2,height:r*2)
+        var glow=c
+        glow.opacity=max(0,1-t*2)*(reduced ? 0.32:1)
+        glow.fill(Path(ellipseIn:area),with:.radialGradient(Gradient(colors:[.white,.yellow,.orange,.red.opacity(0)]),center:CGPoint(x:x,y:y),startRadius:0,endRadius:r))
     }
 }

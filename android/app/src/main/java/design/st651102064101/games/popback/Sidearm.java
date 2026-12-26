@@ -216,9 +216,15 @@ final class Sidearm {
             float hip=1-drive.aim;
             float lift=drive.clip==RotaryMotion.Clip.RELOAD ? (float)Math.sin(drive.phase*Math.PI):0;
             Matrix.setIdentityM(world,0);
-            Matrix.translateM(world,0,.206f+.358f*hip-.307f*lift,-.54f-.088f*hip+.012f*lift,
+            Matrix.translateM(world,0,.206f+.494f*hip-.307f*lift,-.47f-.061f*hip+.012f*lift,
                     -1.095f-.21f*hip+.32f*lift);
-            ModelRenderer.rotate(world,.22f-.01f*hip,.134f+.198f*hip-.135f*lift,.022f+.05f*hip);
+            // Undo roll before solving yaw and pitch to the tracer endpoint.
+            float roll=.022f+.05f*hip;
+            double x=world[12]*Math.cos(roll)+world[13]*Math.sin(roll);
+            double y=world[13]*Math.cos(roll)-world[12]*Math.sin(roll);
+            double depth=7+world[14];
+            ModelRenderer.rotate(world,(float)Math.atan2(-y,Math.hypot(x,depth)),
+                    (float)Math.atan2(x,depth)-.135f*lift,roll);
             return;
         }
         if (fresh) {

@@ -270,7 +270,7 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
             base = anchor.getPose().getTranslation();
         }
         if (surface>0 && tracked) {
-            if (surface>=.22f && surface<=12 && surface+.06f<obstacle) {
+            if (duel!=null && surface>=.22f && surface<=12 && surface+.06f<obstacle) {
                 var pose=camera.getDisplayOrientedPose();
                 float[] point=pose.transformPoint(new float[]{0,0,-surface});
                 mark=new SurfaceMarks.Surface(point,pose.getXAxis(),pose.getYAxis());

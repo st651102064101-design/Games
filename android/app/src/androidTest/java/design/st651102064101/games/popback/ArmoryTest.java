@@ -135,11 +135,17 @@ public class ArmoryTest {
                     assertTrue(item(window,"เล็งขยาย 1.5 เท่า").performClick());
                     assertTrue(item(window,"กลับมุมปกติ").performClick());
                     long start=android.os.SystemClock.uptimeMillis();
+                    float homeY=fire.getY();
                     touch(fire,MotionEvent.ACTION_DOWN,start);
+                    MotionEvent drag=MotionEvent.obtain(start,start+1,MotionEvent.ACTION_MOVE,
+                            fire.getWidth()/2f,-fire.getHeight()/2f,0);
+                    try { fire.dispatchTouchEvent(drag); } finally { drag.recycle(); }
+                    assertTrue(fire.getY()<homeY);
                     fire.postDelayed(()->{
                         remaining[0]=(int)fire.getTag();
                         touch(fire,MotionEvent.ACTION_UP,start);
                         remaining[1]=(int)fire.getTag();
+                        assertEquals(homeY,fire.getY(),.5f);
                         released.countDown();
                     },740);
                 });

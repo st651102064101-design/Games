@@ -504,7 +504,8 @@ struct Blaster: UIViewRepresentable {
                     let p=f.projectile
                     p.isHidden=false
                     p.simdPosition=f.muzzle*(1-t)+V(0,lob ? 2.7*t*(1-t):0,-7*t)
-                    p.simdEulerAngles=lob ? V(10*t,3*t,2*t):V(0,0,0)
+                    if lob { p.simdEulerAngles=V(10*t,3*t,2*t) }
+                    else { p.simdOrientation=simd_quatf(from:V(0,0,-1),to:simd_normalize(V(0,0,-7)-f.muzzle)) }
                     if !lob { p.simdScale=V(repeating:weapon.group==6 && weapon != .rpg ? 3:1) }
                 } else { f.projectile.isHidden=true }
                 let age=Float(f.age-caseDelay)

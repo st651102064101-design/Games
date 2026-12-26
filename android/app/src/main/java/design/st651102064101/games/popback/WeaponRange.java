@@ -146,12 +146,13 @@ final class WeaponRange extends Dialog {
         view.setBackground(pill(TINT,0));
         var p=new FrameLayout.LayoutParams(width==0 ? WRAP_CONTENT:px(width),px(44),Gravity.TOP|side);
         p.setMargins(px(margin),px(12),px(margin),0);
+        view.setAlpha(.5f);
         controls.addView(view,p);
         return view;
     }
 
     private Button control(String text,int size,int center,int side,int font,boolean repeat,Runnable click) {
-        var button=new PlayButton(owner,()->repeat ? item.intervalMS():0,
+        var button=new PlayButton(owner,repeat,()->repeat ? item.intervalMS():0,
                 ()->new Button[]{aim,fire,refill},()->unit);
         style(button,text,font);
         button.setContentDescription(text);
@@ -206,9 +207,9 @@ final class WeaponRange extends Dialog {
         if (inspect!=null) inspect.setEnabled(ready);
         refill.setEnabled(ready && ammo<item.capacity);
         refillNotice.setVisibility(ready || item.lob() ? View.GONE:View.VISIBLE);
-        fire.setAlpha(ready ? .50f:.32f);
-        aim.setAlpha(.50f);
-        refill.setAlpha(refill.isEnabled() ? .50f:.32f);
+        fire.setAlpha(ready ? .25f:.16f);
+        aim.setAlpha(.25f);
+        refill.setAlpha(refill.isEnabled() ? .25f:.16f);
         fire.setTag(ammo);
         if (Build.VERSION.SDK_INT>=30) fire.setStateDescription(ammo+(item.lob() ? " ลูก":" นัด"));
     }
@@ -249,6 +250,7 @@ final class WeaponRange extends Dialog {
     // the holes relative to the paper, even on wider screens.
     private final class Target extends ImageView {
         private final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final CombatField field=new CombatField();
         private int shots;
         private double lastShot;
 
@@ -260,14 +262,20 @@ final class WeaponRange extends Dialog {
             } catch (IOException ex) { android.util.Log.e("Range","Gallery missing",ex); }
         }
 
-        void hit(double now) { lastShot=now; shots++; invalidate(); }
+        void hit(double now) { lastShot=now; field.record(item,now,false,true,null,1); shots++; invalidate(); }
 
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             if (shots==0) return;
             float span=Math.max(getWidth()*.6f,getHeight());
             float cx=getWidth()*.5f,cy=getHeight()*.5f;
-            float radius=Math.max(2,span*(item.group>=6 ? .011f:.0045f));
+            if(item.group>=6) {
+                double now=Game.clock();
+                field.draw(canvas,getWidth(),getHeight(),now,0,null);
+                if(now-lastShot<1.5) postInvalidateOnAnimation();
+                return;
+            }
+            float radius=Math.max(1,span*.0022f);
             for (int i=Math.max(0,shots-18);i<shots;i++) {
                 float r=span*.004f*(i%7);
                 float x=cx+r*(float)Math.cos(i*2.4), y=cy+r*(float)Math.sin(i*2.4);

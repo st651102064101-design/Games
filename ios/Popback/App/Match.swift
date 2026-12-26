@@ -290,6 +290,21 @@ final class Match: ObservableObject {
     private var drillCamera = DodgeDrill()
     var isDrillCamera: Bool { side == .guest && room?.drill == true }
     private let marks = SurfaceMarks()
+    private var lastPerson = -Double.infinity
+    private var clearSurface:Bool {
+        sight.current(clock) && clock-lastPerson > 0.45 && !sight.verified && !sight.crowded && !sight.personObserved
+    }
+    var field = CombatField()
+    var supplyAge: Double { time-game.beginAt }
+    func exchange() {
+        let player=game[side]
+        guard game.active, !game.paused, !game.drill, player.refillAt == nil, player.hp>0,
+              supplyAge>=8, clock-field.lastSwap>0.45 else { return }
+        field.lastSwap=clock
+        shots=ShotQueue()
+        releaseTrigger()
+        submit(.equip(weapon:player.reserve ?? Player.supply(weapon)))
+    }
     @Published private var warmup = AimWarmup()
     var syncingAim: Bool { !game.drill && warmup.waiting }
     var triggerReady: Bool {
@@ -321,6 +336,7 @@ final class Match: ObservableObject {
                 guard let self, self.page == .arena, let data else { return }
                 let a = data.acceleration
                 let age = max(0,ProcessInfo.processInfo.systemUptime-data.timestamp)
+                self.field.lower(-a.z)
                 self.grip.sample(x:a.x,y:a.y,z:a.z,at:self.clock-age)
                 self.updateGrip()
                 guard age<0.25 else { return }
@@ -399,6 +415,10 @@ final class Match: ObservableObject {
             if self.analysisUnavailable { self.analysisUnavailable = false }
             let limited = pose?.tracked == false
             if self.needsTracking != limited { self.needsTracking=limited }
+            if sample.personObserved || sample.verified || sample.crowded {
+                self.lastPerson=self.clock
+                self.marks.clear()
+            }
             var current = sample
             if self.teamRoom || self.isDrillCamera {
                 if let frame=pose, RoomSpace.blocked(front:frame.front,torso:frame.torso) { current.zone = .miss }
@@ -651,6 +671,10 @@ final class Match: ObservableObject {
         // The last shot must reach the motor before the automatic reload stops it.
         let autoReload = state.duel[side].ammo == 0 && game[side].ammo > 0 && !state.duel[side].weapon.lob
         defer { if autoReload { feedback(.reload(side)) } }
+        if state.duel.round != game.round || state.duel.paused || state.duel.phase != .live { field.reset() }
+        if weapon != state.duel[side].weapon {
+            marks.clear(); shots=ShotQueue(); arsenal.stop(); effect=nil
+        }
         game = state.duel
         weapon = game[side].weapon
         if game.active && warmup.blocksFire { warmup.activated() }
@@ -662,12 +686,18 @@ final class Match: ObservableObject {
         }
         guard let e = state.event else { return }
         if case .fire(let shooter, _) = e, shooter != side {
+            if state.sourceSeat.map({ game.enemy($0) }) ?? true {
+                let origin = sight.fresh(clock) && (state.sourceSeat == nil || sight.color == state.sourceSeat) ? sight.shoulder : nil
+                field.record(state.sourceWeapon ?? game[shooter].weapon,at:clock,remote:true,point:origin,zoom:zoom,
+                             hit:state.targetSeat.map { $0 == game.seat } ?? (e != .fire(shooter,.miss)))
+            }
             feedback(e,source:state.sourceWeapon)
             return
         }
         if case .reload(let shooter) = e, shooter != side { return }
         if case .fire(let who,let zone) = e, who == side {
-            marks.confirm(camera.renderView,miss:zone == .miss,weapon:weapon)
+            marks.confirm(camera.renderView,miss:zone == .miss && clearSurface,weapon:weapon)
+            field.record(weapon,at:clock,remote:false,hit:zone != .miss)
         }
         effectTime = clock
         effect = e
@@ -723,7 +753,11 @@ final class Match: ObservableObject {
               game[side].refillAt == nil else { return }
         let now = clock
         guard grip.held(now) else { return }
-        marks.aim(camera.renderView,clearSight:!sight.verified && !sight.crowded && now-sight.capturedAt<0.25,
+        if !game.drill && game[side].reserve == nil && field.centered(supplyAge) {
+            exchange()
+            return
+        }
+        marks.aim(camera.renderView,clearSight:clearSurface,
                   weapon:weapon,remaining:game[side].ammo)
         shots.tap(sight,at:now,team:teamRoom)
         resolveShots()

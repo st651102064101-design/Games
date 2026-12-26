@@ -91,10 +91,11 @@ final class CombatOverlay {
             tick=seconds;
             time=String.format(Locale.ROOT,"%02d:%02d",seconds/60,seconds%60);
         }
+        p.setAlpha(128);
         c.drawText(time,49,40,p);
         p.setTextSize(14);
         c.drawText(weapon.title,116,40,p);
-        if (score >= 0) { p.setColor(Hud.MINT); c.drawText("★ "+score,181,40,p); }
-        p.clearShadowLayer();
+        if (score >= 0) { p.setColor(Hud.MINT); p.setAlpha(128); c.drawText("★ "+score,181,40,p); }
+        p.setAlpha(255); p.clearShadowLayer();
     }
 }

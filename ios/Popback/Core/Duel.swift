@@ -198,6 +198,20 @@ struct Player: Equatable, Codable {
     var ready = false
     var refillAt: Double?
 
+    // One personal supply per round. The host retains both magazine counts.
+    var reserve: Weapon?
+    var reserveAmmo: Int?
+    static func supply(_ primary:Weapon) -> Weapon { primary == .mgl ? .grenade : .mgl }
+    @discardableResult mutating func exchange(_ requested:Weapon, elapsed:Double) -> Bool {
+        guard elapsed >= 8, hp > 0, refillAt == nil, ammo > 0,
+              requested == (reserve ?? Self.supply(weapon)) else { return false }
+        let saved = (weapon,ammo)
+        weapon = requested
+        ammo = reserveAmmo ?? requested.capacity
+        (reserve,reserveAmmo) = saved
+        return true
+    }
+
     mutating func reload(_ now: Double) -> Bool {
         guard ammo < weapon.capacity && refillAt == nil else { return false }
         refillAt = now + weapon.reload
@@ -352,6 +366,7 @@ struct Duel: Equatable, Codable {
             if move == .rescan || (side == .guest && move == .ready) { return nil }
         }
         if case .equip(let item) = move, !drill, !self[side].ready, phase == .lobby || phase == .finished {
+            self[side].reserve=nil; self[side].reserveAmmo=nil
             self[side].weapon = item
             self[side].ammo = item.capacity
             return nil
@@ -373,6 +388,9 @@ struct Duel: Equatable, Codable {
         guard phase == .live, bothAlive, scanning == nil, !paused else { return nil }
         if drill && side == .host { return nil }
         switch move {
+        case .equip(let w) where active && !drill:
+            self[side].exchange(w,elapsed:now-beginAt)
+            return nil
         case .reload:
             return self[side].reload(now) ? .reload(side) : nil
         case .fire(let requested):
@@ -398,6 +416,8 @@ struct Snapshot: Codable, Equatable {
     let duel: Duel
     let event: Effect?
     var sourceWeapon: Weapon? = nil
+    var sourceSeat: Int? = nil
+    var targetSeat: Int? = nil
 }
 
 struct Referee {
@@ -498,6 +518,7 @@ struct Squad {
     private var credit = [[Int]](repeating:[],count:4)
     private struct Shot { let from, target, damage: Int; let due: Double }
     private var shots = [Shot]()
+    private var impactSeat: Int?
     private var event: (Int,HitZone?)?
     private var winner: Int?
     private var active = [false,false,false,false]
@@ -536,6 +557,7 @@ struct Squad {
         guard mask & (1 << seat) != 0 else { return changed }
         if phase == .lobby || phase == .finished {
             if case .equip(let w) = action, !players[seat].ready {
+                players[seat].reserve=nil; players[seat].reserveAmmo=nil
                 players[seat].weapon = w
                 players[seat].ammo = w.capacity
                 return true
@@ -564,6 +586,8 @@ struct Squad {
         if action == .pause { freeze(now); return true }
         guard players[seat].hp > 0 else { return changed }
         switch action {
+        case .equip(let w):
+            return (active[seat] && players[seat].exchange(w,elapsed:now-start)) || changed
         case .held,.flat:
             until[seat] = action == .held ? now+0.5 : 0
             return tick(now) || changed
@@ -578,6 +602,7 @@ struct Squad {
                 let w = players[seat].weapon
                 shots.append(Shot(from:seat,target:target,damage:w.damage(zone),due:now+w.flight))
             }
+            impactSeat = valid ? target : -1
             event = (seat,valid ? zone : HitZone.miss)
         default: return changed
         }
@@ -626,7 +651,7 @@ struct Squad {
     }
     mutating func frames(_ now:Double) -> [Snapshot] {
         revision += 1
-        defer { event = nil }
+        defer { event = nil; impactSeat = nil }
         return players.indices.map { i in
             let me: Side = i == 0 ? .host : .guest
             var d = Duel()
@@ -648,7 +673,7 @@ struct Squad {
                 let source = seat == i ? me : me.other
                 effect = zone.map { .fire(source,$0) } ?? .reload(source)
             }
-            return Snapshot(revision:revision,time:now,duel:d,event:effect,sourceWeapon:event.map { players[$0.0].weapon })
+            return Snapshot(revision:revision,time:now,duel:d,event:effect,sourceWeapon:event.map { players[$0.0].weapon },sourceSeat:event?.0,targetSeat:impactSeat)
         }
     }
 }

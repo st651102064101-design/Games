@@ -13,6 +13,7 @@ import java.util.function.Supplier;
 // Raw screen deltas keep the finger attached as the view moves. An
 // interrupted drag must not fire, including a pause while dragging.
 final class PlayButton extends Button {
+    private final boolean trigger;
     private final IntSupplier cadence;
     private final MainActivity owner;
     private final Supplier<Button[]> peers;
@@ -28,7 +29,7 @@ final class PlayButton extends Button {
     private long nextShot;
     private final Runnable repeat = new Runnable() {
         @Override public void run() {
-            if (!down || moved || !tappable || !isEnabled() || !isShown() || !hasWindowFocus()) return;
+            if (!down || (moved && !trigger) || !tappable || !isEnabled() || !isShown() || !hasWindowFocus()) return;
             long now=SystemClock.uptimeMillis();
             repeated=true;
             performClick();
@@ -61,9 +62,10 @@ final class PlayButton extends Button {
         super.onWindowFocusChanged(focused);
     }
 
-    PlayButton(MainActivity context,IntSupplier cadence,Supplier<Button[]> peers,Supplier<Float> scale) {
+    PlayButton(MainActivity context,boolean trigger,IntSupplier cadence,Supplier<Button[]> peers,Supplier<Float> scale) {
         super(context);
         this.owner=context;
+        this.trigger=trigger;
         this.cadence=cadence;
         this.peers=peers;
         this.scale=scale;
@@ -137,11 +139,11 @@ final class PlayButton extends Button {
         float dx=event.getRawX()-rawX, dy=event.getRawY()-rawY;
         moved |= Math.hypot(dx,dy)>=slop;
         if (moved) {
-            if (tappable) stopRepeating();
+            if (tappable && !trigger) stopRepeating();
             moveTo(initialX+dx,initialY+dy);
         }
         if (action==MotionEvent.ACTION_UP) {
-            if (moved && overlapsPeer()) {
+            if (moved && (trigger || overlapsPeer())) {
                 cancel();
                 return true;
             }

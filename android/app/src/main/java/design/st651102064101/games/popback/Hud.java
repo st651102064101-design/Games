@@ -35,6 +35,9 @@ final class Hud extends FrameLayout {
     final Blaster blaster;
     private final Button primary, close, mute, fire, refill, guide, credits, training;
     private final View clockTouch;
+    private final Button swap;
+    final CombatField field=new CombatField();
+    double supplyAge() { return Game.clock()+offset-game.beginAt; }
     private final Button create, torch, resume, quit, aim, loadout, soundNotes;
     private float zoom = 1;
     private final CombatOverlay overlay = new CombatOverlay();
@@ -86,6 +89,11 @@ final class Hud extends FrameLayout {
             muted = owner.toggleMute();
             updateMuteLabel();
         });
+        swap=button("⇄",()->{
+            if(practice!=null) practice.exchange();
+            else if(canFire() && game.reserve!=null) owner.exchange(game.reserve);
+        });
+        swap.setVisibility(GONE);
         fire = movable("ยิง",true, () -> {
             if (practice != null) practice.trigger(false);
             else if (game != null) owner.submit(game.trigger());
@@ -225,7 +233,7 @@ final class Hud extends FrameLayout {
     }
 
     private Button movable(String label,boolean repeat,Runnable action) {
-        return setup(new PlayButton(owner,()->repeat ? owner.weapon.intervalMS():0,
+        return setup(new PlayButton(owner,repeat,()->repeat ? owner.weapon.intervalMS():0,
                 ()->new Button[]{aim,fire,refill},()->unit),label,action);
     }
 
@@ -271,7 +279,7 @@ final class Hud extends FrameLayout {
         button.setTextColor(color);
         button.setEnabled(enabled);
         boolean control=button==aim || button==fire || button==torch || button==refill;
-        button.setAlpha((control?.5f:1f)*(enabled?1f:.66f));
+        button.setAlpha((control?.25f:1f)*(enabled?1f:.66f));
     }
 
     void practice(FloorView floor) {
@@ -328,6 +336,14 @@ final class Hud extends FrameLayout {
         refreshWeapon();
         if (game.teams()) transition |= screen!=Screen.ARENA || (badge!=null && game.phase==Game.Phase.LOBBY);
         if (next.active) warmup.activated();
+        if (next.paused || next.phase!=Game.Phase.LIVE || transition) field.reset();
+        if(next.effect!=null && next.effect.type().equals("fire") &&
+                (next.effect.mine() || next.sourceSeat<0 || next.enemy(next.sourceSeat))) {
+            boolean hit=next.teams() && !next.effect.mine()?next.targetSeat==next.seat:next.effect.zone()!=Game.Zone.MISS;
+            boolean visible=sight.fresh(receivedAt) && (!next.teams() || sight.color()==next.sourceSeat);
+            field.record(next.effect.mine()?next.me.weapon():next.sourceWeapon,receivedAt,!next.effect.mine(),hit,
+                    visible?sight.shoulder():null,zoom);
+        }
         if (next.effect != null && next.effect.mine()) {
             flashAt = Game.clock();
             flash = next.effect;
@@ -404,6 +420,7 @@ final class Hud extends FrameLayout {
         clockBounds.leftMargin=Math.round(10*unit);
         clockBounds.topMargin=Math.round(6*unit);
         clockTouch.setLayoutParams(clockBounds);
+        place(swap,w/2,h-105,145,44,13);
         place(torch,w-36,34,45,45,22);
         float row=menuTop()+67;
         place(resume,w/2-101,row,144,46,17);
@@ -474,6 +491,12 @@ final class Hud extends FrameLayout {
         boolean drill = !solo && game != null && game.drill;
         boolean play = live && !paused && !recovering && !drill;
         blaster.visible(play || (paused && !drill && !recovering));
+        Game.Weapon reserve=!play?null:solo?practice.round.reserve:game.reserve;
+        swap.setVisibility(reserve==null?GONE:VISIBLE);
+        if(reserve!=null) {
+            style(swap,"⇄  "+reserve.title,GLASS,WHITE,solo?practice.canFire():canFire());
+            swap.setAlpha(.65f);
+        }
         clockTouch.setVisibility(play ? VISIBLE:GONE);
         if (!play) resetAim();
         aim.setVisibility(play ? VISIBLE : GONE);
@@ -695,6 +718,7 @@ final class Hud extends FrameLayout {
         if (!game.drill) blaster.draw(w,h,now,zoom>1 || game.paused,game.me.ammo());
         if (game.paused && !game.drill) return;
         overlay.effects(c,w,h,now,hurtAt,zoom,game.me.hp());
+        if (!game.drill) field.draw(c,w,h,now,supplyAge(),game.reserve==null && game.me.hp()>0?game.me.weapon().supply():null);
         if (!game.drill) overlay.clock(c,
                 (int)Math.max(0,Math.ceil(Game.DURATION-(now+offset-game.beginAt))),-1,game.me.weapon());
         if (game.drill) {

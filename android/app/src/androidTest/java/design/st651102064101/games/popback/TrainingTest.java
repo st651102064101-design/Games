@@ -20,6 +20,26 @@ public class TrainingTest {
         assertArrayEquals(new float[]{3,1.05f,3},FloorView.origin(eye,new float[]{-1,0,0}),.0001f);
     }
 
+    @Test public void incomingAndBlastTiming() {
+        CombatField effects=new CombatField();
+        Bitmap image=Bitmap.createBitmap(720,360,Bitmap.Config.ARGB_8888);
+        Canvas c=new Canvas(image);
+        effects.record(Game.Weapon.MINI,1,true,true,new android.graphics.PointF(.25f,.5f),1);
+        effects.draw(c,720,360,1.07,0,null);
+        assertTrue((image.getPixel(270,180)>>>24)>0);
+        for(boolean incoming:new boolean[]{true,false}) {
+            effects.reset();
+            effects.record(Game.Weapon.GRENADE,2,incoming,true,null,1);
+            image.eraseColor(0);
+            effects.draw(c,720,360,2.75,0,null);
+            assertTrue((image.getPixel(360,180)>>>24)>0);
+            image.eraseColor(0);
+            effects.draw(c,720,360,3.6,0,null);
+            assertEquals(0,image.getPixel(360,180));
+        }
+        image.recycle();
+    }
+
     @Test public void impactWorldProjection() {
         float[] matrix=new float[16];
         Matrix.perspectiveM(matrix,0,52,2,.05f,50);
@@ -30,6 +50,9 @@ public class TrainingTest {
         marks.confirm(false,Game.Weapon.P17,1);
         marks.aim(frame,false,1,1);
         marks.confirm(true,Game.Weapon.P17,1);
+        assertEquals(0,marks.size());
+        marks.aim(frame,true,1,1);
+        marks.confirm(true,Game.Weapon.MGL,1);
         assertEquals(0,marks.size());
         marks.aim(frame,true,1,1);
         marks.confirm(true,Game.Weapon.P17,1);

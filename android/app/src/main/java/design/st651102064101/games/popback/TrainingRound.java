@@ -3,7 +3,16 @@ package design.st651102064101.games.popback;
 // All times use active play seconds. Tracking loss freezes both combat and movement.
 final class TrainingRound {
     static final double FLIGHT = .65, LENGTH = 45;
-    final Game.Weapon weapon;
+    Game.Weapon weapon,reserve;
+    private int reserveAmmo;
+    boolean exchange() {
+        if(elapsed<8 || finished() || refill>0 || ammo<=0) return false;
+        Game.Weapon next=reserve==null?weapon.supply():reserve;
+        int count=reserve==null?next.capacity:reserveAmmo;
+        reserve=weapon; reserveAmmo=ammo;
+        weapon=next; ammo=count;
+        return true;
+    }
     TrainingRound() { this(Game.Weapon.P17); }
     TrainingRound(Game.Weapon weapon) { this.weapon=weapon; ammo=weapon.capacity; }
     int hp = Game.HEALTH, ammo, score, attacking = -1;

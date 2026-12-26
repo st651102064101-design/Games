@@ -20,6 +20,32 @@ public class RefereeTest {
         move(false,Game.Action.HELD,5);
     }
 
+    @Test public void supplyAndReserve() throws Exception {
+        raisedRoom();
+        move(true,Game.Action.HELD,12.9);
+        move(false,Game.Action.HELD,12.9);
+        move(true,Game.Action.FIRE,12.91);
+        assertNull(judge.equip(true,35,12.95));
+        assertNull(judge.equip(true,36,13));
+        Game supply=new Game(judge.equip(true,35,13.01),true);
+        assertEquals(Game.Weapon.P17,supply.reserve);
+        assertEquals(6,supply.me.ammo());
+        move(true,Game.Action.FIRE,13.02);
+        assertEquals(16,new Game(judge.equip(true,0,13.03),true).me.ammo());
+        assertEquals(5,new Game(judge.equip(true,35,13.04),true).me.ammo());
+        move(true,Game.Action.RELOAD,13.05);
+        assertNull(judge.equip(true,0,13.06));
+        var solo=new TrainingRound(Game.Weapon.MGL);
+        solo.elapsed=8;
+        assertTrue(solo.exchange());
+        assertEquals(Game.Weapon.GRENADE,solo.weapon);
+        assertTrue(solo.exchange());
+        var field=new CombatField();
+        for(int i=0;i<12;i++) field.lower(.38);
+        assertFalse(field.centered(7));
+        assertTrue(field.centered(9));
+    }
+
     @Test public void delayedFrameKeepsBothImpactsExactlyOnce() throws Exception {
         raisedRoom();
         move(false,Game.Action.FIRE,5.01);

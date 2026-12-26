@@ -416,8 +416,7 @@ public class HudTest {
                         touch(hud,MotionEvent.ACTION_MOVE,460,x+30,y-210);
                         assertEquals(y-210,b.getY()+b.getHeight()/2f,.5f);
                         touch(hud,MotionEvent.ACTION_UP,610,x+45,y-260);
-                        x+=45;
-                        y-=260;
+                        if (!title.equals("ยิง")) { x+=45; y-=260; }
                         assertEquals(y,b.getY()+b.getHeight()/2f,.5f);
                         assertEquals(x,b.getX()+b.getWidth()/2f,.5f);
                         touch(hud,MotionEvent.ACTION_DOWN,0,x,y);

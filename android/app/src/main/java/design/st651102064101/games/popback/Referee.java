@@ -9,12 +9,14 @@ import org.json.JSONObject;
 final class Referee {
     private static final class Player {
         Game.Weapon weapon=Game.Weapon.P17;
+        Game.Weapon reserve;
+        int reserveAmmo;
         int hp = Game.HEALTH, ammo = weapon.capacity;
         double reload, held;
         boolean verified=true, ready;
         final ArrayList<Integer> hits = new ArrayList<>();
         JSONObject json() throws JSONException {
-            return new JSONObject().put("weapon",weapon.ordinal()).put("hp",hp).put("ammo",ammo).put("verified",verified)
+            return new JSONObject().put("weapon",weapon.ordinal()).put("reserve",reserve==null?null:reserve.ordinal()).put("reserveAmmo",reserve==null?null:reserveAmmo).put("hp",hp).put("ammo",ammo).put("verified",verified)
                     .put("hits",new org.json.JSONArray(hits)).put("ready",ready)
                     .put("refillAt",reload > 0 ? reload : null);
         }
@@ -102,9 +104,20 @@ final class Referee {
 
     JSONObject equip(boolean host,int index,double now) throws JSONException {
         Player p=host?a:b;
+        if (phase==Game.Phase.LIVE) {
+            boolean dirty=advance(now);
+            Game.Weapon next=p.reserve==null?p.weapon.supply():p.reserve;
+            if (phase!=Game.Phase.LIVE || paused || !active || a.hp<=0 || b.hp<=0 ||
+                    p.reload>0 || p.ammo<=0 || now-begin<8 || index!=next.ordinal())
+                return dirty?snapshot(now):null;
+            int count=p.reserve==null?next.capacity:p.reserveAmmo;
+            p.reserve=p.weapon; p.reserveAmmo=p.ammo;
+            p.weapon=next; p.ammo=count;
+            return snapshot(now);
+        }
         if (p.ready || (phase!=Game.Phase.LOBBY && phase!=Game.Phase.FINISHED) ||
                 index<0 || index>=Game.Weapon.values().length) return null;
-        p.weapon=Game.Weapon.values()[index];
+        p.reserve=null; p.weapon=Game.Weapon.values()[index];
         p.ammo=p.weapon.capacity;
         return snapshot(now);
     }

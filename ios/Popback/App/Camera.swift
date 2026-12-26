@@ -448,13 +448,13 @@ final class SurfaceMarks {
         decals.removeAll()
     }
 
-    func aim(_ view:SCNView?, clearSight:Bool, weapon:Weapon, remaining:Int) {
+    func aim(_ view:SCNView?, clearSight:Bool, weapon:Weapon, remaining:Int, allowDepth:Bool=true) {
         let now=CACurrentMediaTime()
         pending.removeAll { now-$0.time>1 }
         guard pending.count<remaining else { return }
         var hit:simd_float4x4?
         #if !targetEnvironment(simulator)
-        if let view=view as? ARSCNView, clearSight, !weapon.lob, let frame=view.session.currentFrame,
+        if let view=view as? ARSCNView, clearSight, weapon.group < 6, let frame=view.session.currentFrame,
            case .normal=frame.camera.trackingState, CACurrentMediaTime()-frame.timestamp<0.25 {
             let transform=frame.camera.transform
             let eye=transform.columns.3
@@ -463,7 +463,7 @@ final class SurfaceMarks {
                let surface=view.session.raycast(ray).first {
                 hit=surface.worldTransform
             }
-            if let distance=DepthMap.read(frame.sceneDepth?.depthMap), (0.22...12).contains(distance) {
+            if allowDepth, let distance=DepthMap.read(frame.sceneDepth?.depthMap), (0.22...12).contains(distance) {
                 let depth=Float(distance)
                 if hit == nil || simd_distance(hit!.columns.3,eye)>depth+0.06 {
                     // A nearer depth sample can be furniture or a small object.
@@ -486,9 +486,9 @@ final class SurfaceMarks {
     func confirm(_ view:SCNView?, miss:Bool, weapon:Weapon) {
         guard !pending.isEmpty else { return }
         let sample=pending.removeFirst()
-        guard miss, !weapon.lob, CACurrentMediaTime()-sample.time<1,
+        guard miss, weapon.group < 6, CACurrentMediaTime()-sample.time<1,
               let view, let pose=sample.transform else { return }
-        let size:CGFloat = weapon.group == 3 ? 0.104 : weapon.long ? 0.069 : 0.054
+        let size:CGFloat = weapon.group == 3 ? 0.035 : weapon.long ? 0.024 : 0.021
         let quad=SCNPlane(width:size,height:size)
         let mat=SCNMaterial()
         mat.diffuse.contents=Self.texture
@@ -507,7 +507,7 @@ final class SurfaceMarks {
         decals.removeAll { $0.parent == nil }
         if decals.count>=40 { decals.removeFirst().removeFromParentNode() }
         decals.append(mount)
-        let spark=SCNNode(geometry:SCNSphere(radius:0.012))
+        let spark=SCNNode(geometry:SCNSphere(radius:0.004))
         spark.geometry?.firstMaterial?.emission.contents=UIColor.orange
         mount.addChildNode(spark)
         mount.runAction(.sequence([.wait(duration:weapon.flight),.unhide(),.wait(duration:0.055),

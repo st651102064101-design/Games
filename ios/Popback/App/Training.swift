@@ -9,6 +9,17 @@ import SceneKit
 private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     enum Phase: Equatable { case preparing, playing, results, error(String) }
     var weapon = Weapon.pistol
+    var field=CombatField()
+    var changed: (Weapon)->Void = { _ in }
+    func swap() {
+        let p=round.loadout
+        guard tracked, !paused, time-field.lastSwap>0.45,
+              round.exchange(p.reserve ?? Player.supply(p.weapon),at:time) else { return }
+        field.lastSwap=time
+        lastEffect=nil
+        weapon=round.loadout.weapon
+        changed(weapon)
+    }
     private var light = LowLight()
     private let marks=SurfaceMarks()
     @Published var dark = false
@@ -92,6 +103,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         motion.startAccelerometerUpdates(to:.main) { [weak self] data, _ in
             guard let self, self.running, let data else { return }
             let a=data.acceleration
+            self.field.lower(-a.z)
             let active=self.phase == .playing && self.time>=self.start && UIApplication.shared.applicationState == .active
             guard ProcessInfo.processInfo.systemUptime-data.timestamp<0.25 else { return }
             let live=active && !self.paused
@@ -174,6 +186,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         paused = false
         hurtAt = -10
         start = time + Duel.countdown
+        field.reset()
         round = TrainingRound(start:start,weapon:weapon)
         stamp = -10
         lastEffect = nil
@@ -340,13 +353,17 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     func trigger(reload: Bool = false) {
         guard phase == .playing, !paused, time >= start, tracked else { return }
         let now = time
+        if !reload && round.loadout.reserve == nil && field.centered(now-start) {
+            swap()
+            return
+        }
         let index = target()
         let before = index.map { round.health[$0] } ?? 0
         let action = reload ? round.reload(now) : round.fire(at:index, now:now)
         guard let action else { return }
         #if !targetEnvironment(simulator)
         if !reload && index == nil {
-            marks.aim(view,clearSight:true,weapon:weapon,remaining:1)
+            marks.aim(view,clearSight:true,weapon:weapon,remaining:1,allowDepth:false)
             marks.confirm(view,miss:true,weapon:weapon)
         }
         #endif
@@ -370,6 +387,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
                 spark.runAction(.sequence([.group([spread,.scale(to:0,duration:0.29)]),.removeFromParentNode()]))
             }
         }
+        if !reload { field.record(weapon,at:now,remote:false,hit:index != nil) }
         emit(action)
         if round.ammo == 0 && !weapon.lob { feedback(.reload(.host)) }
     }
@@ -431,6 +449,7 @@ struct Training: View {
         .onAppear {
             match.solo = true
             deck.weapon=match.weapon
+            deck.changed={ item in match.stopPreview(); match.weapon=item }
             match.numbers = []
             deck.onHit = { loss, point, time in match.confirmed(loss,point:point,now:time) }
             deck.open { event in match.feedback(event) }
@@ -478,7 +497,10 @@ struct Training: View {
                         .font(.headline.bold()).foregroundStyle(round.boss ? ember : .white)
                         .padding(.horizontal,17).padding(.vertical,8).background(ink.opacity(0.8),in:Capsule())
                     Spacer()
-                }.padding(.top,16).allowsHitTesting(false)
+                }.padding(.top,16).opacity(0.5).allowsHitTesting(false)
+            }
+            if !deck.paused {
+                FieldOverlay(field:deck.field,now:now,age:now-round.start,player:round.loadout,swap:deck.swap)
             }
             PlayHUD(match:match, hp:round.hp, ammo:round.ammo, now:now,
                     seconds:max(0,min(45,Int(ceil(round.until-now)))), score:round.score,

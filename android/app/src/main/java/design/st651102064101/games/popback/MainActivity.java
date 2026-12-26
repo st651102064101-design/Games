@@ -485,12 +485,13 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         if (previous != null && previous.round == state.round) {
             for (int j=previous.hits.length;j<state.hits.length;j++) confirmed();
         }
+        if(weapon!=state.me.weapon()) { shots.clear(); marks.clear(); stopWeaponAudio(); }
         weapon=state.me.weapon();
         hud.install(state, receivedAt);
         Game.Effect effect = state.effect;
         boolean shot = effect != null && effect.type().equals("fire");
         if (previous==null || previous.round!=state.round || state.paused) marks.clear();
-        if (shot && effect.mine()) marks.confirm(effect.zone()==Game.Zone.MISS,weapon,receivedAt);
+        if (shot && effect.mine()) marks.confirm(effect.zone()==Game.Zone.MISS && clearSurface(receivedAt),weapon,receivedAt);
         feedback(hurt,shot,refill || (effect != null && effect.mine() && !shot),effect != null && effect.mine());
     }
 
@@ -575,6 +576,10 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
             hud.warmup.observe(sight,Game.clock());
         if(hud.game!=null && hud.game.teams() && !hud.game.enemy(sight.color()))
             sight=new Sight(Game.Zone.MISS,null,1,false,sight.crowded() || sight.verified(),sight.capturedAt());
+        if(sight.personObserved()) {
+            lastPerson=Game.clock();
+            marks.clear();
+        }
         hud.sight = sight;
         updateDrill(sight);
         resolveShots();
@@ -607,6 +612,8 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         boolean fresh=(android.os.SystemClock.elapsedRealtimeNanos()-event.timestamp)<250_000_000L;
         hud.blaster.gait.sample(x,y,z,stamp,fresh && hud.canPause());
         if (fresh) {
+            if(hud.practice!=null) hud.practice.field.lower(z);
+            else hud.field.lower(z);
             boolean paused=hud.practice!=null ? hud.practice.paused : hud.game!=null && hud.game.paused;
             boolean enabled=hasWindowFocus() && !hud.recovering &&
                     (hud.practice!=null ? hud.practice.playing() && !hud.practice.counting() :
@@ -634,6 +641,19 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         }
     }
 
+    private double lastPerson=-10;
+    private boolean clearSurface(double now) {
+        return now-lastPerson>.45 && !hud.sight.verified() && !hud.sight.crowded() &&
+                now>=hud.sight.capturedAt() && now-hud.sight.capturedAt()<.25;
+    }
+    void exchange(Game.Weapon next) {
+        double now=Game.clock();
+        if(now-hud.field.lastSwap<.45) return;
+        hud.field.lastSwap=now;
+        shots.clear();
+        releaseTrigger();
+        chooseWeapon(next);
+    }
     void submit(Game.Action action) {
         if (room == null || hud.game == null || hud.recovering || !hud.cameraReady || action == null) return;
         if (action != Game.Action.FIRE) {
@@ -643,7 +663,11 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         if (!hud.canFire()) return;
         double now = Game.clock();
         if (!grip.held(now)) return;
-        marks.aim(frame(),!hud.sight.verified() && !hud.sight.crowded() && now-hud.sight.capturedAt()<.25,
+        if(!hud.game.drill && hud.game.reserve==null && hud.field.centered(hud.supplyAge())) {
+            exchange(weapon.supply());
+            return;
+        }
+        marks.aim(frame(),clearSurface(now),
                 hud.game.me.ammo(),now);
         shots.tap(hud.sight,now,hud.game.teams());
         resolveShots();

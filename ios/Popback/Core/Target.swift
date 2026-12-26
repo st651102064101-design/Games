@@ -198,6 +198,7 @@ struct Sight: Equatable {
     // a failed exposure may unlock the trigger or confirm an earlier tap.
     static let unavailable = Sight(analysisFailed:true)
     var analysisFailed = false
+    var personObserved = false
 
     func current(_ now: Double) -> Bool { !analysisFailed && (0...0.20).contains(now-capturedAt) }
     func fresh(_ now: Double) -> Bool {
@@ -524,14 +525,14 @@ final class PersonDetector {
             guard (try? handler.perform([upperBody])) != nil else {return .unavailable}
             let boxes=upperBody.results ?? []
             guard boxes.count == 1, let body=boxes.first else {
-                return Sight(crowded:boxes.count>1,capturedAt:captured)
+                return Sight(crowded:boxes.count>1,capturedAt:captured,personObserved:true)
             }
             let r=body.boundingBox
             let box=CGRect(x:r.minX,y:1-r.maxY,width:r.width,height:r.height)
-            guard pose.supportedChest(in:box,confidence:body.confidence) else {return Sight(capturedAt:captured)}
+            guard pose.supportedChest(in:box,confidence:body.confidence) else {return Sight(capturedAt:captured,personObserved:true)}
             guard (try? handler.perform([mask])) != nil, let silhouette=mask.results?.first?.pixelBuffer,
                   CVPixelBufferGetPixelFormatType(silhouette) == kCVPixelFormatType_OneComponent8 else {return .unavailable}
-            guard PersonMask.coversCenter(silhouette,chest:pose) else {return Sight(capturedAt:captured)}
+            guard PersonMask.coversCenter(silhouette,chest:pose) else {return Sight(capturedAt:captured,personObserved:true)}
             // Partial clothing is never enough to select a team member.
             return Sight(zone:.torso,label:pose.label,aspect:pose.aspect,verified:true,capturedAt:captured,
                          shoulder:pose.shoulder,span:pose.width,color:-1)
@@ -581,7 +582,9 @@ final class PersonDetector {
             return Sight(label:pose.label,aspect:pose.aspect,verified:true,capturedAt:captured,
                          shoulder:pose.shoulder,span:pose.width,color:person.clothing.color)
         }
-        return FreeAim.sample(people,at:captured)
+        var result=FreeAim.sample(people,at:captured)
+        result.personObserved = !observations.isEmpty
+        return result
     }
 }
 
