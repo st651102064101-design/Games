@@ -31,6 +31,13 @@ final class Blaster implements TextureView.SurfaceTextureListener {
     boolean paused;
     private final float[] bots=new float[9];
     private boolean queued;
+    private int slowFrames;
+    private double lastDraw;
+    private boolean reducedResolution;
+    private FrameLayout host;
+    private final View.OnLayoutChangeListener resize=(view,l,t,r,b,oldL,oldT,oldR,oldB)->{
+        if (reducedResolution && (r-l!=oldR-oldL || b-t!=oldB-oldT)) fitSurface(r-l,b-t);
+    };
     private Frame newest;
     record Frame(Game.Weapon weapon, int ammo, double now, double kick, double reload, float aim,
                  float width, float height, float[] bots, int pixelsX, int pixelsY,
@@ -44,6 +51,36 @@ final class Blaster implements TextureView.SurfaceTextureListener {
         layer.setVisibility(View.GONE);
         layer.setSurfaceTextureListener(this);
         parent.addView(layer);
+        host=parent;
+        parent.addOnLayoutChangeListener(resize);
+    }
+
+    // Continuous slow frames mean input is competing with the 3D layer.
+    // Resize just this surface once per session, keeping the camera, touch
+    // targets and HUD at native size and preserving the projection aspect.
+    private void fitSurface(int width,int height) {
+        if (width<=0 || height<=0) return;
+        float ratio=Math.min(1f,640f/Math.min(width,height));
+        int w=Math.round(width*ratio), h=Math.round(height*ratio);
+        layer.setPivotX(0);
+        layer.setPivotY(0);
+        layer.setScaleX(width/(float)w);
+        layer.setScaleY(height/(float)h);
+        if (w!=layer.getLayoutParams().width || h!=layer.getLayoutParams().height)
+            layer.setLayoutParams(new FrameLayout.LayoutParams(w,h));
+    }
+
+    private void checkFrameBudget(double now) {
+        if (reducedResolution || host==null || !layer.isShown()) return;
+        double dt=now-lastDraw;
+        lastDraw=now;
+        if (dt<=0 || dt>.35 || paused) { slowFrames=0; return; }
+        slowFrames=dt>.042 ? slowFrames+1 : Math.max(0,slowFrames-1);
+        if (slowFrames>=10 && Math.min(host.getWidth(),host.getHeight())>640) {
+            reducedResolution=true;
+            // draw() can run during onDraw. Layout belongs to the next traversal.
+            layer.post(()->{ if (host!=null) fitSurface(host.getWidth(),host.getHeight()); });
+        }
     }
 
     void visible(boolean active) {
@@ -78,6 +115,7 @@ final class Blaster implements TextureView.SurfaceTextureListener {
         aim=aimed ? Math.min(1,aim+step):Math.max(0,aim-step);
         last=now;
         if (worker!=null && layer.isAvailable()) {
+            checkFrameBudget(now);
             newest=new Frame(weapon,ammo,now,now-kick,now-reload,aim,w,h,bots.clone(),layer.getWidth(),layer.getHeight(),
                     generation,walking,aimed,paused,!android.animation.ValueAnimator.areAnimatorsEnabled());
             if (!queued) {
@@ -135,6 +173,8 @@ final class Blaster implements TextureView.SurfaceTextureListener {
     }
     void close() {
         if (layer==null) return;
+        if (host!=null) host.removeOnLayoutChangeListener(resize);
+        host=null;
         if (layer.getParent() instanceof FrameLayout parent) parent.removeView(layer);
         if (worker!=null) worker.getLooper().quitSafely();
     }

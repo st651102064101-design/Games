@@ -1,5 +1,8 @@
 package design.st651102064101.games.popback;
 
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
@@ -13,6 +16,9 @@ final class PlayButton extends Button {
     private final IntSupplier cadence;
     private final Supplier<Button[]> peers;
     private final Supplier<Float> scale;
+    // Run on the UI thread but do not let a slow GL traversal fence
+    // postpone every trigger tick. Use uptime just like MotionEvent.
+    private final Handler timer=Handler.createAsync(Looper.getMainLooper());
     private final int slop;
     private float rawX,rawY,initialX,initialY;
     private float savedX=Float.NaN,savedY;
@@ -22,18 +28,20 @@ final class PlayButton extends Button {
     private final Runnable repeat = new Runnable() {
         @Override public void run() {
             if (!down || moved || !tappable || !isEnabled() || !isShown() || !hasWindowFocus()) return;
+            long now=SystemClock.uptimeMillis();
             repeated=true;
             performClick();
             if (!down || !tappable || !isEnabled()) return;
-            long now=android.os.SystemClock.uptimeMillis();
-            nextShot=Math.max(nextShot+interval,now+Math.round(.95f*interval));
-            postDelayed(this,nextShot-now);
+            // Retain the phase after a small scheduling delay, but never
+            // compress multiple missed shots into the next render frame.
+            nextShot=Math.max(nextShot+interval,now+Math.round(.85f*interval));
+            timer.postAtTime(this,nextShot);
         }
     };
 
     private void stopRepeating() {
         tappable=false;
-        removeCallbacks(repeat);
+        timer.removeCallbacks(repeat);
     }
 
     @Override public void setEnabled(boolean enabled) {
@@ -106,10 +114,10 @@ final class PlayButton extends Button {
             tappable=isEnabled();
             repeated=false;
             interval=cadence.getAsInt();
-            removeCallbacks(repeat);
+            timer.removeCallbacks(repeat);
             if (tappable && interval>0) {
-                nextShot=android.os.SystemClock.uptimeMillis()+145;
-                postDelayed(repeat,145);
+                nextShot=event.getEventTime()+145;
+                timer.postAtTime(repeat,nextShot);
             }
             rawX=event.getRawX();
             rawY=event.getRawY();
@@ -134,7 +142,7 @@ final class PlayButton extends Button {
                 cancel();
                 return true;
             }
-            removeCallbacks(repeat);
+            timer.removeCallbacks(repeat);
             down=false;
             setPressed(false);
             if (moved) {

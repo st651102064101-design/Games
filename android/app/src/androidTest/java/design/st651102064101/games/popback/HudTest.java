@@ -75,6 +75,47 @@ public class HudTest {
         image.recycle();
     }
 
+    @Test public void slowFramesOnlyResizeTheModelSurface() throws Exception {
+        try (var activity=ActivityScenario.launch(MainActivity.class)) {
+            Blaster[] rig=new Blaster[1];
+            android.widget.FrameLayout[] root=new android.widget.FrameLayout[1];
+            android.view.TextureView[] model=new android.view.TextureView[1];
+            activity.onActivity(owner->{
+                root[0]=new android.widget.FrameLayout(owner);
+                rig[0]=new Blaster(owner.getResources());
+                rig[0].mount(root[0]);
+                model[0]=(android.view.TextureView)root[0].getChildAt(0);
+                root[0].addView(new View(owner));
+                owner.setContentView(root[0]);
+                rig[0].visible(true);
+            });
+            try {
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                for (int i=0;i<40 && !model[0].isAvailable();i++) Thread.sleep(50);
+                activity.onActivity(owner->{
+                    assertTrue(model[0].isAvailable());
+                    int width=root[0].getWidth(),height=root[0].getHeight();
+                    assertTrue(width>0 && height>0);
+                    double t=20;
+                    for (int i=0;i<48;i++) rig[0].draw(width,height,t+=.016,false,17);
+                    assertEquals(width,model[0].getWidth());
+                    assertEquals(height,model[0].getHeight());
+                    for (int i=0;i<15;i++) rig[0].draw(width,height,t+=.060,false,17);
+                });
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                activity.onActivity(owner->{
+                    var view=model[0];
+                    int w=root[0].getWidth(),h=root[0].getHeight();
+                    assertEquals(Math.min(Math.min(w,h),640),Math.min(view.getWidth(),view.getHeight()));
+                    assertEquals(w,view.getWidth()*view.getScaleX(),.1);
+                    assertEquals(h,view.getHeight()*view.getScaleY(),.1);
+                    assertEquals(w,root[0].getChildAt(1).getWidth());
+                    assertEquals(h,root[0].getChildAt(1).getHeight());
+                });
+            } finally { activity.onActivity(owner->rig[0].close()); }
+        }
+    }
+
     @Test public void weaponMeshes() throws Exception {
         try (ActivityScenario<MainActivity> activity=ActivityScenario.launch(MainActivity.class)) {
             Blaster[] rig=new Blaster[1];

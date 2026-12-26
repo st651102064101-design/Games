@@ -513,7 +513,10 @@ final class Hud extends FrameLayout {
             }
         }
         c.restore();
-        if (screen != Screen.HOME && screen != Screen.CREDITS && screen != Screen.ERROR) postInvalidateOnAnimation();
+        // A static solo picker can sit under two full-screen dialogs. Redrawing
+        // it every vsync competes with the GL view and delays input delivery.
+        if (screen != Screen.HOME && screen != Screen.SOLO && screen != Screen.CREDITS &&
+                screen != Screen.ERROR) postInvalidateOnAnimation();
     }
 
     private void ink(int color, float stroke) {

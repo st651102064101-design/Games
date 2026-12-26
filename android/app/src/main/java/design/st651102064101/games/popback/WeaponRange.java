@@ -143,6 +143,7 @@ final class WeaponRange extends Dialog {
         style(button,text,font);
         button.setContentDescription(text);
         button.setStateListAnimator(null);
+        if (repeat) button.setSoundEffectsEnabled(false);
         button.setElevation(0);
         button.setBackground(pill(0x59000000,2));
         button.setOnClickListener(v->click.run());
