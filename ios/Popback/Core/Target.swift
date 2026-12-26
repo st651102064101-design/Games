@@ -476,27 +476,16 @@ struct ControlLayout {
             switch self { case .aim: return 38; case .reload: return 26; case .fire: return 45 }
         }
     }
-    private var positions: [Key:CGPoint] = [:]
-
     func center(_ key:Key, in size:CGSize, drag:CGSize = .zero) -> CGPoint {
         let x: CGFloat
         switch key { case .aim: x=81; case .reload: x=155; case .fire: x=size.width-88 }
-        let home = positions[key].map { CGPoint(x:$0.x*size.width,y:$0.y*size.height) }
-            ?? CGPoint(x:x,y:size.height-71)
+        let home=CGPoint(x:x,y:size.height-min(155,max(98,size.height*0.30)))
         let r=key.radius
         return CGPoint(x:max(r+6,min(size.width-r-6,home.x+drag.width)),
                        y:max(r+61,min(size.height-r-6,home.y+drag.height)))
     }
 
-    mutating func move(_ key:Key, in size:CGSize, by drag:CGSize) {
-        guard size.width>0 && size.height>0 else { return }
-        let candidate=center(key,in:size,drag:drag)
-        for other in Key.allCases where other != key {
-            let p=center(other,in:size)
-            guard hypot(p.x-candidate.x,p.y-candidate.y)>=key.radius+other.radius+4 else { return }
-        }
-        positions[key]=CGPoint(x:candidate.x/size.width,y:candidate.y/size.height)
-    }
+
 }
 
 enum DroneOrigin {
@@ -711,6 +700,16 @@ struct RoomPose {
 struct RoomSpace {
     private var origin: RoomPose?
     private var baseline = 0.0
+    private var local: (point:RoomPoint,time:Double)?
+    func bearing(_ now:Double) -> Double? {
+        guard let local, let peer, (0...0.25).contains(now-local.time),
+              (0...0.35).contains(now-received) else { return nil }
+        let own=local.point
+        let forward=Double(own.range+peer.range)*0.5-Double(own.z+peer.z)
+        let right = -Double(own.x+peer.x)
+        guard hypot(right,forward)>30 else { return nil }
+        return Self.degrees(atan2(right,forward)-Double(own.yaw)*Double.pi/180)
+    }
     private var peer: RoomPoint?
     private var received = -Double.infinity
     private var sent = -Double.infinity
@@ -730,6 +729,7 @@ struct RoomSpace {
     // The initial ray goes through the other player's torso. Both local frames
     // look inward, so the other player's forward and right axes are reversed.
     mutating func check(_ s: inout Sight, _ frame: RoomPose, at now: Double) -> RoomPoint? {
+        local=nil
         guard frame.tracked, frame.focal > 0 else {
             if origin != nil { s.zone = .miss }
             return nil
@@ -753,6 +753,7 @@ struct RoomSpace {
                             z:Int((100*z).rounded()),range:Int((100*baseline).rounded()),
                             yaw:Int(Self.degrees(yaw).rounded()),north:o.north)
         guard own.valid else { return nil }
+        local=(own,now)
         // Once both AR spaces are linked, stale coordinates cannot validate
         // a different person. Keep publishing so both devices can recover.
         if peer != nil && now-received>0.55 { s.zone = .miss }

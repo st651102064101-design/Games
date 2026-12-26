@@ -320,7 +320,7 @@ final class Match: ObservableObject {
     }
     func exchange() {
         let player=game[side], now=clock
-        guard canExchange, player.reserve != nil || pickupReady,
+        guard canExchange, player.reserve != nil || field.hits == 3,
               pendingSwap == nil, now-field.lastSwap>0.45 else { return }
         shots=ShotQueue()
         releaseTrigger()
@@ -669,6 +669,7 @@ final class Match: ObservableObject {
 
     private func tick() {
         updateGrip()
+        if field.hits == 3 && game[side].reserve == nil { exchange() }
         flushSwap()
         if isDrillCamera && drillCamera.expired(clock) { updateDrill(Sight()) }
         resolveShots()
@@ -729,6 +730,7 @@ final class Match: ObservableObject {
             let damage = game[side].hp - state.duel[side].hp
             lastHit = [HitZone.head,.torso,.arm,.leg].first { $0.damage == damage }
             hurtTime = clock
+            field.damaged(at:clock,bearing:teamRoom || game.drill ? nil:space.bearing(clock))
             feedback(.impact(side))
         }
         // The last shot must reach the motor before the automatic reload stops it.
@@ -770,7 +772,8 @@ final class Match: ObservableObject {
         }
         if case .reload(let shooter) = e, shooter != side { return }
         if case .fire(let who,let zone) = e, who == side {
-            marks.confirm(camera.renderView,miss:zone == .miss && clearSurface,weapon:weapon)
+            let crate = zone == .miss && field.confirmStrike(clock)
+            marks.confirm(camera.renderView,miss:!crate && zone == .miss && clearSurface,weapon:weapon)
             field.record(weapon,at:clock,remote:false,hit:zone != .miss)
         }
         effectTime = clock
@@ -824,7 +827,14 @@ final class Match: ObservableObject {
     }
 
     func trigger() {
-        if pickupReady { exchange(); return }
+        if pickupReady {
+            let now=clock
+            if game.active && grip.held(now) && field.requestStrike(now) {
+                shots=ShotQueue()
+                submit(teamRoom ? .tag(zone:.miss,target:-1) : .fire(zone:.miss))
+            }
+            return
+        }
         guard pendingSwap == nil else { return }
         guard triggerReady, !game.paused, !game.drill, game.phase == .live, game.bothAlive, game.scanning == nil,
               game[side].refillAt == nil else { return }

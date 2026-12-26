@@ -129,7 +129,14 @@ enum Weapon: Int, CaseIterable, Codable {
     var group: Int { spec.group }
     var capacity: Int { spec.capacity }
     var power: Int { spec.power }
-    var reload: Double { spec.reload }
+    var reload: Double {
+        switch group {
+        case 0: return spec.reload + 0.75
+        case 1, 2: return spec.reload + 0.85
+        case 3, 4: return spec.reload + 1.0
+        default: return spec.reload
+        }
+    }
     var intervalMS: Int { spec.intervalMS }
     var report: String { spec.report }
     var handling: String { spec.handling }

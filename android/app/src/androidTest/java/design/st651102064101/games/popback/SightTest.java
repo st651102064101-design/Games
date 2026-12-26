@@ -263,6 +263,11 @@ public class SightTest {
         assertEquals(Game.Zone.TORSO,r.sight().zone());
         assertEquals(300,r.publish().range());
         assertEquals(0,r.publish().z());
+        for(int angle:new int[]{0,90,-90,180}) {
+            space.check(s,new RoomSpace.Frame(1,1,2,Math.toRadians(angle),.75,0,3,3,true),1.01);
+            assertEquals(0,RoomSpace.degrees(Math.toRadians(space.bearing(1.02)+angle)),.001);
+            assertTrue(Double.isNaN(space.bearing(1.5)));
+        }
         assertEquals(Game.Zone.MISS,space.check(s,new RoomSpace.Frame(1,1,2,0,.75,0,1,3,true),1.12).sight().zone());
         assertEquals(Game.Zone.MISS,space.check(s,new RoomSpace.Frame(1,1,2,1,.75,0,0,3,true),1.22).sight().zone());
         var moved=space.check(s,new RoomSpace.Frame(1,1,1.25,0,.75,0,0,0,true),1.4);

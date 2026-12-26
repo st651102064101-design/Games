@@ -19,6 +19,7 @@ patch('App/Match.swift','    private var judge = Referee()', '''    private var 
     private var captures=[CombatField.Flight]()
     private var stableSince:Double?
     private var lastSample = -100.0
+    private var lostGripOnce=false
     private var lastAction = -100.0
     private var stress:Bool {ProcessInfo.processInfo.arguments.contains("stress")}
     private var lastRev = -1''')
@@ -26,7 +27,7 @@ with (d/'App/Match.swift').open('a') as f:f.write((Path(__file__).parent/"pair.s
 patch('App/Match.swift','        guard let e = state.event else { return }','        guard let e = state.event else { return }\n        logTest("event \\(e)")')
 patch('App/Match.swift','            feedback(e,source:state.sourceWeapon)','            logTest("received \\(String(describing:field.flights.last))")\n            feedback(e,source:state.sourceWeapon)')
 with (d/'App/Match.swift').open('a') as f:f.write('\nextension Match {\n'+(Path(__file__).parent/"render.swift").read_text()+'\n}\n')
-patch('App/Match.swift','            logTest("received ','''            if let f=field.flights.last { captures.append(f) }
+patch('App/Match.swift','            logTest("received ','''            if let f=field.flights.last, f.hit { captures.append(f) }
             logTest("received ''')
 patch('App/Match.swift','            field.record(weapon,at:clock,remote:false,hit:zone != .miss)','''            field.record(weapon,at:clock,remote:false,hit:zone != .miss)
             if weapon.group>=6, let f=field.flights.last { captures.append(f) }''')

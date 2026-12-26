@@ -76,7 +76,15 @@ final class Practice {
 
     void trigger(boolean reload) {
         if (!canFire() || Game.clock()-last > .25) return;
-        if(!reload && round.reserve==null && field.centered(round.elapsed)) { exchange(); return; }
+        if(!reload && round.reserve==null && field.centered(round.elapsed)) {
+            if(field.hits<3 && round.fire(-1)) {
+                flash=Game.clock();
+                field.strike(flash);
+                blaster.animate(round.ammo==0,true,flash);
+                owner.feedback(false,true,round.ammo==0,true);
+            }
+            return;
+        }
         int before=target<0 ? 0:round.health[target];
         if (reload ? !round.reload() : !round.fire(target)) return;
         if (!reload && target<0) {
@@ -119,7 +127,7 @@ final class Practice {
         c.drawCircle(x,y,r,paint);
     }
 
-    private void drone(Canvas c,float x,float y,float scale,int index) {
+    private void drone(Canvas c,float x,float y,float scale,int index,float heading,float elevation) {
         c.save();
         c.translate(x,y);
         c.scale(scale,scale);
@@ -128,7 +136,7 @@ final class Practice {
             ring(c,0,0,58,1,0x77ff924c);
         }
         if (round.attacking == index) ring(c,0,0,64,3,Hud.ORANGE);
-        blaster.drone(index,x,y,scale);
+        blaster.drone(index,x,y,scale,heading,elevation);
         c.restore();
     }
 
@@ -141,19 +149,13 @@ final class Practice {
         float offset = index-1, t = (float)round.elapsed;
         float speed = (round.wave-1)*.22f+.86f + index*.12f + Math.min(.55f,t/75);
         double dx = offset*.68 + Math.sin(t*speed+offset)*.23;
-        double dz = Math.cos(t*.75+offset*2)*.18;
+        double dz = Math.cos(t*.75+offset*2)*.38-.30;
+        if (round.attacking==index) dz+=.90*round.approach();
         float[] p = bots[index];
         p[0] = s.base()[0] + (float)(dx*Math.cos(yaw)+dz*Math.sin(yaw));
         p[1] = s.base()[1] + .95f + (float)Math.sin(t*1.31+offset*2)*.14f + offset*.16f;
         p[2] = s.base()[2] + (float)(dz*Math.cos(yaw)-dx*Math.sin(yaw));
         p[3] = 1;
-        if (round.attacking == index) {
-            float d = distance(s.eye(),p);
-            if (d > .75) {
-                float step = round.approach()*Math.min(.55f,1-.75f/d);
-                for (int i=0;i<3;i++) p[i] += (s.eye()[i]-p[i])*step;
-            }
-        }
     }
 
     void draw(Canvas c,float w,float h,double now) {
@@ -170,6 +172,7 @@ final class Practice {
         target = -1;
         int before = round.hp;
         if (tracked && !paused) {
+            if(field.hits==3 && round.reserve==null) exchange();
             round.advance(Math.min(.1,Math.max(0,now-last)),end != null && distance(end,s.eye()) > .35f);
         }
         if (counting()) {
@@ -201,7 +204,13 @@ final class Practice {
                     hitX = (x+dx/zoom)/w; hitY = (y+dy/zoom)/h;
                     nearest = depth;
                 }
-                drone(c,x+dx,y+dy,scale*.0047f*round.size(),i);
+                float[] p=bots[i];
+                float ex=s.eye()[0]-p[0], ey=s.eye()[1]-p[1], ez=s.eye()[2]-p[2];
+                float t=(float)round.elapsed;
+                float speed=(round.wave-1)*.22f+.86f+i*.12f+Math.min(.55f,t/75);
+                float heading=yaw-(float)Math.atan2(ex,ez)+.43f+.44f*(float)Math.sin(t*speed+i-1);
+                float elevation=(float)Math.atan2(ey,Math.hypot(ex,ez));
+                drone(c,x+dx,y+dy,scale*.0047f*round.size(),i,heading,elevation);
             }
             if (!visible && !round.intermission() && !round.finished()) label(c,"หันกลับไปทางเป้า",x,h-50,16,Color.WHITE);
             if (round.impact > 0) {

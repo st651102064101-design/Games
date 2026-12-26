@@ -59,6 +59,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     private boolean held;
     private Sight.History history=new Sight.History();
     private RoomSpace space = new RoomSpace();
+    double bearing(double now) { return space.bearing(now); }
     private Double declination;
     private volatile int bearing = -1;
     private volatile double bearingTime;
@@ -135,6 +136,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
             if (room == null) return;
             room.tick();
             updateGrip();
+            if(hud.game!=null && hud.game.reserve==null && hud.field.hits==3) exchange(weapon.supply());
             flushSwap();
             if (hud.game != null && hud.game.drill && drill.expired(Game.clock())) {
                 updateDrill(Sight.EMPTY);
@@ -502,7 +504,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         Game.Effect effect = state.effect;
         boolean shot = effect != null && effect.type().equals("fire");
         if (previous==null || previous.round!=state.round || state.paused) marks.clear();
-        if (shot && effect.mine()) marks.confirm(effect.zone()==Game.Zone.MISS && clearSurface(receivedAt),weapon,receivedAt);
+        if (shot && effect.mine()) marks.confirm(effect.zone()==Game.Zone.MISS && !hud.field.confirmStrike(receivedAt) && clearSurface(receivedAt),weapon,receivedAt);
         feedback(hurt,shot,refill || (effect != null && effect.mine() && !shot),effect != null && effect.mine());
     }
 
@@ -682,7 +684,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     void exchange(Game.Weapon next) {
         double now=Game.clock();
         if(!canSwap() || pendingSwap!=null || now-hud.field.lastSwap<.45 ||
-            (hud.game.reserve==null && !pickupReady())) return;
+            (hud.game.reserve==null && hud.field.hits!=3)) return;
         pendingSwap=next;
         expiry=Math.max(now+1.5,peerLoadUntil);
         retry=now;
@@ -696,7 +698,14 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
             room.send(hud.game, action, Game.Zone.MISS);
             return;
         }
-        if(pickupReady()) { exchange(weapon.supply()); return; }
+        if(pickupReady()) {
+            double now=Game.clock();
+            if(hud.game.active && grip.held(now) && hud.field.requestStrike(now)) {
+                shots.clear();
+                room.send(hud.game,hud.game.teams()?Game.Action.TAG:Game.Action.FIRE,Game.Zone.MISS,-1);
+            }
+            return;
+        }
         if (pendingSwap!=null || !hud.canFire()) return;
         double now = Game.clock();
         if (!grip.held(now)) return;

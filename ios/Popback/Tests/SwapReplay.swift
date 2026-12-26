@@ -36,6 +36,18 @@ final class SwapReplay {
         _=referee.apply(.fire(zone:.miss),from:side,now:clock)
         for _ in 0..<20 { field.lower(0.38) }
         precondition(pickupReady)
+        for index in 1...3 {
+            exchange()
+            precondition(sent.isEmpty && pendingSwap == nil)
+            clock += 0.09
+            raise()
+            precondition(field.requestStrike(clock))
+            precondition(!field.requestStrike(clock))
+            let state=referee.apply(.fire(zone:.miss),from:side,now:clock)
+            precondition(state?.event == .fire(side,.miss))
+            precondition(field.confirmStrike(clock) && !field.confirmStrike(clock))
+            precondition(field.hits==index && game[side.other].hp==500)
+        }
         grip=Grip()
         exchange()
         precondition(sent.isEmpty)
@@ -60,10 +72,10 @@ final class SwapReplay {
             r.clock += 0.6
             r.flushSwap()
             precondition(r.sent == [.equip(weapon:.mgl)])
-            precondition(r.game[r.side].ammo==6 && r.game[r.side].reserveAmmo==98)
+            precondition(r.game[r.side].ammo==6 && r.game[r.side].reserveAmmo==95)
             r.raise()
             r.exchange()
-            precondition(r.game[r.side].weapon == .mini && r.game[r.side].ammo==98)
+            precondition(r.game[r.side].weapon == .mini && r.game[r.side].ammo==95)
         }
         for reason in 0...3 {
             let r=SwapReplay()

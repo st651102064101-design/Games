@@ -75,6 +75,22 @@ public class RefereeTest {
         }
     }
 
+    @Test public void supplyRequiresThreeDistinctAcknowledgments() {
+        CombatField f=new CombatField();
+        for(int n=1;n<=3;n++) {
+            assertTrue(f.requestStrike(n));
+            assertFalse(f.requestStrike(n+.01));
+            assertTrue(f.confirmStrike(n+.02));
+            assertFalse(f.confirmStrike(n+.03));
+            assertEquals(n,f.hits);
+        }
+        assertFalse(f.requestStrike(4));
+        f.reset();
+        assertEquals(0,f.hits);
+        assertTrue(f.requestStrike(5));
+        assertFalse(f.confirmStrike(6));
+    }
+
     @Test public void pickupAcrossTiltsAndSeats() throws Exception {
         for(int i=0;i<100;i++) {
             var r=new Referee();

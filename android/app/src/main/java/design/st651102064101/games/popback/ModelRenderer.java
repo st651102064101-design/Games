@@ -473,7 +473,9 @@ final class ModelRenderer {
         Matrix.setIdentityM(model,0);
         Matrix.translateM(model,0,(f.bots()[i]-f.width()/2)*units,(f.height()/2-f.bots()[i+1])*units,-2);
         Matrix.scaleM(model,0,scale,scale,scale);
-        rotate(model,.12f,.43f+.16f*(float)Math.sin(f.now()+i),-.04f+.065f*(float)Math.cos(f.now()*1.2+i));
+        int angle=9+2*(i/3);
+        Matrix.rotateM(model,0,f.bots()[angle+1]*57.29578f,1,0,0);
+        rotate(model,.12f,f.bots()[angle],-.04f+.065f*(float)Math.cos(f.now()*1.2+i));
         // In hull coordinates the player's eye is inverse(model) * [0,0,0,1].
         // Swing the local -X barrel around the undercarriage, independent of yaw.
         Matrix.invertM(inverse,0,model,0);

@@ -234,7 +234,7 @@ final class Hud extends FrameLayout {
 
     private Button movable(String label,boolean repeat,Runnable action) {
         return setup(new PlayButton(owner,repeat,()->repeat ? owner.weapon.intervalMS():0,
-                ()->new Button[]{aim,fire,refill},()->unit),label,action);
+                ()->unit),label,action);
     }
 
     private Button button(String label, Runnable action) {
@@ -336,7 +336,10 @@ final class Hud extends FrameLayout {
         } else {
             for (int j=game.hits.length; j<next.hits.length; j++) overlay.hit(next.hits[j],receivedAt,.5f,.5f);
         }
-        if (game != null && game.me.hp() > next.me.hp()) hurtAt = receivedAt;
+        if (game != null && game.me.hp() > next.me.hp()) {
+            hurtAt = receivedAt;
+            field.damaged(receivedAt,next.teams() || next.drill ? Double.NaN : owner.bearing(receivedAt));
+        }
         if (game!=null && next.me.weapon()!=game.me.weapon()) blaster.select(next.me.weapon());
         game = next;
         refreshWeapon();
@@ -438,9 +441,10 @@ final class Hud extends FrameLayout {
         place(primary, home ? column : team ? w/2+117 : w/2, h/2+(home ? 0 : solo ? 37 : 83), 240, 51, 17);
         place(close, 36, 34, 48, 48, 27);
 
-        place(fire, w-94, h-71, 88, 88, 22);
-        place(aim, 86, h-71, 76, 76, 20);
-        place(refill, 163, h-71, 52, 52, 24);
+        float thumbY=h-Math.min(155,Math.max(98,h*.30f));
+        place(fire, w-94, thumbY, 88, 88, 22);
+        place(aim, 86, thumbY, 76, 76, 20);
+        place(refill, 163, thumbY, 52, 52, 24);
         style(close, "×", GLASS, WHITE, true);
     }
 

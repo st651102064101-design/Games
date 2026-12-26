@@ -90,21 +90,21 @@ extension Match {
         }
         switch stage {
         case 1: guard mine ? t>1 : me.hp==481 else{return}
-        case 2: guard aimDrop && pickupReady else{return}
+        case 2: if me.reserve != nil {stage=3; return}; guard aimDrop && pickupReady else{return}
         case 3: guard me.weapon == .mgl && peer.weapon == .mgl && (mine || me.hp==363) else{return}
         case 4: guard me.hp==363 && peer.hp==363 && me.ammo==5 else{return}
-        case 5,7: guard me.weapon == .mini && me.ammo==98 else{return}
+        case 5,7: guard me.weapon == .mini && me.ammo==95 else{return}
         case 6: guard me.weapon == .mgl && me.ammo==5 else{return}
         default: return
         }
         if (stage==1 || stage==3) && !mine && now-effectTime<0.8 {return}
-        if stage==2 && stress { grip=Grip() }
+        if stage==2 && stress && !lostGripOnce { lostGripOnce=true; grip=Grip() }
         logTest("step \(stage) center=\(field.centered(t)) grip=\(grip.held(clock))")
         lastAction=now
         if stage<=3 {trigger()} else if stage<7 {exchange()} else {
             for f in captures { captureTest(f) }
             if !mine { link.send(.input(Request(round:game.round,serial:-1,move:.held))) }
         }
-        stage+=1
+        if stage != 2 { stage+=1 }
     }
 }

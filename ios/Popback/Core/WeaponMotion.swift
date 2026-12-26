@@ -28,13 +28,13 @@ struct WeaponMotion {
             }
             precondition(word()==0x31414250 && word()==width)
             precondition(word()==Weapon.allCases.count && word()==Clip.allCases.count)
-            let bank=Weapon.allCases.map { _ in
-                Clip.allCases.map { _ -> Track in
+            let bank=Weapon.allCases.map { gun in
+                Clip.allCases.map { clip -> Track in
                     let frames=Int(word()), seconds=Double(Float(bitPattern:word()))
                     let bytes=frames*width*4
                     let values=Array(UnsafeRawBufferPointer(rebasing: raw[cursor..<(cursor+bytes)]).bindMemory(to:Float.self))
                     cursor+=bytes
-                    return Track(seconds:seconds,frames:frames,channels:values)
+                    return Track(seconds:clip == .reload ? gun.reload : seconds,frames:frames,channels:values)
                 }
             }
             precondition(cursor==raw.count)

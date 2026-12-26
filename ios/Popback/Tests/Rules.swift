@@ -186,16 +186,16 @@ struct Rules {
         precondition(Weapon.shotgun.ammoBand(1)==0 && Weapon.compact.ammoBand(7)==3)
         print("PASS: ammo colours scale with magazine capacity")
         let size=CGSize(width:720,height:360)
-        var hud=ControlLayout()
-        hud.move(.aim,in:size,by:CGSize(width:74,height:0)) // occupied by reload
-        precondition(hud.center(.aim,in:size)==CGPoint(x:81,y:289))
-        hud.move(.fire,in:size,by:CGSize(width:-65,height:-107))
-        precondition(hud.center(.fire,in:size)==CGPoint(x:567,y:182))
-        hud.move(.reload,in:size,by:CGSize(width:-900,height:-500))
-        precondition(hud.center(.reload,in:size)==CGPoint(x:32,y:87))
-        let wide=hud.center(.fire,in:CGSize(width:1440,height:720))
-        precondition(wide==CGPoint(x:1134,y:364))
-        print("PASS: drag, collision guard, header limits and resizing")
+        let hud=ControlLayout()
+        for key in ControlLayout.Key.allCases {
+            let home=hud.center(key,in:size)
+            precondition(home.y==252)
+            let moved=hud.center(key,in:size,drag:CGSize(width:-900,height:-500))
+            precondition(moved.x==key.radius+6 && moved.y==key.radius+61)
+            precondition(hud.center(key,in:size)==home)
+            precondition(hud.center(key,in:CGSize(width:1440,height:720)).y==565)
+        }
+        print("PASS: transient thumb controls, header limits and resizing")
     }
 
     static func weaponTracks() {
@@ -473,7 +473,7 @@ struct Rules {
             let targets = wave == 2 ? [1] : [0,1,2]
             for id in targets {
                 for _ in 0..<count {
-                    stamp += waves.ammo == 0 ? 1 : 0.05
+                    stamp += waves.ammo == 0 ? Weapon.pistol.reload + 0.01 : 0.05
                     _ = waves.tick(stamp)
                     precondition(waves.fire(at:id,now:stamp) == .fire(.host,.torso))
                 }
@@ -501,6 +501,14 @@ struct Rules {
         space.receive(peer,at:1)
         let point = space.check(&s,scene,at:1)
         precondition(point?.range == 300 && point?.z == 0 && s.zone == .torso)
+        for angle in [0,90,-90,180] {
+            var rotated=scene
+            rotated.yaw=Double(angle)*Double.pi/180
+            var copy=s
+            _ = space.check(&copy,rotated,at:1.01)
+            precondition(abs(RoomSpace.degrees((space.bearing(1.02)!+Double(angle))*Double.pi/180))<0.001)
+            precondition(space.bearing(1.5)==nil)
+        }
         scene.front = 1.4
         _ = space.check(&s,scene,at:1.1)
         precondition(s.zone == .miss)
@@ -576,7 +584,9 @@ struct Rules {
         var magazine=game
         for i in 1...16 { precondition(magazine.apply(.fire(zone:.miss),from:.guest,now:5.1+Double(i)*0.22) != nil) }
         precondition(magazine.duel[.guest].ammo == 0 && magazine.apply(.fire(zone:.head),from:.guest,now:8.8) == nil)
-        precondition(magazine.tick(9.53)?.duel[.guest].ammo == 17)
+        _ = magazine.tick(10.26)
+        precondition(magazine.duel[.guest].ammo == 0)
+        precondition(magazine.tick(10.28)?.duel[.guest].ammo == 17)
         precondition(act(.rescan,.guest,6.1) == nil && game.duel.scanning == nil)
         var paused = game
         _ = paused.apply(.reload,from:.guest,now:6.21)

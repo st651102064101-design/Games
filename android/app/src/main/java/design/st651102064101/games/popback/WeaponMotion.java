@@ -29,13 +29,14 @@ final class WeaponMotion {
             ByteBuffer data=ByteBuffer.wrap(bytes.toByteArray()).order(ByteOrder.LITTLE_ENDIAN);
             if (data.getInt()!=0x31414250 || data.getInt()!=WIDTH || data.getInt()!=bank.length || data.getInt()!=5)
                 throw new IOException("Invalid motion library");
-            for (Track[] row:bank) for (int clip=0;clip<5;clip++) {
+            for (Game.Weapon gun:Game.Weapon.values()) for (int clip=0;clip<5;clip++) {
+                Track[] row=bank[gun.ordinal()];
                 int frames=data.getInt();
                 float seconds=data.getFloat();
                 float[] channels=new float[frames*WIDTH];
                 data.asFloatBuffer().get(channels);
                 data.position(data.position()+channels.length*4);
-                row[clip]=new Track(seconds,frames,channels);
+                row[clip]=new Track(clip==RELOAD?(float)gun.reload:seconds,frames,channels);
             }
             if (data.hasRemaining()) throw new IOException("Unexpected data after tracks");
         } catch (IOException ex) { throw new IllegalStateException("Weapon animation",ex); }

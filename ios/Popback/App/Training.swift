@@ -228,21 +228,12 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
             node.simdScale = SIMD3(repeating:round.size)
             var point = SIMD3<Float>(offset*0.68 + sin(t*speed+offset)*0.23,
                                        0.95 + sin(t*1.31+offset*2)*0.14 + offset*0.16,
-                                       cos(t*0.75+offset*2)*0.18)
-            if round.attacking == i, let camera = view.pointOfView {
-                let delta = arena.simdConvertPosition(camera.simdWorldPosition, from:nil) - point
-                let distance = simd_length(delta)
-                if distance > 0.75 {
-                    point += delta * (round.approach(now)*min(0.55,1-0.75/distance))
-                }
-            }
+                                       cos(t*0.75+offset*2)*0.38 - 0.30)
+            // Fixed ingress in arena coordinates. Only the turret tracks the eye.
+            if round.attacking == i { point.z += 0.90*round.approach(now) }
             node.simdPosition = point
-            if let camera = view.pointOfView {
-                let eye=arena.simdConvertPosition(camera.simdWorldPosition,from:nil)
-                node.simdEulerAngles.y = atan2(eye.x-point.x,eye.z-point.z)
-            }
             if let hull = node.childNode(withName:"aircraft",recursively:false) {
-                hull.eulerAngles.y = 0.43 + 0.16*sin(t*speed+offset)
+                hull.eulerAngles.y = 0.43 + 0.44*sin(t*speed+offset)
                 hull.eulerAngles.z = -0.04 + 0.065*cos(t*speed+offset)
                 DroneModel.spin(hull,t*29+offset)
                 if let gun=hull.childNode(withName:"turret",recursively:false), let eye=view.pointOfView?.simdWorldPosition {
@@ -322,6 +313,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         let eye = view.pointOfView?.simdWorldPosition ?? destination
         let dodged = simd_distance(eye, destination) > 0.35
         if let e = round.tick(now, dodged:dodged) { hurtAt = now; feedback(e) }
+        if field.hits == 3 && round.loadout.reserve == nil { swap() }
         move(now)
         if let due = round.impactAt, let attacker = round.attacking {
             if orb == nil {
@@ -354,7 +346,11 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         guard phase == .playing, !paused, time >= start, tracked else { return }
         let now = time
         if !reload && round.loadout.reserve == nil && field.centered(now-start) {
-            swap()
+            if field.hits<3, let action=round.fire(at:nil,now:now) {
+                field.strike(now)
+                emit(action)
+                if round.ammo == 0 && !weapon.lob { feedback(.reload(.host)) }
+            }
             return
         }
         let index = target()

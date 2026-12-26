@@ -46,9 +46,7 @@ for mode in normal stress; do
     for id in "$IP" "$PAD"; do
         dir=$(xcrun simctl get_app_container "$id" "$P" data)/Documents
         for n in {1..120}; do
-            # Each of the four shots must hit. A miss is terminal for this
-            # scenario, so preserve both logs immediately instead of timing out.
-            if grep -Eq '^PASS$|^FAIL |^event fire.*HitZone[.]miss' "$dir/test.txt" 2>/dev/null; then break; fi
+            if grep -Eq '^PASS$|^FAIL ' "$dir/test.txt" 2>/dev/null; then break; fi
             sleep 1
         done
         cp "$dir/test.txt" "$out/$mode-$id.log"
@@ -61,8 +59,9 @@ for mode in normal stress; do
             exit 1
         fi
         grep -qx "step 2 center=true grip=$([[ $mode == stress ]] && echo false || echo true)" "$dir/test.txt"
-        grep -q 'me=mini/98/363 other=mini/98/363' "$dir/test.txt"
-        [[ $(grep -c '^event fire' "$dir/test.txt") == 4 ]] || { echo "Unexpected events in $out/$mode-$id.log" >&2; exit 1; }
+        grep -q 'me=mini/95/363 other=mini/95/363' "$dir/test.txt"
+        [[ $(grep -c '^event fire' "$dir/test.txt") == 10 ]] || { echo "Unexpected events in $out/$mode-$id.log" >&2; exit 1; }
+        [[ $(grep -c "^event fire.*HitZone[.]miss" "$dir/test.txt") == 6 ]] || exit 1
         [[ $(grep -c '^rendered ' "$dir/test.txt") == 6 ]] || { echo "Unexpected events in $out/$mode-$id.log" >&2; exit 1; }
         grep -qx results "$dir/test.txt"
         grep -qx rematch "$dir/test.txt"

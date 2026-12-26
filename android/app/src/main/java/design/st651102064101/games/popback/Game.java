@@ -74,7 +74,7 @@ final class Game {
         final float muzzle, recoil;
         Weapon(String name,int category,int size,int damage,double seconds,int interval,
                String shot,String refill,String animation,double length,double kick) {
-            title=name; group=category; capacity=size; power=damage; reload=seconds; intervalMS=interval;
+            title=name; group=category; capacity=size; power=damage; reload=seconds+(category==0?.75:category<=2?.85:category<=4?1.0:0); intervalMS=interval;
             report=shot; handling=refill; action=animation; muzzle=(float)length; recoil=(float)kick;
         }
         int intervalMS() { return intervalMS; }

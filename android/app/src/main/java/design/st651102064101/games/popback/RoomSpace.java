@@ -24,7 +24,16 @@ final class RoomSpace {
 
     record Frame(double x,double y,double z,double yaw,double focal,int north,double front,double torso,boolean tracked) {}
     record Result(Sight sight,Point publish) {}
-    private Point peer;
+    private Point peer,local;
+    private double sampled;
+    double bearing(double now) {
+        if(local==null || peer==null || now<sampled || now-sampled>.25 ||
+           now<received || now-received>.35) return Double.NaN;
+        double forward=(local.range+peer.range)*.5-local.z-peer.z;
+        double right=-local.x-peer.x;
+        if(Math.hypot(right,forward)<=30) return Double.NaN;
+        return degrees(Math.atan2(right,forward)-Math.toRadians(local.yaw));
+    }
     private Frame origin;
     private double baseline, received, sent = -1;
 
@@ -38,6 +47,7 @@ final class RoomSpace {
     }
 
     Result check(Sight sight,Frame frame,double now) {
+        local=null;
         if (!frame.tracked || frame.focal<=0) {
             if (origin!=null) return new Result(sight.miss(),null);
             return new Result(sight,null);
@@ -60,6 +70,7 @@ final class RoomSpace {
         Point own=new Point((int)Math.round(100*x),(int)Math.round(100*(frame.y-origin.y)),
                 (int)Math.round(100*z),(int)Math.round(100*baseline),(int)Math.round(degrees(yaw)),origin.north);
         if (!own.valid()) return new Result(sight,null);
+        local=own; sampled=now;
         // After the peer has a shared position, stale coordinates cannot
         // validate a new person. Continue publishing our own position.
         if (peer!=null && now-received>.55) sight=sight.miss();

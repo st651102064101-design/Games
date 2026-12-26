@@ -107,7 +107,7 @@ public class TrainingTest {
             for(int i=0;i<3;i++) {
                 int hits=r.health[i]/25;
                 for(int j=0;j<hits;j++) {
-                    r.advance(r.ammo == 0 ? 1 : .05,false);
+                    r.advance(r.ammo == 0 ? r.weapon.reload + .01 : .05,false);
                     assertTrue(r.fire(i));
                 }
             }

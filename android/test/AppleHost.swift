@@ -139,7 +139,7 @@ struct AppleHost {
                 }
                 if zone == .miss || !referee.duel.active {
                     if referee.duel[.guest].ammo == 0 {
-                        now += 1
+                        now += referee.duel[.guest].weapon.reload + 0.01
                         send(referee.tick(now))
                     }
                 } else {

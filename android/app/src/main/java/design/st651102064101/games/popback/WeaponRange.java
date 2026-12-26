@@ -153,7 +153,7 @@ final class WeaponRange extends Dialog {
 
     private Button control(String text,int size,int center,int side,int font,boolean repeat,Runnable click) {
         var button=new PlayButton(owner,repeat,()->repeat ? item.intervalMS():0,
-                ()->new Button[]{aim,fire,refill},()->unit);
+                ()->unit);
         style(button,text,font);
         button.setContentDescription(text);
         button.setStateListAnimator(null);
@@ -162,7 +162,7 @@ final class WeaponRange extends Dialog {
         button.setBackground(pill(0x59000000,2));
         button.setOnClickListener(v->click.run());
         var p=new FrameLayout.LayoutParams(px(size),px(size),Gravity.BOTTOM|side);
-        p.setMargins(px(center-size/2),0,px(center-size/2),px(71-size/2));
+        p.setMargins(px(center-size/2),0,px(center-size/2),px(108-size/2));
         controls.addView(button,p);
         return button;
     }

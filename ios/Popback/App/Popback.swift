@@ -656,14 +656,13 @@ private struct PlayControl<Face:View>: View {
                         start:{ down=true },motion:{ delta in
                     if offset == nil && key != .fire { release?() }
                     offset=delta
-                },finish:{ d,moved in
-                    if moved && key != .fire { layout.move(key,in:size,by:d) }
+                },finish:{ _,_ in
                     reset()
                 },cancel:reset)
             }
             .onDisappear { reset() }
             .accessibilityElement(children:.ignore).accessibilityLabel(label)
-            .accessibilityHint(!enabled ? "ยังใช้ไม่ได้ ลากเพื่อย้าย" : intervalMS > 0 ? "แตะยิงหนึ่งนัด กดค้างลากเพื่อยิงต่อเนื่อง ปล่อยเพื่อคืนตำแหน่ง" : "แตะเพื่อใช้ ลากเพื่อย้าย")
+            .accessibilityHint(!enabled ? "ยังใช้ไม่ได้" : intervalMS > 0 ? "แตะยิงหนึ่งนัด กดค้างลากเพื่อยิงต่อเนื่อง ปล่อยเพื่อคืนตำแหน่ง" : "แตะเพื่อใช้ ปล่อยเพื่อคืนตำแหน่ง")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { if enabled { action() } }
             .position(layout.center(key,in:size,drag:offset ?? .zero))
@@ -810,9 +809,42 @@ struct CombatField {
         let remote,hit: Bool
     }
     var flights=[Flight]()
+    private var hurtEdge: CGFloat?
+    private var hurtAt = -10.0
+    mutating func damaged(at now:Double,bearing:Double?) {
+        hurtAt=now
+        if let angle=bearing {
+            // -1 denotes the bottom edge, 0/0.5/1 left/front/right.
+            hurtEdge = abs(angle)>135 ? -1 : abs(angle)<=45 ? 0.5 : angle<0 ? 0:1
+            return
+        }
+        hurtEdge=flights.last { f in
+            let lag=now-f.time-f.weapon.flight
+            return f.remote && f.hit && (-0.1...0.25).contains(lag)
+        }?.origin.map { min(1,max(0,$0.x)) }
+    }
+    func edge(at now:Double) -> (CGFloat,Double)? {
+        guard let x=hurtEdge, (0..<0.48).contains(now-hurtAt) else { return nil }
+        return (x,1-(now-hurtAt)/0.48)
+    }
     var lastSwap = -10.0
+    private(set) var hits=0
+    private(set) var struck = -10.0
+    private var requested = -10.0
+    mutating func requestStrike(_ now:Double) -> Bool {
+        guard hits<3, now-requested>0.65 else { return false }
+        requested=now
+        return true
+    }
+    mutating func confirmStrike(_ now:Double) -> Bool {
+        guard (0...0.65).contains(now-requested) else { return false }
+        requested = -10
+        strike(now)
+        return true
+    }
+    mutating func strike(_ now:Double) { hits=min(3,hits+1); struck=now }
     private var down=0.0
-    mutating func reset() { flights.removeAll(); lastSwap = -10 }
+    mutating func reset() { flights.removeAll(); hits=0; requested = -10; struck = -10; hurtEdge=nil; lastSwap = -10 }
     mutating func lower(_ z:Double) { down += 0.35*(z-down) }
     func offset(_ age:Double) -> Double {
         max(-0.34,min(0.35,(0.38-down)*0.79))-0.48*pow(max(0,1-(age-8)/0.65),2)
@@ -836,6 +868,13 @@ struct FieldOverlay:View {
     var body:some View {
         GeometryReader { geo in
             Canvas { ctx,size in
+                if let (x,alpha)=field.edge(at:now) {
+                    let rear=x<0, front=abs(x-0.5)<0.12 || x<0
+                    let a=CGPoint(x:front ? size.width/2 : (x<0.5 ? 0:size.width),y:rear ? size.height : front ? 0:size.height/2)
+                    let b=CGPoint(x:front ? a.x : a.x+(x<0.5 ? 1:-1)*size.width*0.13,y:rear ? size.height*0.78 : front ? size.height*0.22:a.y)
+                    ctx.fill(Path(CGRect(origin:.zero,size:size)),with:.linearGradient(
+                        Gradient(colors:[.red.opacity(0.82*alpha),.clear]),startPoint:a,endPoint:b))
+                }
                 for flight in field.flights {
                     Self.paint(&ctx,size,flight,CGFloat(now-flight.time),reduced:reduced)
                 }
@@ -851,9 +890,11 @@ struct FieldOverlay:View {
                 let ready=field.centered(age)
                 VStack(spacing:2) {
                     Image(systemName:"shippingbox.fill").font(.title2)
-                    Text(ready ? "ยิงเพื่อเก็บ" : Player.supply(player.weapon).title+" ↓").font(.caption.bold())
+                    Text(ready ? "ยิง \(field.hits)/3" : Player.supply(player.weapon).title+" ↓").font(.caption.bold())
                 }.foregroundStyle(ready ? .black:.white).padding(7)
                     .background(ready ? Color.mint:Color.black.opacity(0.6),in:RoundedRectangle(cornerRadius:10))
+                    .overlay(RoundedRectangle(cornerRadius:10).stroke(.orange,lineWidth:4)
+                        .opacity(max(0,1-(now-field.struck)/0.25)))
                     .position(x:geo.size.width/2,y:geo.size.height*(0.5+field.offset(age)))
                     .allowsHitTesting(false)
             }

@@ -8,9 +8,37 @@ final class CombatField {
     private final ArrayList<Flight> flights=new ArrayList<>();
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Shader glow=new RadialGradient(0,0,1,new int[]{Color.WHITE,Color.YELLOW,0xffff8c17,0x00ff3300},null,Shader.TileMode.CLAMP);
-    private double down;
-    double lastSwap=-10;
-    void reset() { flights.clear(); lastSwap=-10; }
+    private double down, hurtAt=-10;
+    private float hurtX=Float.NaN;
+    void damaged(double now,double angle) {
+        hurtAt=now;
+        if(Double.isFinite(angle)) {
+            hurtX=Math.abs(angle)>135?-1:Math.abs(angle)<=45?.5f:angle<0?0:1;
+            return;
+        }
+        hurtX=Float.NaN;
+        for(Flight f:flights) {
+            double lag=now-f.at-(f.gun.lob()?.65:.14);
+            if(f.incoming && f.hit && lag>=-.1 && lag<=.25)
+                hurtX=f.located?Math.max(0,Math.min(1,f.x)):Float.NaN;
+        }
+    }
+    double lastSwap=-10, struck=-10;
+    private double requested=-10;
+    int hits;
+    boolean requestStrike(double now) {
+        if(hits>=3 || now-requested<=.65) return false;
+        requested=now;
+        return true;
+    }
+    boolean confirmStrike(double now) {
+        if(now<requested || now-requested>.65) return false;
+        requested=-10;
+        strike(now);
+        return true;
+    }
+    void strike(double now) { hits=Math.min(3,hits+1); struck=now; }
+    void reset() { flights.clear(); hits=0; requested=struck=-10; hurtX=Float.NaN; lastSwap=-10; }
     void lower(double z) { down+=.35*(z-down); }
     double offset(double age) {
         return Math.max(-.34,Math.min(.35,(.38-down)*.79))-.48*Math.pow(Math.max(0,1-(age-8)/.65),2);
@@ -24,6 +52,17 @@ final class CombatField {
                 point==null?.5f:.5f+(point.y-.5f)*zoom,point!=null));
     }
     void draw(Canvas c,float w,float h,double now,double elapsed,Game.Weapon supply) {
+        if(!Float.isNaN(hurtX) && now>=hurtAt && now-hurtAt<.48) {
+            boolean rear=hurtX<0,front=rear || Math.abs(hurtX-.5f)<.12f;
+            float x=front?w/2:(hurtX<.5f?0:w),y=rear?h:front?0:h/2;
+            paint.setColor(Color.WHITE);
+            paint.setShader(new LinearGradient(x,y,front?x:x+(hurtX<.5f?1:-1)*w*.13f,rear?h*.78f:front?h*.22f:y,
+                0xd1ff0000,0x00ff0000,Shader.TileMode.CLAMP));
+            paint.setAlpha((int)(255*(1-(now-hurtAt)/.48)));
+            c.drawRect(0,0,w,h,paint);
+            paint.setShader(null);
+            paint.setAlpha(255);
+        }
         for(Flight f:flights) {
             float age=(float)(now-f.at),duration=f.gun.lob()?.65f:.14f;
             boolean explosive=f.gun.group>=6;
@@ -63,6 +102,11 @@ final class CombatField {
         if(elapsed<8 || supply==null) return;
         float x=w/2,y=h*(.5f+(float)offset(elapsed));
         boolean ready=centered(elapsed);
+        if(now-struck<.25) {
+            paint.setColor(0xffff9100);
+            paint.setAlpha((int)(255*Math.max(0,1-(now-struck)/.25)));
+            c.drawRoundRect(x-47,y-32,x+47,y+32,12,12,paint);
+        }
         paint.setColor(ready?Hud.MINT:0xb0000000);
         c.drawRoundRect(x-43,y-28,x+43,y+28,10,10,paint);
         paint.setColor(ready?Color.BLACK:Color.WHITE);
@@ -70,6 +114,6 @@ final class CombatField {
         paint.setTextSize(19);
         c.drawText("◈",x,y-4,paint);
         paint.setTextSize(13);
-        c.drawText(ready?"ยิงเพื่อเก็บ":supply.title+" ↓",x,y+17,paint);
+        c.drawText(ready?"ยิง "+hits+"/3":supply.title+" ↓",x,y+17,paint);
     }
 }
