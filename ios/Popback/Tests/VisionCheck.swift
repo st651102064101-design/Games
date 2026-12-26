@@ -43,16 +43,19 @@ struct VisionCheck {
         let detector = PersonDetector()
         let context = CIContext()
         let rect = CGRect(x:0,y:0,width:960,height:720)
-        func pixels(_ image: CIImage, fraction: CGFloat = 1, offset: CGFloat = 0) -> CVPixelBuffer {
+        func pixels(_ image: CIImage, fraction: CGFloat = 1, offset: CGFloat = 0,
+                    focusY: CGFloat = 0.5, occluder: CIImage? = nil) -> CVPixelBuffer {
             let scale = fraction*rect.height/image.extent.height
-            let source = image.transformed(by:.init(translationX:-image.extent.midX,y:-image.extent.midY))
+            let source = image.transformed(by:.init(translationX:-image.extent.midX,y:-image.extent.height*(1-focusY)-image.extent.minY))
                 .transformed(by:.init(scaleX:scale,y:scale))
                 .transformed(by:.init(translationX:rect.midX+offset,y:rect.midY))
             let background = CIImage(color:CIColor(red:0.4,green:0.4,blue:0.4)).cropped(to:rect)
             var p: CVPixelBuffer?
             CVPixelBufferCreate(nil,960,720,kCVPixelFormatType_32BGRA,
                                 [kCVPixelBufferIOSurfacePropertiesKey:[:] as NSDictionary] as CFDictionary,&p)
-            context.render(source.composited(over:background),to:p!)
+            let full=source.composited(over:background).cropped(to:rect)
+            let visible=occluder?.cropped(to:CGRect(x:0,y:0,width:rect.width,height:rect.height*0.56))
+            context.render(visible?.composited(over:full) ?? full,to:p!)
             return p!
         }
         let black = pixels(CIImage(color:.black).cropped(to:rect))
@@ -66,11 +69,11 @@ struct VisionCheck {
         print("PASS: analysis error blocks firing, next valid empty scene is a real miss")
         let person = CIImage(cgImage:frame)
         var time = 10.0
-        func shot(_ pixels: CVPixelBuffer) -> HitZone {
+        func shot(_ pixels: CVPixelBuffer, then after: CVPixelBuffer? = nil) -> HitZone {
             time += 0.4
             var queue = ShotQueue()
             let a = detector.detect(pixels,captured:time)
-            let b = detector.detect(pixels,captured:time+0.10)
+            let b = detector.detect(after ?? pixels,captured:time+0.10)
             queue.tap(a,at:time+0.06)
             return queue.resolve(b,active:true,now:time+0.16).first!
         }
@@ -84,6 +87,22 @@ struct VisionCheck {
         print("PASS: camera detector, both exposures and hit zones at 8 scales, no off-center hit")
         guard CommandLine.arguments.count > 2 else { return }
         let desk = CIImage(contentsOf:URL(fileURLWithPath:CommandLine.arguments[2]))!
+        // Close framing of the same test player. Keep the point under
+        // the sight fixed while the hips leave the camera field of view.
+        var closeHits=0
+        for fraction: CGFloat in [2.5,3.0] {
+            let close=shot(pixels(person,fraction:fraction,focusY:0.555))
+            if close == .torso { closeHits+=1 }
+            precondition(close == .torso || close == .miss)
+        }
+        precondition(closeHits>0,"The test player's visible chest must remain hittable")
+        for scale:CGFloat in [0.5,1,1.6,2.5,3.5,4.5,5.5] {
+            let dx = -person.extent.width*0.12*scale*rect.height/person.extent.height
+            precondition(shot(pixels(person,fraction:scale,offset:dx,focusY:0.57)) == .miss)
+            precondition(shot(pixels(person,fraction:scale,focusY:0.56,occluder:desk)) == .miss)
+            precondition(shot(pixels(desk,fraction:scale)) == .miss)
+        }
+        print("PASS: close torso at \(closeHits)/2 scales, 21 off-body, desk and covered exposures miss")
         var game = Referee()
         _ = game.apply(.ready,from:.host,now:0)
         _ = game.apply(.ready,from:.guest,now:0)
@@ -98,5 +117,23 @@ struct VisionCheck {
         }
         precondition(game.duel[.guest].ammo==12 && game.duel[.host].hits==[25,25])
         print("PASS: P17 desk / person / desk / person / desk, HP 500 / 475 / 475 / 450 / 450")
+        var mini=Referee()
+        for side:Side in [.host,.guest] {
+            _=mini.apply(.equip(weapon:.mini),from:side,now:0)
+            _=mini.apply(.ready,from:side,now:0)
+        }
+        _=mini.tick(5)
+        let pairs = [(desk,desk,500),(person,person,481),(person,desk,481),(desk,person,481),
+                     (desk,desk,481),(person,person,462),(desk,desk,462)]
+        for (before,after,expected) in pairs {
+            let zone=shot(pixels(before),then:pixels(after))
+            for side:Side in [.host,.guest] { _=mini.apply(.held,from:side,now:time) }
+            for side:Side in [.host,.guest] { _=mini.apply(.fire(zone:zone),from:side,now:time+0.02) }
+            _=mini.tick(time+0.20)
+            precondition(mini.duel[.host].hp==expected && mini.duel[.guest].hp==expected)
+        }
+        precondition(mini.duel[.host].hits==[19,19] && mini.duel[.guest].hits==[19,19])
+        precondition(mini.duel[.host].ammo==92 && mini.duel[.guest].ammo==92)
+        print("PASS: M134 ignores transitions in both directions, 7 shots each, 500 → 481 → 462")
     }
 }

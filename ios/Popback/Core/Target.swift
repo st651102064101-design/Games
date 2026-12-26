@@ -76,6 +76,42 @@ struct Pose {
         return .miss
     }
 
+    // Missing knees, hips or a face can invalidate a close crop, even though
+    // the chest is visible. Only the center of the measured upper torso can
+    // be rescued, never an extrapolated head, limb or the whole rectangle.
+    func chestAtCenter() -> Bool {
+        guard !valid, aspect.isFinite, aspect > 0, (0.075...0.68).contains(width),
+              [left,right].allSatisfy({ (0...1).contains($0.x) && (0...1).contains($0.y) }),
+              abs(left.y-right.y) < heightUnit*0.48,
+              abs(shoulder.x-0.5) <= width*0.34 else { return false }
+        let along=(0.5-left.x)/(right.x-left.x)
+        let line=left.y+along*(right.y-left.y)
+        guard (-0.035...0.84).contains((0.5-line)/heightUnit) else { return false }
+        for hip in [leftHip,rightHip].compactMap({$0}) {
+            guard hip.y > line+heightUnit*0.36, hip.y > 0.5 else { return false }
+        }
+        if let face {
+            return (0...1).contains(face.x) && (0...1).contains(face.y) &&
+                abs(face.x-shoulder.x)<width*0.62 &&
+                (0.13...1.10).contains((shoulder.y-face.y)/heightUnit)
+        }
+        // A phone may obscure the face. Both shoulders alone are insufficient.
+        return [leftElbow,rightElbow,leftHip,rightHip].compactMap({$0}).filter {
+            (0...1).contains($0.x) && (0...1).contains($0.y) && $0.y>line+heightUnit*0.10
+        }.count >= 2
+    }
+
+    // Vision's upper-body rectangle is independent of the pose estimate.
+    // Rectangles here use the same top-left origin as the joint observations.
+    func supportedChest(in box: CGRect, confidence: Float) -> Bool {
+        guard confidence >= 0.60, chestAtCenter(),
+              (0.68...2.15).contains(box.width/width), box.height>0.65*heightUnit,
+              abs(box.midX-shoulder.x)<0.36*width,
+              box.contains(shoulder), box.insetBy(dx:box.width*0.12,dy:box.height*0.06)
+                .contains(CGPoint(x:0.5,y:0.5)) else {return false}
+        return true
+    }
+
     // Sample either side of the phone, avoiding the center of the shirt.
     func clothing(_ read: (CGFloat, CGFloat) -> SIMD3<Float>?) -> Clothing? {
         var shirt: [SIMD3<Float>] = []
@@ -118,6 +154,27 @@ enum PersonMask {
             for y in -1...1 where read(width/2+x*step,height/2+y*step) >= 0.65 { votes += 1 }
         }
         return votes >= 5
+    }
+
+    // An incomplete body needs additional silhouette evidence on the chest
+    // and a continuous patch extending up to the shoulders. Never fill a
+    // hole under the sight using neighbouring pixels.
+    static func coversChest(_ pose:Pose, width:Int, height:Int, read:(Int,Int)->Float) -> Bool {
+        guard pose.chestAtCenter(), coversCenter(width:width,height:height,read:read),
+              read(width/2,height/2)>=0.82 else { return false }
+        let cx=pose.shoulder.x, cy=pose.shoulder.y+pose.heightUnit*0.12
+        guard (0...1).contains(cy) else { return false }
+        for f:CGFloat in [0,0.5,1] {
+            let y=Int((0.5+f*(cy-0.5))*CGFloat(height))
+            var votes=0
+            for dx:CGFloat in [-0.18,-0.09,0,0.09,0.18] {
+                let x=Int((0.5+f*(cx-0.5)+dx*pose.width)*CGFloat(width))
+                guard (0..<width).contains(x), (0..<height).contains(y) else { return false }
+                if read(x,y)>=0.70 {votes+=1}
+            }
+            if votes < 4 { return false }
+        }
+        return true
     }
 }
 
@@ -421,13 +478,18 @@ import Vision
 // Single-camera, serial detector. Never retains a frame or transmits camera data.
 final class PersonDetector {
     private let body = VNDetectHumanBodyPoseRequest()
+    private let upperBody: VNDetectHumanRectanglesRequest = {
+        let request=VNDetectHumanRectanglesRequest()
+        request.upperBodyOnly=true
+        return request
+    }()
     private let mask = PersonMask.request()
     private let detailMask = PersonMask.request(detail:true)
     private var prepared = false
 
     // The first segmentation on a new device can take much longer than a shot.
     // Pay that cost before enabling play even when the room starts out empty.
-    // Neither warm-up result can be used as evidence for a hit.
+    // Discard all warm-up results before judging a shot.
     func prepare(_ pixels: CVPixelBuffer) {
         guard !prepared else { return }
         let handler = VNImageRequestHandler(cvPixelBuffer:pixels,orientation:.up)
@@ -435,6 +497,7 @@ final class PersonDetector {
             try handler.perform([body])
             try handler.perform([mask])
             try handler.perform([detailMask])
+            try handler.perform([upperBody])
             prepared = true
         } catch {
             // A later stream can retry. detect() always requires a successful mask.
@@ -452,12 +515,32 @@ final class PersonDetector {
         if singlePlayer && observations.count > 1 {
             return Sight(crowded:true,capturedAt:captured)
         }
-        let poses = observations.compactMap { Pose($0,aspect:CGFloat(width)/CGFloat(height)) }.filter { $0.valid }
+        let skeletons = observations.compactMap { Pose($0,aspect:CGFloat(width)/CGFloat(height)) }
+        let poses = skeletons.filter { $0.valid }
+        if poses.isEmpty, !singlePlayer, observations.count == 1,
+           let pose=skeletons.first, pose.chestAtCenter() {
+            // Only this path runs the extra detector. The two ordinary hit
+            // samples must still agree, and the normal depth veto still applies.
+            guard (try? handler.perform([upperBody])) != nil else {return .unavailable}
+            let boxes=upperBody.results ?? []
+            guard boxes.count == 1, let body=boxes.first else {
+                return Sight(crowded:boxes.count>1,capturedAt:captured)
+            }
+            let r=body.boundingBox
+            let box=CGRect(x:r.minX,y:1-r.maxY,width:r.width,height:r.height)
+            guard pose.supportedChest(in:box,confidence:body.confidence) else {return Sight(capturedAt:captured)}
+            guard (try? handler.perform([mask])) != nil, let silhouette=mask.results?.first?.pixelBuffer,
+                  CVPixelBufferGetPixelFormatType(silhouette) == kCVPixelFormatType_OneComponent8 else {return .unavailable}
+            guard PersonMask.coversCenter(silhouette,chest:pose) else {return Sight(capturedAt:captured)}
+            // Partial clothing is never enough to select a team member.
+            return Sight(zone:.torso,label:pose.label,aspect:pose.aspect,verified:true,capturedAt:captured,
+                         shoulder:pose.shoulder,span:pose.width,color:-1)
+        }
         // Use the same image handler and the same exposure as the pose.
         // A segmentation failure can never turn an unconfirmed shot into a hit.
         var onPerson = false
         if let centered = poses.first(where: { $0.hit() != .miss }) {
-            let request = centered.width < 0.065 ? detailMask : mask
+            let request = centered.width < 0.085 ? detailMask : mask
             guard (try? handler.perform([request])) != nil,
                   let pixels = request.results?.first?.pixelBuffer,
                   CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_OneComponent8
@@ -508,20 +591,23 @@ extension PersonMask {
         // The sight is always centered. Spend the mask resolution on this part of
         // the same exposure for distant players, without zooming the preview.
         if detail { request.regionOfInterest = CGRect(x:0.29,y:0.29,width:0.42,height:0.42) }
-        request.qualityLevel = .fast
+        // Full-frame fast masks can lose a dark shirt or include the desk in
+        // front of it. Use the higher quality mask for near players.
+        request.qualityLevel = detail ? .fast : .balanced
         request.outputPixelFormat = kCVPixelFormatType_OneComponent8
         return request
     }
 
-    static func coversCenter(_ pixels: CVPixelBuffer?) -> Bool {
+    static func coversCenter(_ pixels: CVPixelBuffer?, chest:Pose? = nil) -> Bool {
         guard let pixels, CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_OneComponent8,
               CVPixelBufferLockBaseAddress(pixels,.readOnly) == kCVReturnSuccess else { return false }
         defer { CVPixelBufferUnlockBaseAddress(pixels,.readOnly) }
         guard let bytes = CVPixelBufferGetBaseAddress(pixels)?.assumingMemoryBound(to:UInt8.self) else { return false }
         let stride = CVPixelBufferGetBytesPerRow(pixels)
-        return coversCenter(width:CVPixelBufferGetWidth(pixels),height:CVPixelBufferGetHeight(pixels)) {
-            x,y in Float(bytes[y*stride+x])/255
-        }
+        let w=CVPixelBufferGetWidth(pixels),h=CVPixelBufferGetHeight(pixels)
+        func read(_ x:Int,_ y:Int) -> Float { Float(bytes[y*stride+x])/255 }
+        if let chest { return coversChest(chest,width:w,height:h,read:read) }
+        return coversCenter(width:w,height:h,read:read)
     }
 }
 

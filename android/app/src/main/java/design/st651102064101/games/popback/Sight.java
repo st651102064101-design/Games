@@ -242,6 +242,32 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
             return face==null ? width>.043f :
                     visible(face) && face.y<shoulder.y && Math.abs(face.x-shoulder.x)<width*.8f;
         }
+        // Only for an incomplete, square-on torso. Never extrapolate limbs
+        // or accept the rest of the person's bounding rectangle as a hit.
+        boolean chestAtCenter() {
+            if (valid() || !(aspect>0 && Float.isFinite(aspect) && width>=.075f && width<=.68f &&
+                    visible(points[11]) && visible(points[12]) &&
+                    Math.abs(points[11].y-points[12].y)<unit*.48f &&
+                    Math.abs(shoulder.x-.5f)<=width*.34f)) return false;
+            float along=(.5f-points[11].x)/(points[12].x-points[11].x);
+            float line=points[11].y+along*(points[12].y-points[11].y);
+            float offset=(.5f-line)/unit;
+            if (!(offset>=-.035f && offset<=.84f)) return false;
+            for(int i=23;i<=24;i++) {
+                PointF hip=points[i];
+                if(hip!=null && !(hip.y>line+unit*.36f && hip.y>.5f)) return false;
+            }
+            if(face!=null) {
+                float rise=(shoulder.y-face.y)/unit;
+                return visible(face) && Math.abs(face.x-shoulder.x)<width*.62f && rise>=.13f && rise<=1.10f;
+            }
+            int support=0;
+            for(int i:new int[]{13,14,23,24}) {
+                if(visible(points[i]) && points[i].y>line+unit*.10f) support++;
+            }
+            return support>=2;
+        }
+
         private boolean leg(PointF hip,PointF knee) {
             if (!visible(knee) || knee.y<hip.y-unit*.15f) return false;
             double length=Math.hypot(hip.x-knee.x,(hip.y-knee.y)/aspect);
@@ -332,6 +358,9 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
             BaseOptions base = BaseOptions.builder().setModelAssetPath("pose.task").build();
             model = PoseLandmarker.createFromOptions(context, PoseLandmarker.PoseLandmarkerOptions.builder()
                     .setBaseOptions(base).setNumPoses(3).setRunningMode(RunningMode.VIDEO)
+                    // Associate the same player through a quick scale change. This
+                    // sets the tracking overlap, not pose or mask confidence.
+                    .setMinTrackingConfidence(.25f)
                     .setOutputSegmentationMasks(true).build());
         }
 
@@ -364,11 +393,33 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
             return votes >= 5;
         }
 
-        private static boolean coversCenter(MPImage mask) {
+        static boolean coversChest(FloatBuffer values,int w,int h,Pose pose) {
+            if (!pose.chestAtCenter() || !coversCenter(values,w,h) || !(values.get(h/2*w+w/2)>=.82f)) return false;
+            float cy=pose.shoulder.y+pose.unit*.12f;
+            if (!(cy>=0 && cy<=1)) return false;
+            for(int row=0;row<3;row++) {
+                float t=row*.5f;
+                int y=(int)((.5f+t*(cy-.5f))*h);
+                if (y<0 || y>=h) return false;
+                int votes=0;
+                for(int col=-2;col<=2;col++) {
+                    int x=(int)((.5f+t*(pose.shoulder.x-.5f)+col*.09f*pose.width)*w);
+                    if (x<0 || x>=w) return false;
+                    if (values.get(y*w+x)>=.70f) votes++;
+                }
+                if(votes<4) return false;
+            }
+            return true;
+        }
+
+        private static FloatBuffer confidence(MPImage mask) {
             if (mask.getContainedImageProperties().get(0).getImageFormat() != MPImage.IMAGE_FORMAT_VEC32F1)
                 throw new IllegalStateException("Invalid segmentation format");
-            var values = ByteBufferExtractor.extract(mask).order(ByteOrder.nativeOrder()).asFloatBuffer();
-            return coversCenter(values,mask.getWidth(),mask.getHeight());
+            return ByteBufferExtractor.extract(mask).order(ByteOrder.nativeOrder()).asFloatBuffer();
+        }
+
+        private static boolean strong(NormalizedLandmark joint) {
+            return joint.presence().orElse(0f)>=.65f && joint.visibility().orElse(0f)>=.65f;
         }
 
         private Sight track(Bitmap frame,double capturedAt,boolean singlePlayer,
@@ -388,13 +439,22 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
                 }
                 Pose pose=points[11]==null || points[12]==null ? null:
                         new Pose(points,(float)frame.getWidth()/frame.getHeight());
+                MPImage mask=masks.get(index);
                 if (pose==null || !pose.valid()) {
+                    // The mask belongs to this exact skeleton and exposure. No
+                    // color ID for a crop, so it cannot identify a team opponent.
+                    if (!singlePlayer && people.size()==1 && pose!=null && pose.chestAtCenter() &&
+                            strong(landmarks.get(11)) && strong(landmarks.get(12)) &&
+                            coversChest(confidence(mask),mask.getWidth(),mask.getHeight(),pose)) {
+                        return new Sight(Game.Zone.TORSO,pose.label(),pose.aspect,true,false,
+                                capturedAt,pose.shoulder,pose.width,-1);
+                    }
                     if (people.size()>1 && !peripheral(points)) uncertain=true;
                     continue;
                 }
                 Clothing outfit = pose.clothing(frame);
                 if (outfit == null) { uncertain=true; continue; }
-                boolean onPerson = coversCenter(masks.get(index));
+                boolean onPerson = coversCenter(confidence(mask),mask.getWidth(),mask.getHeight());
                 candidates.add(new Candidate(pose,outfit,onPerson));
             }
             if (uncertain) {

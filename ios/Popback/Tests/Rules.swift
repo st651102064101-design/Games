@@ -533,6 +533,35 @@ struct Rules {
         partialPose = pose
         partialPose.nose = nil
         precondition(partialPose.hit() == .miss)
+        // A crop may retain a plausible upper body while losing the hips.
+        // It must not relax the ordinary pose or become a whole-box hit.
+        var chest=pose
+        chest.leftHip=nil
+        chest.rightHip=nil
+        let rect=CGRect(x:0.35,y:0.12,width:0.30,height:0.55)
+        precondition(!chest.valid && chest.hit() == .miss)
+        precondition(chest.supportedChest(in:rect,confidence:0.82))
+        precondition(!chest.supportedChest(in:rect,confidence:0.51))
+        precondition(!chest.supportedChest(in:rect.offsetBy(dx:0.11,dy:0),confidence:0.9))
+        precondition(!chest.supportedChest(in:CGRect(x:0.36,y:0.1,width:0.28,height:0.39),confidence:1))
+        precondition(!pose.chestAtCenter())
+        precondition(PersonMask.coversChest(chest,width:121,height:91) { _,_ in 1 })
+        precondition(!PersonMask.coversChest(chest,width:121,height:91) { x,y in x==60 && y==45 ? 0:1 })
+        precondition(!PersonMask.coversChest(chest,width:121,height:91) { x,y in
+            abs(x-60)<2 && abs(y-45)<2 ? 1:0
+        })
+        precondition(!PersonMask.coversChest(chest,width:121,height:91) { _,y in y<39 ? 0:1 })
+        chest.nose=nil
+        precondition(!chest.chestAtCenter())
+        chest.rightElbow=CGPoint(x:0.68,y:0.46)
+        precondition(chest.chestAtCenter())
+        let edges=Pose(left:.init(x:0.22,y:0.35),right:.init(x:0.42,y:0.35),
+                       nose:.init(x:0.32,y:0.22),aspect:1.5)
+        precondition(!edges.chestAtCenter())
+        let tooLow=Pose(left:.init(x:0.4,y:0.08),right:.init(x:0.6,y:0.08),
+                        leftElbow:.init(x:0.41,y:0.31),rightElbow:.init(x:0.59,y:0.31),aspect:1.5)
+        precondition(!tooLow.chestAtCenter())
+        print("PASS: cropped chest needs body geometry, upper-body detection and continuous mask")
         let rival = Candidate(pose:pose,clothing:Clothing(shirt:[[1,0,0]]),onPerson:true)
         let stranger = Candidate(pose:pose,clothing:Clothing(shirt:[[0,0,1]]),onPerson:true)
         let blocked=Candidate(pose:pose,clothing:rival.clothing,onPerson:false)

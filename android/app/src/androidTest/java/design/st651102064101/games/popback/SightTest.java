@@ -381,4 +381,137 @@ public class SightTest {
             }
         }
     }
+
+    @Test public void upperBodyNeedsShouldersAndContinuousMask() {
+        PointF[] points=new PointF[33];
+        points[0]=new PointF(.5f,.22f);
+        points[11]=new PointF(.4f,.35f);
+        points[12]=new PointF(.6f,.35f);
+        points[13]=new PointF(.32f,.46f);
+        Sight.Pose chest=new Sight.Pose(points,1.5f);
+        assertFalse(chest.valid());
+        assertEquals(Game.Zone.MISS,chest.hit(.5f,.5f));
+        assertTrue(chest.chestAtCenter());
+        int w=121,h=91;
+        float[] raw=new float[w*h];
+        var mask=java.nio.FloatBuffer.wrap(raw);
+        java.util.Arrays.fill(raw,1);
+        assertTrue(Sight.Detector.coversChest(mask,w,h,chest));
+        raw[h/2*w+w/2]=0;
+        assertFalse(Sight.Detector.coversChest(mask,w,h,chest));
+        raw[h/2*w+w/2]=.72f;
+        assertFalse(Sight.Detector.coversChest(mask,w,h,chest));
+        raw[h/2*w+w/2]=1;
+        java.util.Arrays.fill(raw,0,w*39,0);
+        assertFalse(Sight.Detector.coversChest(mask,w,h,chest));
+        assertFalse(Sight.Detector.coversChest(mask,0,0,chest));
+        assertFalse(Sight.Detector.coversChest(mask,w*2,h,chest));
+        points[0]=null;
+        assertFalse(new Sight.Pose(points,1.5f).chestAtCenter());
+        points[14]=new PointF(.68f,.46f);
+        assertTrue(new Sight.Pose(points,1.5f).chestAtCenter());
+        points[23]=new PointF(.45f,.47f);
+        assertFalse(new Sight.Pose(points,1.5f).chestAtCenter());
+        points[23]=null;
+        points[11]=new PointF(.22f,.35f);
+        points[12]=new PointF(.42f,.35f);
+        assertFalse(new Sight.Pose(points,1.5f).chestAtCenter());
+        points[11]=new PointF(.4f,.08f);
+        points[12]=new PointF(.6f,.08f);
+        assertFalse(new Sight.Pose(points,1.5f).chestAtCenter());
+    }
+
+    // Use the same normalized aim points as Tests/VisionCheck.swift. The
+    // crop is generated locally, with no camera or external model service.
+    @Test public void closeAndObstructedTorso() {
+        Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File table=new File(context.getCacheDir(),"test-table.jpg");
+        File sample=new File(context.getCacheDir(),"test-pose.jpg");
+        org.junit.Assume.assumeTrue(table.isFile() && sample.isFile());
+        Bitmap player=BitmapFactory.decodeFile(sample.getPath());
+        Bitmap desk=BitmapFactory.decodeFile(table.getPath());
+        final int w=480,h=360;
+        android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+        try (Sight.Detector detector=new Sight.Detector(context)) {
+            double time=Game.clock();
+            int centered=0,close=0;
+            for(String scene:new String[]{"chest","off","desk","cover"}) {
+                for(float scale:new float[]{.5f,1f,1.6f,2.5f,3f,3.5f,4.5f,5.5f}) {
+                    Bitmap source=scene.equals("desk") ? desk:player;
+                    float width=source.getWidth()*(scale*h/source.getHeight());
+                    float left=w*.5f-width*(scene.equals("off") ? .62f:.5f);
+                    float top=h*.5f-h*scale*switch (scene) {
+                        case "desk" -> .5f;
+                        case "off" -> .57f;
+                        case "cover" -> .56f;
+                        default -> .555f;
+                    };
+                    Bitmap view=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+                    try {
+                        view.eraseColor(0xff666666);
+                        android.graphics.Canvas canvas=new android.graphics.Canvas(view);
+                        canvas.drawBitmap(source,null,new android.graphics.RectF(left,top,left+width,top+h*scale),paint);
+                        if(scene.equals("cover")) {
+                            canvas.clipRect(0,h*.44f,w,h);
+                            canvas.drawBitmap(desk,null,new android.graphics.RectF(0,0,w,h),paint);
+                        }
+                        Sight a=detector.detect(view.copy(Bitmap.Config.ARGB_8888,false),time+=.1,false);
+                        Sight b=detector.detect(view,time+=.1,false);
+                        Sight.ShotQueue q=new Sight.ShotQueue();
+                        q.tap(a,time-.05,false);
+                        Game.Zone actual=q.poll(b,true,time+.075);
+                        if (!scene.equals("chest")) assertEquals(scene+" "+scale,Game.Zone.MISS,actual);
+                        else {
+                            assertTrue(actual==Game.Zone.TORSO || actual==Game.Zone.MISS);
+                            if (actual==Game.Zone.TORSO) {
+                                centered++;
+                                if (scale>=2.5f) close++;
+                            }
+                        }
+                    } finally { if(!view.isRecycled()) view.recycle(); }
+                }
+            }
+            assertTrue("Centered player missed during scale changes: "+centered,centered>=6);
+            assertTrue("Missing close torso: "+close,close>=3);
+            android.util.Log.i("PopbackCheck","Torso "+centered+"/8, close "+close+", 24 clear misses");
+        } finally {player.recycle();desk.recycle();}
+    }
+
+    @Test public void noCarryoverBetweenPlayerAndTable() throws Exception {
+        Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File desk=new File(context.getCacheDir(),"test-table.jpg");
+        File person=new File(context.getCacheDir(),"test-pose.jpg");
+        org.junit.Assume.assumeTrue(desk.isFile() && person.isFile());
+        var room=new Referee();
+        for (boolean side:new boolean[]{true,false}) {
+            room.equip(side,Game.Weapon.MINI.ordinal(),0);
+            room.apply(side,Game.Action.READY,Game.Zone.MISS,0);
+        }
+        room.tick(5);
+        Bitmap[] frames={BitmapFactory.decodeFile(desk.getPath()),BitmapFactory.decodeFile(person.getPath())};
+        try (Sight.Detector detector=new Sight.Detector(context)) {
+            int[][] pairs={{0,0},{1,1},{1,0},{0,1},{0,0},{1,1},{0,0}};
+            int hp=500;
+            for (int i=0;i<pairs.length;i++) {
+                double time=6+i*.45;
+                var q=new Sight.ShotQueue();
+                Sight a=detector.detect(frames[pairs[i][0]].copy(Bitmap.Config.ARGB_8888,false),time,false);
+                q.tap(a,time+.06,false);
+                Sight b=detector.detect(frames[pairs[i][1]].copy(Bitmap.Config.ARGB_8888,false),time+.1,false);
+                Game.Zone zone=q.poll(b,true,time+.16);
+                boolean both=pairs[i][0]==1 && pairs[i][1]==1;
+                assertEquals("pair "+i,both ? Game.Zone.TORSO:Game.Zone.MISS,zone);
+                if(both) hp-=19;
+                for(boolean side:new boolean[]{true,false}) room.apply(side,Game.Action.HELD,Game.Zone.MISS,time);
+                for(boolean side:new boolean[]{true,false}) room.apply(side,Game.Action.FIRE,zone,time+.16);
+                room.tick(time+.36);
+                var state=room.snapshot(time+.37);
+                for(boolean side:new boolean[]{true,false}) {
+                    var view=new Game(state,side);
+                    assertEquals(hp,view.me.hp());
+                    assertEquals(98-i,view.me.ammo());
+                }
+            }
+        } finally { for(Bitmap frame:frames) frame.recycle(); }
+    }
 }
