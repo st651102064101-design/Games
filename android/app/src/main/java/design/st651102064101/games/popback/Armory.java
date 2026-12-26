@@ -163,10 +163,11 @@ final class Armory extends Dialog {
         title=text("",30,WHITE);
         title.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
         title.setTypeface(Typeface.create("sans-serif-black",Typeface.NORMAL));
+        title.setHorizontallyScrolling(false);
         title.setAutoSizeTextTypeUniformWithConfiguration(px(15),px(30),1,TypedValue.COMPLEX_UNIT_PX);
         headings.addView(title,flex(true,1));
         group=text("",15,ICE);
-        headings.addView(group,margin(WRAP_CONTENT,MATCH_PARENT,6,0));
+        headings.addView(group,margin(WRAP_CONTENT,MATCH_PARENT,12,0));
         card.addView(headings,params(MATCH_PARENT,px(38)));
         photo=new ImageView(owner);
         photo.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -299,6 +300,7 @@ final class Armory extends Dialog {
             addView(image,flex(false,1));
             LinearLayout captions=box(true);
             name.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
+            name.setHorizontallyScrolling(false);
             name.setAutoSizeTextTypeUniformWithConfiguration(px(10),px(15),1,TypedValue.COMPLEX_UNIT_PX);
             captions.addView(name,flex(true,1));
             captions.addView(rounds,params(WRAP_CONTENT,MATCH_PARENT));

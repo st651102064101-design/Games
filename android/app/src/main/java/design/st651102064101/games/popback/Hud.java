@@ -99,6 +99,9 @@ final class Hud extends FrameLayout {
         create = button("สร้างห้อง",owner::chooseRoom);
         loadout = button("เลือกอาวุธ", () ->
                 new Armory(owner,game==null ? owner.weapon : game.me.weapon(),!muted).show());
+        // A single-line button normally measures against an unlimited width.
+        // Fit the full name and magazine in the space left by the weapon image.
+        loadout.setHorizontallyScrolling(false);
         training = button("เล่นคนเดียว", () -> {
             if (screen == Screen.HOME) show(Screen.SOLO); else owner.train();
         });
@@ -150,7 +153,7 @@ final class Hud extends FrameLayout {
     private int plateSize;
     void refreshWeapon() {
         Game.Weapon item=game==null ? owner.weapon : game.me.weapon();
-        style(loadout,item.title+"   "+item.capacity+(item.lob()?" ลูก":" นัด")+"  ›",GLASS,WHITE,game==null || !game.me.ready());
+        style(loadout,item.title+"  "+item.capacity+(item.lob()?" ลูก":" นัด")+"  ›",GLASS,WHITE,game==null || !game.me.ready());
         int size=Math.round(32*unit);
         if (size>0 && (plateItem!=item || plateSize!=size)) {
             plateItem=item;
@@ -388,7 +391,10 @@ final class Hud extends FrameLayout {
         boolean card = arena && !game.drill && !game.scanning() && (game.phase == Game.Phase.LOBBY || game.phase == Game.Phase.FINISHED);
         loadout.setVisibility(solo || card ? VISIBLE:GONE);
         boolean team=card && game.teams();
-        place(loadout,team?w/2+117:w/2,h/2+(solo?-74:18),216,40,15);
+        place(loadout,team?w/2+117:w/2,h/2+(solo?-74:18),240,40,15);
+        int minText=Math.max(1,Math.round(unit*10));
+        loadout.setAutoSizeTextTypeUniformWithConfiguration(minText,
+                Math.max(minText+1,Math.round(unit*15)),1,TypedValue.COMPLEX_UNIT_PX);
         refreshWeapon();
         primary.setVisibility(home || solo || screen == Screen.ERROR || card ? VISIBLE : GONE);
         close.setVisibility(screen == Screen.HOME ? GONE : VISIBLE);

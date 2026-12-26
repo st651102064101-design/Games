@@ -50,6 +50,12 @@ public class HudTest {
             if (!(hud.getChildAt(i) instanceof Button b)) continue;
             if (b.getVisibility() != View.VISIBLE) continue;
             assertTrue(b.getLeft() >= 0 && b.getTop() >= 0 && b.getRight() <= w && b.getBottom() <= h);
+            if (String.valueOf(b.getContentDescription()).startsWith("เลือกอาวุธ ")) {
+                int room=b.getWidth()-b.getCompoundPaddingLeft()-b.getCompoundPaddingRight();
+                assertTrue("Clipped loadout: "+b.getText(),b.getPaint().measureText(b.getText().toString())<=room+1);
+                assertEquals(1,b.getLineCount());
+                assertEquals(0,b.getLayout().getEllipsisCount(0));
+            }
             if (b.getText().toString().equals(button)) {
                 found = true;
                 assertEquals(enabled,b.isEnabled());
@@ -448,6 +454,11 @@ public class HudTest {
                     render(hud,"home","สแกนเข้าห้อง",true);
                     hud.show(Hud.Screen.SOLO);
                     render(hud,"solo","ฝึกยิงโดรน",true);
+                    owner.weapon=Game.Weapon.MINI;
+                    hud.refreshWeapon();
+                    render(hud,"solo-mini","M134 MINIGUN  99 นัด  ›",true);
+                    owner.weapon=Game.Weapon.P17;
+                    hud.refreshWeapon();
                     hud.show(Hud.Screen.CREDITS);
                     render(hud,"credits","×",true);
                     hud.show(Hud.Screen.SCAN);
