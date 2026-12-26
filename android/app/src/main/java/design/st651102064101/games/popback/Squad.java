@@ -16,6 +16,7 @@ final class Squad {
         int hp=Game.HEALTH, ammo=weapon.capacity, serial;
         boolean ready,active;
         double refill,held;
+        final Game.FireClock cadence=new Game.FireClock();
         final ArrayList<Integer> hits=new ArrayList<>();
         JSONObject json() throws JSONException {
             return new JSONObject().put("weapon",weapon.ordinal()).put("reserve",reserve==null?null:reserve.ordinal()).put("reserveAmmo",reserve==null?null:reserveAmmo).put("hp",hp).put("ammo",ammo)
@@ -82,7 +83,7 @@ final class Squad {
             for(Member m:players) if(!m.ready) return true;
             if(phase==Game.Phase.FINISHED) round++;
             for(Member m:players) {
-                m.reserve=null; m.refill=0; m.hp=Game.HEALTH; m.ammo=m.weapon.capacity; m.hits.clear(); m.ready=false;
+                m.reserve=null; m.refill=0; m.hp=Game.HEALTH; m.ammo=m.weapon.capacity; m.hits.clear(); m.cadence.reset(); m.ready=false;
             }
             winner=-1;
             phase=Game.Phase.COUNTDOWN;
@@ -108,6 +109,7 @@ final class Squad {
                 return true;
             }
             case HELD, FLAT -> {
+                if(action==Game.Action.FLAT) shots.removeIf(s->s.target==seat || s.from==seat);
                 p.held=action==Game.Action.HELD ? now+.5:0;
                 return tick(now) || changed;
             }
@@ -118,6 +120,7 @@ final class Squad {
             }
             case TAG -> {
                 if(!p.active || p.refill>0 || p.ammo==0) return changed;
+                if(!p.cadence.accept(p.weapon,now)) return changed;
                 if(--p.ammo==0) p.refill=now+p.weapon.reload;
                 boolean valid=arg>=0 && arg<players.length && seat%2!=arg%2 && players[arg].held>now
                         && players[arg].hp>0 && zone!=Game.Zone.MISS;
@@ -140,7 +143,7 @@ final class Squad {
         while(iter.hasNext()) {
             Shot s=iter.next();
             Member victim=players[s.target];
-            if(victim.held<=Math.min(now,s.due) || s.due>start+Game.DURATION) { iter.remove(); continue; }
+            if(s.due>start+Game.DURATION) { iter.remove(); continue; }
             if(s.due>now) continue;
             iter.remove();
             int loss=Math.min(victim.hp,s.damage);

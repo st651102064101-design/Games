@@ -106,7 +106,33 @@ struct PairEffects {
         }
         request(step)
     }
+    // Vary the simulated tilt, drop age and player. Exercise both directions
+    // of the swap and verify both magazine counts after a complete cycle.
+    static func supplies() {
+        for i in 0..<100 {
+            var r=Referee(), field=CombatField()
+            let side:Side=i%2==0 ? .host:.guest
+            let t=14+Double(i)
+            for p:Side in [.host,.guest] { _=r.apply(.ready,from:p,now:0) }
+            _=r.tick(5)
+            for p:Side in [.host,.guest] { _=r.apply(.held,from:p,now:t) }
+            precondition(!field.centered(t-5))
+            for _ in 0..<20 { field.lower(0.30+Double(i)*0.0016) }
+            precondition(field.centered(t-5))
+            _=r.apply(.fire(zone:.miss),from:side,now:t+0.01)
+            _=r.apply(.equip(weapon:.mgl),from:side,now:t+0.02)
+            precondition(r.duel[side].weapon == .mgl && r.duel[side].ammo==6)
+            _=r.apply(.fire(zone:.miss),from:side,now:t+0.03)
+            _=r.apply(.equip(weapon:.pistol),from:side,now:t+0.04)
+            precondition(r.duel[side].ammo==16 && r.duel[side].reserveAmmo==5)
+            _=r.apply(.equip(weapon:.mgl),from:side,now:t+0.05)
+            precondition(r.duel[side].ammo==5 && r.duel[side].reserveAmmo==16)
+        }
+        print("PASS 100 simulated pickups and round trips")
+    }
+
     @MainActor static func main() {
+        supplies()
         let room=Room()
         host.failed={fatalError($0)}
         guest.failed={fatalError($0)}

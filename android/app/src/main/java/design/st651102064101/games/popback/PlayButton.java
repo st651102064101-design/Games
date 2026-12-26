@@ -121,8 +121,10 @@ final class PlayButton extends Button {
             interval=cadence.getAsInt();
             timer.removeCallbacks(repeat);
             if (tappable && interval>0) {
-                nextShot=event.getEventTime()+145;
-                timer.postAtTime(repeat,nextShot);
+                // Dispatch before the next expensive render traversal. An
+                // immediate pause/cancel can still remove this callback.
+                nextShot=SystemClock.uptimeMillis();
+                timer.postAtFrontOfQueue(repeat);
             }
             rawX=event.getRawX();
             rawY=event.getRawY();

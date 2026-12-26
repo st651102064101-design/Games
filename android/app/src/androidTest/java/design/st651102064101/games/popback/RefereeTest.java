@@ -12,6 +12,91 @@ public class RefereeTest {
         return snapshot == null ? null : new Game(snapshot,host);
     }
 
+    @Test public void simulatedHourOfM134() throws Exception {
+        var r=new Referee();
+        boolean[] seats={true,false};
+        for(boolean p:seats) r.equip(p,Game.Weapon.MINI.ordinal(),0);
+        for(int round=0;round<20;round++) {
+            double base=round*186;
+            for(boolean p:seats) r.apply(p,Game.Action.READY,Game.Zone.MISS,base);
+            for(int cycle=0;cycle<18;cycle++) {
+                double t=base+5+cycle*10;
+                for(int n=0;n<99;n++) {
+                    double at=t+n*.055;
+                    for(boolean p:seats) r.apply(p,Game.Action.HELD,Game.Zone.MISS,at);
+                    for(boolean p:seats) {
+                        JSONObject shot=r.apply(p,Game.Action.FIRE,Game.Zone.MISS,at);
+                        assertNotNull(shot);
+                        assertEquals(98-n,shot.getJSONObject("duel").getJSONObject(p?"a":"b").getInt("ammo"));
+                    }
+                }
+                r.tick(t+9);
+                var empty=new Game(r.snapshot(t+9),true);
+                assertEquals(0,empty.me.ammo()+empty.friend.ammo());
+                r.tick(t+9.5);
+                var full=new Game(r.snapshot(t+9.5),true);
+                assertEquals(99,full.me.ammo());
+                assertEquals(99,full.friend.ammo());
+                assertEquals(1000,full.me.hp()+full.friend.hp());
+            }
+            Game end=new Game(r.tick(base+185),true);
+            assertEquals(Game.Phase.FINISHED,end.phase);
+            assertEquals(round+1,end.round);
+        }
+    }
+
+    @Test public void hostTimingAndSensorGaps() throws Exception {
+        for(Game.Weapon gun:Game.Weapon.values()) {
+            Referee r=new Referee();
+            r.equip(true,gun.ordinal(),0);
+            for(boolean h:new boolean[]{true,false}) r.apply(h,Game.Action.READY,Game.Zone.MISS,0);
+            for(boolean h:new boolean[]{true,false}) r.apply(h,Game.Action.HELD,Game.Zone.MISS,5);
+            assertNotNull(r.apply(true,Game.Action.FIRE,Game.Zone.TORSO,5.01));
+            assertNull(r.apply(true,Game.Action.FIRE,Game.Zone.TORSO,5.011));
+            r.tick(5.9);
+            Game g=new Game(r.snapshot(5.9),true);
+            assertEquals(gun.title,500-gun.damage(Game.Zone.TORSO),g.friend.hp());
+            assertFalse(g.active);
+        }
+    }
+
+    @Test public void ambiguousAndChangedTargets() {
+        Sight.History history=new Sight.History();
+        var p=new android.graphics.PointF(.5f,.4f);
+        var black=new Sight.Clothing(new int[]{0xff101010});
+        var white=new Sight.Clothing(new int[]{0xfff0f0f0});
+        for(int i=0;i<1000;i++) {
+            double t=i*.5;
+            Sight a=new Sight(Game.Zone.TORSO,p,1.6f,true,false,t,p,.22f,-1,black,false);
+            Sight b=new Sight(Game.Zone.TORSO,p,1.6f,true,false,t+.1,p,.22f,-1,white,false);
+            assertEquals(Game.Zone.TORSO,history.filter(a,false,t).zone());
+            assertEquals(Game.Zone.MISS,history.filter(b,false,t+.1).zone());
+            assertEquals(Game.Zone.MISS,history.filter(new Sight(Game.Zone.TORSO,p,1.6f,true,false,t+.2,p,.22f,-1,black,true),false,t+.2).zone());
+        }
+    }
+
+    @Test public void pickupAcrossTiltsAndSeats() throws Exception {
+        for(int i=0;i<100;i++) {
+            var r=new Referee();
+            var field=new CombatField();
+            boolean seat=i%2==0;
+            double t=14+i;
+            for(boolean p:new boolean[]{true,false}) r.apply(p,Game.Action.READY,Game.Zone.MISS,0);
+            r.tick(5);
+            for(boolean p:new boolean[]{true,false}) r.apply(p,Game.Action.HELD,Game.Zone.MISS,t);
+            assertFalse(field.centered(t-5));
+            for(int j=0;j<20;j++) field.lower(.30+i*.0016);
+            assertTrue(field.centered(t-5));
+            r.apply(seat,Game.Action.FIRE,Game.Zone.MISS,t+.01);
+            Game g=new Game(r.equip(seat,Game.Weapon.MGL.ordinal(),t+.02),seat);
+            assertEquals(Game.Weapon.MGL,g.me.weapon());
+            assertEquals(6,g.me.ammo());
+            r.apply(seat,Game.Action.FIRE,Game.Zone.MISS,t+.03);
+            assertEquals(16,new Game(r.equip(seat,Game.Weapon.P17.ordinal(),t+.04),seat).me.ammo());
+            assertEquals(5,new Game(r.equip(seat,Game.Weapon.MGL.ordinal(),t+.05),seat).me.ammo());
+        }
+    }
+
     private void raisedRoom() throws Exception {
         move(true,Game.Action.READY,0);
         move(false,Game.Action.READY,0);
@@ -66,7 +151,7 @@ public class RefereeTest {
         }
     }
 
-    @Test public void lateHeartbeatDoesNotReviveExpiredShots() throws Exception {
+    @Test public void confirmedShotsSurviveHeartbeatGap() throws Exception {
         raisedRoom();
         move(true,Game.Action.FIRE,5.05);
         move(true,Game.Action.FIRE,5.43);
@@ -74,7 +159,7 @@ public class RefereeTest {
         move(true,Game.Action.HELD,5.8);
         judge.tick(6);
         Game state = new Game(judge.snapshot(6),true);
-        assertArrayEquals(new int[]{25},state.hits);
+        assertArrayEquals(new int[]{25,25},state.hits);
         assertEquals(15,state.me.ammo());
     }
 
@@ -83,7 +168,7 @@ public class RefereeTest {
         move(true,Game.Action.FIRE,5.01);
         move(false,Game.Action.FLAT,5.08);
         move(false,Game.Action.HELD,5.12);
-        move(true,Game.Action.FIRE,5.15);
+        move(true,Game.Action.FIRE,5.24);
         move(false,Game.Action.FLAT,5.40);
         judge.tick(6);
         Game state = new Game(judge.snapshot(6),true);
@@ -99,8 +184,8 @@ public class RefereeTest {
         for (double t : new double[]{5.1,5.41}) squad.apply(0,Game.Action.TAG,Game.Zone.TORSO,1,t);
         squad.tick(6);
         var frames=squad.frames(6);
-        assertEquals(475,new Game(frames[1]).me.hp());
-        assertArrayEquals(new int[]{25},new Game(frames[0],true).hits);
+        assertEquals(450,new Game(frames[1]).me.hp());
+        assertArrayEquals(new int[]{25,25},new Game(frames[0],true).hits);
     }
 
     @Test public void straightRoomBadgeWithAmbiguousAlignmentPattern() {
@@ -132,14 +217,15 @@ public class RefereeTest {
         assertEquals(Game.Phase.LIVE,new Game(judge.tick(6)).phase);
         move(true,Game.Action.HELD,6);
         assertTrue(move(false,Game.Action.HELD,6).active);
-        for (int i=0;i<2;i++) move(true,Game.Action.FIRE,6.01+i*.01);
+        move(true,Game.Action.FIRE,6.01);
         move(false,Game.Action.FIRE,6.04);
-        Game hit = new Game(judge.tick(6.2),true);
+        move(true,Game.Action.FIRE,6.23);
+        Game hit = new Game(judge.tick(6.39),true);
         assertArrayEquals(new int[]{25,25},hit.hits);
         assertEquals(450,hit.friend.hp());
         assertEquals(475,hit.me.hp());
-        move(false,Game.Action.FIRE,6.21);
-        assertTrue(move(false,Game.Action.PAUSE,6.23).paused);
+        move(false,Game.Action.FIRE,6.40);
+        assertTrue(move(false,Game.Action.PAUSE,6.42).paused);
         assertNull(move(true,Game.Action.FIRE,8));
         assertEquals(475,move(true,Game.Action.RESUME,10).me.hp());
         assertEquals(Game.Zone.MISS,move(false,Game.Action.FIRE,10.1).effect.zone());

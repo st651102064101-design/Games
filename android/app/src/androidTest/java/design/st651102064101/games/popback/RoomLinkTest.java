@@ -75,6 +75,10 @@ public class RoomLinkTest {
             while (!shooter.next().active) { /* wait for the room to arm */ }
             runner.runOnMainSync(() -> {
                 shooter.link.send(shooter.latest,Game.Action.TAG,Game.Zone.HEAD,1); // ally
+            });
+            Thread.sleep(240);
+            runner.runOnMainSync(() -> {
+                for(Client p:seats) p.link.send(p.latest,Game.Action.HELD,Game.Zone.MISS);
                 shooter.link.send(shooter.latest,Game.Action.TAG,Game.Zone.ARM,2);
             });
             long deadline=android.os.SystemClock.elapsedRealtime()+350;
@@ -104,14 +108,14 @@ public class RoomLinkTest {
         assertEquals(8,new Game(squad.frames(3)[0],true).beginAt,0);
         for(int i=0;i<4;i++) squad.apply(i,Game.Action.HELD,miss,-1,8);
         assertTrue(squad.apply(0,Game.Action.TAG,Game.Zone.HEAD,2,8.01));
-        assertTrue(squad.apply(0,Game.Action.TAG,Game.Zone.TORSO,3,8.02));
-        squad.tick(8.2);
-        var frames=squad.frames(8.2);
+        assertTrue(squad.apply(0,Game.Action.TAG,Game.Zone.TORSO,3,8.28));
+        squad.tick(8.45);
+        var frames=squad.frames(8.45);
         assertEquals(500,new Game(frames[2]).me.hp());
         assertEquals(468,new Game(frames[3]).me.hp());
         assertEquals(10,new Game(frames[0],true).me.ammo());
         assertArrayEquals(new int[]{32},new Game(frames[0],true).hits);
-        squad.connect(1,false,8.3);
+        squad.connect(1,false,8.48);
         squad.connect(1,true,9);
         assertTrue(squad.apply(1,Game.Action.RESUME,miss,-1,9));
         assertFalse(new Game(squad.frames(9)[0],true).active);

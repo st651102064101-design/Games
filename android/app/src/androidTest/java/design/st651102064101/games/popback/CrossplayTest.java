@@ -42,8 +42,12 @@ public class CrossplayTest implements RoomLink.Listener {
         // the same room and advance once for pause and once for the snapshot.
         var socket = RoomLink.class.getDeclaredField("socket");
         socket.setAccessible(true);
+        long start=android.os.SystemClock.elapsedRealtime();
         ((java.net.Socket)socket.get(link)).close();
         next(2);
+        long delay=android.os.SystemClock.elapsedRealtime()-start;
+        android.util.Log.i("PopbackTest","Reconnect ms "+delay);
+        assertTrue("Reconnect "+delay+" ms",delay<3000);
         assertTrue(game.paused);
         assertFalse(game.active);
     }

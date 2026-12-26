@@ -156,7 +156,7 @@ final class RoomLink implements AutoCloseable {
                             @Override protected int[] getSupportedCipherSuites() { return new int[]{CipherSuite.TLS_PSK_WITH_AES_128_GCM_SHA256}; }
                         });
                         attach(tls.getOutputStream());
-                        read(new BufferedInputStream(tls.getInputStream()));
+                        read(tcp,new BufferedInputStream(tls.getInputStream()));
                     } catch (JSONException invalid) {
                         main.post(() -> fail("ใช้ Popback รุ่นเดียวกันทั้งคู่"));
                         return;
@@ -320,7 +320,7 @@ final class RoomLink implements AutoCloseable {
             try (Socket tcp = new Socket()) {
                 socket = tcp;
                 if (closed) return;
-                tcp.connect(new InetSocketAddress(address,port),3500);
+                tcp.connect(new InetSocketAddress(address,port),1500);
                 tcp.setSoTimeout(8500);
                 tcp.setTcpNoDelay(true);
                 TlsClientProtocol tls = new TlsClientProtocol(tcp.getInputStream(),tcp.getOutputStream());
@@ -330,7 +330,7 @@ final class RoomLink implements AutoCloseable {
                 });
                 linked = true;
                 attach(tls.getOutputStream());
-                read(new BufferedInputStream(tls.getInputStream()));
+                read(tcp,new BufferedInputStream(tls.getInputStream()));
             } catch (JSONException | RuntimeException invalid) {
                 main.post(() -> fail("ใช้ Popback รุ่นเดียวกันทั้งคู่"));
                 return;
@@ -338,12 +338,16 @@ final class RoomLink implements AutoCloseable {
                 if (closed) return;
             }
             if (linked) main.post(this::lost);
-            try { Thread.sleep(550); }
+            try { Thread.sleep(150); }
             catch (InterruptedException stop) { Thread.currentThread().interrupt(); return; }
         }
     }
 
-    private void read(InputStream input) throws IOException, JSONException {
+    private void read(Socket transport,InputStream input) throws IOException, JSONException {
+        // Keep the initial timeout while the other device loads camera and 3D.
+        // A closed connection still raises EOF without waiting for this timer.
+        double warmUntil=Game.clock()+12;
+        Game.Weapon remoteWeapon=null;
         byte[] line = new byte[8192];
         int size = 0;
         for (int c; !closed && (c = input.read()) != -1;) {
@@ -354,6 +358,10 @@ final class RoomLink implements AutoCloseable {
             }
             JSONObject packet = new JSONObject(new String(line, 0, size, StandardCharsets.UTF_8));
             size = 0;
+            if (warmUntil>0 && Game.clock()>=warmUntil) {
+                transport.setSoTimeout(2600);
+                warmUntil=0;
+            }
             if (packet.has("ping")) continue;
             if (packet.has("position")) {
                 RoomSpace.Point p = RoomSpace.Point.parse(packet.getJSONObject("position").getJSONObject("_0"));
@@ -367,6 +375,12 @@ final class RoomLink implements AutoCloseable {
             }
             if (hosting()) {
                 JSONObject request = packet.getJSONObject("input").getJSONObject("_0");
+                // The guest may load its model before the next ping. Keep the
+                // grace window local to this connection, never to hit timing.
+                if (request.getJSONObject("move").has("equip")) {
+                    warmUntil=Math.max(warmUntil,Game.clock()+10);
+                    transport.setSoTimeout(8500);
+                }
                 main.post(() -> {
                     if (closed || recovering) return;
                     try {
@@ -379,6 +393,11 @@ final class RoomLink implements AutoCloseable {
                 continue;
             }
             Game game = new Game(packet.getJSONObject("state").getJSONObject("_0"));
+            if (remoteWeapon!=null && remoteWeapon!=game.friend.weapon()) {
+                warmUntil=Math.max(warmUntil,Game.clock()+10);
+                transport.setSoTimeout(8500);
+            }
+            remoteWeapon=game.friend.weapon();
             double at = Game.clock();
             main.post(() -> {
                 if (closed || game.revision <= revision) return;
@@ -412,7 +431,7 @@ final class RoomLink implements AutoCloseable {
     private void ping() {
         if (closed) return;
         write("{\"ping\":{}}");
-        main.postDelayed(heartbeat, 2000);
+        main.postDelayed(heartbeat, 500);
     }
 
     private void write(String packet) {

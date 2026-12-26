@@ -13,6 +13,7 @@ final class Referee {
         int reserveAmmo;
         int hp = Game.HEALTH, ammo = weapon.capacity;
         double reload, held;
+        final Game.FireClock cadence=new Game.FireClock();
         boolean verified=true, ready;
         final ArrayList<Integer> hits = new ArrayList<>();
         JSONObject json() throws JSONException {
@@ -57,7 +58,6 @@ final class Referee {
         double heldDeadline = Math.min(a.held,b.held);
         while (!bolts.isEmpty() && bolts.peek().due <= Math.min(now,begin+Game.DURATION)) {
             Bolt hit = bolts.remove();
-            if (hit.due >= heldDeadline) continue;
             int loss = Math.min(hit.target.hp,hit.amount);
             if (loss > 0) hit.target.hits.add(loss);
             hit.target.hp -= loss;
@@ -65,7 +65,6 @@ final class Referee {
         }
         if (active && heldDeadline <= now) {
             active = false;
-            bolts.clear();
             dirty = true;
         }
         if ((bolts.isEmpty() && Math.min(a.hp,b.hp) == 0) || now>=begin+Game.DURATION) {
@@ -163,13 +162,14 @@ final class Referee {
                     boolean armed = Math.min(a.held,b.held) > now;
                     dirty |= active != armed;
                     active = armed;
-                    if (!active) bolts.clear();
+                    if (move == Game.Action.FLAT) bolts.clear();
                 }
                 case RELOAD, FIRE -> {
                     boolean fire = move == Game.Action.FIRE;
                     if (me.reload > 0 || (fire ? me.ammo == 0 : me.ammo == me.weapon.capacity)) break;
                     JSONObject args = new JSONObject().put("_0",host ? "host" : "guest");
                     if (fire) {
+                        if (!me.cadence.accept(me.weapon,now)) break;
                         me.ammo--;
                         if (!active) zone = Game.Zone.MISS;
                         args.put("_1",zone.name().toLowerCase(Locale.ROOT));

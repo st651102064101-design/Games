@@ -16,14 +16,18 @@ import java.util.ArrayList;
 import java.util.List;
 
 record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boolean crowded, double capturedAt,
-             PointF shoulder, float span,int color) {
+             PointF shoulder, float span,int color,Clothing shirt,boolean multiple) {
+    Sight(Game.Zone zone,PointF label,float aspect,boolean verified,boolean crowded,double capturedAt,
+          PointF shoulder,float span,int color) {
+        this(zone,label,aspect,verified,crowded,capturedAt,shoulder,span,color,null,false);
+    }
     Sight(Game.Zone zone, PointF label,float aspect,boolean verified,boolean crowded,double capturedAt,PointF shoulder,float span) {
         this(zone,label,aspect,verified,crowded,capturedAt,shoulder,span,-1);
     }
     Sight(Game.Zone zone,PointF label,float aspect,boolean verified,boolean crowded,double capturedAt) {
         this(zone,label,aspect,verified,crowded,capturedAt,null,0);
     }
-    Sight miss() { return new Sight(Game.Zone.MISS,label,aspect,verified,crowded,capturedAt,shoulder,span,color); }
+    Sight miss() { return new Sight(Game.Zone.MISS,label,aspect,verified,crowded,capturedAt,shoulder,span,color,shirt,multiple); }
     // Bound both camera latency and the time separating the two exposures.
     // A partial person can veto a decal even if no hit zone was verified.
     private static final float PARTIAL_PERSON=-1;
@@ -150,11 +154,41 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
         }
     }
 
+    static final class History {
+        private Sight previous;
+        private final float[] reference=new float[3];
+        private int samples;
+        Sight filter(Sight s,boolean team,double now) {
+            if(s.crowded || (!team && s.multiple)) {
+                previous=null;
+                return new Sight(Game.Zone.MISS,null,s.aspect,false,true,s.capturedAt);
+            }
+            if(!s.fresh(now) || s.zone==Game.Zone.MISS) return s;
+            Sight old=previous;
+            if(old!=null && s.capturedAt<=old.capturedAt) return s.miss();
+            previous=s;
+            if(old!=null && s.capturedAt-old.capturedAt<.30 && old.confirmed(s,team)==Game.Zone.MISS)
+                return s.miss();
+            if(!team && s.shirt!=null) {
+                if(samples>=3) {
+                    if(s.shirt.differs(reference)) return s.miss();
+                } else {
+                    samples++;
+                    for(int i=0;i<3;i++) reference[i]+=(s.shirt.shirt[i]-reference[i])/samples;
+                }
+            }
+            return s;
+        }
+    }
+
     static final class Grip {
+        private boolean flat;
+        boolean flatSample(double now) { return flat && now>=last && now-last<=.25; }
         private double last = Double.NEGATIVE_INFINITY;
         private int count;
         void sample(double x, double y, double z, double now) {
             double g = Math.sqrt(x*x + y*y + z*z);
+            flat=g>=.65 && g<=1.35 && Math.abs(z)>=g*.80;
             if (now-last > .25) count = 0;
             count = g >= .65 && g <= 1.35 && Math.abs(z) < g*.80 ? Math.min(3,count+1) : 0;
             last = now;
@@ -163,6 +197,7 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
     }
 
     Game.Zone confirmed(Sight next,boolean team) {
+        if(shirt!=null && next.shirt!=null && shirt.differs(next.shirt.shirt)) return Game.Zone.MISS;
         if (zone==Game.Zone.MISS || next.zone==Game.Zone.MISS || !verified || !next.verified ||
                 crowded || next.crowded || shoulder==null || next.shoulder==null ||
                 !(span>0 && next.span>0 && aspect>0 && Math.abs(aspect-next.aspect)<.025) ||
@@ -328,6 +363,10 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
             for (int pixel:pixels) for (int i=0;i<3;i++)
                 shirt[i]+=((pixel>>(16-8*i))&255)/(255f*pixels.length);
         }
+        boolean differs(float[] other) {
+            for(int i=0;i<3;i++) if(Math.abs(other[i]-shirt[i])>.38f) return true;
+            return false;
+        }
         int color() {
             float r=shirt[0],g=shirt[1],b=shirt[2];
             double max=Math.max(r,Math.max(g,b));
@@ -351,13 +390,21 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
         }
         if(target==null || !target.onPerson) return new Sight(Game.Zone.MISS,null,1,false,false,time);
         Pose p=target.pose;
-        return new Sight(p.hit(.5f,.5f),p.label(),p.aspect,true,false,time,p.shoulder,p.width,target.clothing.color());
+        int color=target.clothing.color();
+        for(Candidate c:people) if(c!=target && c.clothing.color()==color) color=-1;
+        return new Sight(p.hit(.5f,.5f),p.label(),p.aspect,true,false,time,p.shoulder,p.width,color,target.clothing,people.size()>1);
     }
 
     static final class Detector implements AutoCloseable {
-        private final PoseLandmarker model;
+        private final Context context;
+        private PoseLandmarker model;
+        private int width,height;
         private long lastTime;
         Detector(Context context) {
+            this.context=context;
+            createModel();
+        }
+        private void createModel() {
             BaseOptions base = BaseOptions.builder().setModelAssetPath("pose.task").build();
             model = PoseLandmarker.createFromOptions(context, PoseLandmarker.PoseLandmarkerOptions.builder()
                     .setBaseOptions(base).setNumPoses(3).setRunningMode(RunningMode.VIDEO)
@@ -368,6 +415,24 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
         }
 
         Sight detect(Bitmap frame, double capturedAt, boolean singlePlayer) {
+            // MediaPipe exposes float masks as packed buffers. Odd camera
+            // widths can leave padding at the end of every native row.
+            int w=frame.getWidth(), h=frame.getHeight(), aligned=(w+15)&~15;
+            if(w==aligned) return detectPacked(frame,capturedAt,singlePlayer);
+            Bitmap input=Bitmap.createScaledBitmap(frame,aligned,Math.round(h*(aligned/(float)w)),true);
+            try { return detectPacked(input,capturedAt,singlePlayer); }
+            finally { input.recycle(); }
+        }
+
+        private Sight detectPacked(Bitmap frame,double capturedAt,boolean singlePlayer) {
+            // MediaPipe video tracking carries regions across frames. An old
+            // region can duplicate a pose when the input size changes.
+            if(width!=0 && (width!=frame.getWidth() || height!=frame.getHeight())) {
+                model.close();
+                createModel();
+            }
+            width=frame.getWidth();
+            height=frame.getHeight();
             lastTime = Math.max(lastTime + 1, (long)(capturedAt * 1000));
             try (MPImage image = new BitmapImageBuilder(frame).build()) {
                 var result = model.detectForVideo(image,lastTime);

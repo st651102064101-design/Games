@@ -42,7 +42,7 @@ final class RoomSpace {
             if (origin!=null) return new Result(sight.miss(),null);
             return new Result(sight,null);
         }
-        if (blocked(frame.front,frame.torso)) sight=sight.miss();
+        if (sight.multiple() || sight.crowded() || blocked(frame.front,frame.torso)) sight=sight.miss();
         if (origin==null && sight.fresh(now) && sight.zone()==Game.Zone.TORSO && sight.span()>0) {
             origin=frame;
             baseline=Math.min(12,Math.max(.55,frame.torso>0 && Double.isFinite(frame.torso) ?
@@ -60,6 +60,9 @@ final class RoomSpace {
         Point own=new Point((int)Math.round(100*x),(int)Math.round(100*(frame.y-origin.y)),
                 (int)Math.round(100*z),(int)Math.round(100*baseline),(int)Math.round(degrees(yaw)),origin.north);
         if (!own.valid()) return new Result(sight,null);
+        // After the peer has a shared position, stale coordinates cannot
+        // validate a new person. Continue publishing our own position.
+        if (peer!=null && now-received>.55) sight=sight.miss();
         if (peer!=null && now-received<=.55 && sight.shoulder()!=null) {
             double forward=(baseline+peer.range/100.0)*.5-z-peer.z/100.0;
             double right=-x-peer.x/100.0;

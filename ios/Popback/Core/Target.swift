@@ -129,7 +129,7 @@ struct Pose {
 
 // Classify a team color in this exposure only. No reference image is enrolled.
 struct Clothing {
-    private let rgb: SIMD3<Float>
+    let rgb: SIMD3<Float>
     init(shirt:[SIMD3<Float>]) {
         rgb=shirt.reduce(.zero,+)/Float(max(1,shirt.count))
     }
@@ -194,6 +194,8 @@ struct Sight: Equatable {
     var shoulder: CGPoint?
     var span: CGFloat = 0
     var color = -1
+    var shirt: SIMD3<Float>?
+    var multiple = false
     // An unavailable detector is not an empty scene. No timestamp from
     // a failed exposure may unlock the trigger or confirm an earlier tap.
     static let unavailable = Sight(analysisFailed:true)
@@ -214,6 +216,7 @@ struct Sight: Equatable {
               aspect > 0, abs(aspect-next.aspect) < 0.025,
               !team || (color >= 0 && color == next.color),
               color < 0 || next.color < 0 || color == next.color else { return .miss }
+        if let a=shirt, let b=next.shirt, max(abs(a.x-b.x),abs(a.y-b.y),abs(a.z-b.z)) > 0.38 { return .miss }
         let width = min(span,next.span)
         let motion = hypot(a.x-b.x,(a.y-b.y)/aspect)
         guard max(span,next.span) <= width*1.5, motion <= width*0.62 else { return .miss }
@@ -331,10 +334,13 @@ enum ExposureOrientation {
 
 // A horizontal phone (either face), stale sensor or violent movement disarms immediately.
 struct Grip {
+    private var flat = false
+    func flatSample(_ now:Double) -> Bool { flat && (0...0.25).contains(now-last) }
     private var last = -Double.infinity
     private var count = 0
     mutating func sample(x: Double, y: Double, z: Double, at now: Double) {
         let g = sqrt(x*x + y*y + z*z)
+        flat = (0.65...1.35).contains(g) && abs(z) >= g*0.80
         if now-last > 0.25 { count = 0 }
         count = (0.65...1.35).contains(g) && abs(z) < g*0.80 ? min(3,count+1) : 0
         last = now
@@ -410,7 +416,44 @@ struct DodgeDrill {
     }
 }
 
-// No persistent target. Only one unambiguous silhouette may cover the sight.
+// Local continuity check only. Never learn an identity from an ambiguous frame.
+// No image or clothing sample leaves this device. A gap never supplies a hit.
+struct TargetHistory {
+    private var previous: Sight?
+    private var reference: SIMD3<Float>?
+    private var samples = 0
+    mutating func filter(_ input:Sight, team:Bool, now:Double) -> Sight {
+        var s=input
+        if s.crowded || (!team && s.multiple) {
+            s.zone = .miss
+            s.crowded = true
+            previous=nil
+            return s
+        }
+        guard s.fresh(now), s.zone != .miss else { return s }
+        if let p=previous {
+            let dt=s.capturedAt-p.capturedAt
+            guard dt>0 else { s.zone = .miss; return s }
+            if dt<0.30 && p.confirmed(by:s,team:team) == .miss {
+                previous=input
+                s.zone = .miss
+                return s
+            }
+        }
+        previous=input
+        if !team, let rgb=s.shirt {
+            if let ref=reference, samples>=3 {
+                let d=rgb-ref
+                if max(abs(d.x),abs(d.y),abs(d.z))>0.38 { s.zone = .miss }
+            } else {
+                samples+=1
+                reference=(reference ?? .zero)+(rgb-(reference ?? .zero))/Float(samples)
+            }
+        }
+        return s
+    }
+}
+
 enum FreeAim {
     static func sample(_ people:[Candidate],at time:Double) -> Sight {
         let center = people.filter { $0.pose.valid && $0.pose.hit() != .miss }
@@ -419,7 +462,9 @@ enum FreeAim {
         }
         let pose=p.pose
         return Sight(zone:pose.hit(),label:pose.label,aspect:pose.aspect,verified:true,capturedAt:time,
-                     shoulder:pose.shoulder,span:pose.width,color:p.clothing.color)
+                     shoulder:pose.shoulder,span:pose.width,
+                     color:people.filter { $0.clothing.color == p.clothing.color }.count == 1 ? p.clothing.color : -1,
+                     shirt:p.clothing.rgb,multiple:people.count>1)
     }
 }
 
@@ -676,6 +721,7 @@ struct RoomSpace {
             return nil
         }
         if Self.blocked(front:frame.front,torso:frame.torso) { s.zone = .miss }
+        if s.multiple || s.crowded { s.zone = .miss }
         if origin == nil && s.fresh(now) && s.zone == .torso && s.span > 0 {
             origin = frame
             baseline = min(12,max(0.55,frame.torso ?? frame.focal*0.40/Double(s.span)))
@@ -693,6 +739,9 @@ struct RoomSpace {
                             z:Int((100*z).rounded()),range:Int((100*baseline).rounded()),
                             yaw:Int(Self.degrees(yaw).rounded()),north:o.north)
         guard own.valid else { return nil }
+        // Once both AR spaces are linked, stale coordinates cannot validate
+        // a different person. Keep publishing so both devices can recover.
+        if peer != nil && now-received>0.55 { s.zone = .miss }
         if let p = peer, now-received <= 0.55, let shoulder = s.shoulder {
             let range = (baseline + Double(p.range)/100)*0.5
             let forward = range-z-Double(p.z)/100

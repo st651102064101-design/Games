@@ -45,6 +45,15 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
     private Camera camera;
     private Sight.Detector detector;
     private double retryAfter;
+    private volatile int analysisEdge=480;
+    private int pressure;
+    private double reducedUntil;
+    private int stepFor(int w,int h) {
+        int edge=analysisEdge, size=Math.max(w,h);
+        int step=sampleStep(w,h);
+        // Never lower the short edge below 224 pixels.
+        return edge<480 && Math.min(w,h)/(step+1)>=224 && size/step>edge ? step+1:step;
+    }
     // Keep a transient model failure out of the shot queue. Reopen the
     // detector on the same worker without tearing down the room or camera.
     private Sight detect(Bitmap input,double captured,boolean training,int id) {
@@ -53,6 +62,13 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
             if (detector==null) detector=new Sight.Detector(owner.getApplicationContext());
             Sight result=detector.detect(input,captured,training);
             lastAnalyzed=captured;
+            double age=Game.clock()-captured;
+            pressure=Math.max(0,Math.min(30,pressure+(age>.17 ? 4:age<.10 ? -1:0)));
+            // A resize resets the model tracker. Avoid oscillating under sustained load.
+            if(pressure>=24) {
+                analysisEdge=360;
+                reducedUntil=captured+15;
+            } else if(pressure==0 && captured>=reducedUntil) analysisEdge=480;
             return result;
         } catch (RuntimeException | LinkageError failure) {
             if (detector!=null) {
@@ -206,7 +222,7 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
     // the image. Respect padded rows, pixel strides and both landscape orientations.
     void world(android.media.Image image,android.media.Image depth,int rotation,double captured,
                RoomSpace.Frame pose,MainActivity activity) {
-        int step=sampleStep(image.getWidth(),image.getHeight());
+        int step=stepFor(image.getWidth(),image.getHeight());
         int w=image.getWidth()/step, h=image.getHeight()/step;
         var planes=image.getPlanes();
         for(int i=0;i<3;i++) yuv[i].copy(planes[i]);
@@ -290,7 +306,7 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
             double stamp = proxy.getImageInfo().getTimestamp()/1e9;
             double age = stamp > System.nanoTime()/1e9 ? now-stamp : System.nanoTime()/1e9-stamp;
             double captured = now - Math.max(0,age);
-            if (aiming && captured<=acceptAfter) return;
+            if (aiming && (captured<=acceptAfter || now-captured>Sight.FRAME_LIMIT)) return;
             Bitmap frame = proxy.toBitmap();
             try {
                 if (!aiming) {
@@ -301,7 +317,7 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
                     }
                 } else {
                     int id = active;
-                    int step=sampleStep(frame.getWidth(),frame.getHeight());
+                    int step=stepFor(frame.getWidth(),frame.getHeight());
                     Bitmap input=step==1 ? frame : Bitmap.createScaledBitmap(frame,
                             frame.getWidth()/step,frame.getHeight()/step,true);
                     checkLight(input,captured);

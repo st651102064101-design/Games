@@ -7,6 +7,13 @@ struct NetworkCheck {
     static let guest = RoomLink()
     static var judge = Referee()
     static var step = 0
+    static var latency=[Double]()
+    static var probeAt=0.0
+    static func probe() {
+        probeAt=GameClock.now
+        guest.send(.input(Request(round:1,serial:100+latency.count,move:.held)))
+    }
+    static var lostAt = 0.0
 
     static func main() {
         let room = Room()
@@ -27,6 +34,11 @@ struct NetworkCheck {
         }
         host.received = { packet in
             guard case .input(let request) = packet else { fatalError("Invalid direction") }
+            if request.serial>=100 {
+                precondition(request.serial==100+latency.count)
+                host.send(.state(judge.snapshot(now:11)))
+                return
+            }
             let t: Double = request.serial <= 2 ? 5 : (request.serial <= 4 ? 10.1 : 10.6 + Double(request.serial - 5) * 0.1)
             guard let state = judge.receive(request,now:t) else { fatalError("Invalid move") }
             host.send(.state(state))
@@ -51,6 +63,17 @@ struct NetworkCheck {
         }
         guest.received = { packet in
             guard case .state(let state) = packet else { fatalError("Expected state") }
+            if step==15 {
+                let ms=(GameClock.now-probeAt)*1000
+                precondition(state.duel==judge.duel)
+                latency.append(ms)
+                if latency.count<100 { probe(); return }
+                let p95=latency.sorted()[94]
+                print("100 local input + snapshot round trips, P95 ms",p95)
+                precondition(p95<150)
+                guest.stop()
+                return
+            }
             step += 1
             precondition(state.revision == (step >= 10 ? step+1 : step))
             switch step {
@@ -76,8 +99,12 @@ struct NetworkCheck {
                 print("PASS: pairing, ready, countdown, simultaneous fire and matching HP")
                 // Drop only this test socket. The listener and both room keys remain live.
                 let peer = Mirror(reflecting:guest).children.first { $0.label == "peer" }!.value as! NWConnection
+                lostAt=GameClock.now
                 peer.cancel()
             case 10:
+                let elapsed=GameClock.now-lostAt
+                print("Reconnect ms",Int(elapsed*1000))
+                precondition(elapsed<3)
                 precondition(state.duel.paused && !state.duel.active)
                 precondition(state.duel[.guest].hp == 481 && state.duel[.host].hp == 436)
                 precondition(state.duel[.guest].ammo == 11 && state.duel[.host].ammo == 11)
@@ -96,7 +123,7 @@ struct NetworkCheck {
                 precondition(state.duel[.guest].ammo == 10 && state.duel[.host].ammo == 10)
                 precondition(state.duel == judge.duel)
                 print("PASS: both first shots after resume land exactly once")
-                guest.stop()
+                probe()
             default: fatalError("Extra state")
             }
         }

@@ -7,6 +7,16 @@ import java.util.Locale;
 
 // Each client maps the authoritative snapshot to its own side.
 final class Game {
+    static final class FireClock {
+        private final java.util.EnumMap<Weapon,Double> due=new java.util.EnumMap<>(Weapon.class);
+        void reset() { due.clear(); }
+        boolean accept(Weapon w,double now) {
+            double next=due.getOrDefault(w,now), gap=w.intervalMS()/1000.0;
+            if(now+Math.min(.010,gap*.15)<next) return false;
+            due.put(w,Math.max(now,next)+gap);
+            return true;
+        }
+    }
     enum Phase { LOBBY, COUNTDOWN, LIVE, FINISHED }
     enum Action { EQUIP, TAG, VERIFIED, RESCAN, READY, HELD, FLAT, FIRE, RELOAD, PAUSE, RESUME, SEARCHING, VISIBLE, LOCKED }
     enum Zone {

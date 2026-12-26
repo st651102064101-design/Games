@@ -25,6 +25,39 @@ struct Blaster: UIViewRepresentable {
         let camera = SCNNode()
         let rack = SCNNode()
         var lastEvent: Double = 0
+        #if canImport(UIKit)
+        private var lastFrame:Double?
+        private var budgetPressure=0
+        private var scaled=false
+        // SwiftUI creates a new rig on each weapon change. Carry recent
+        // pressure across swaps instead of repeatedly allocating MSAA buffers.
+        private static var scaledUntil: Double = 0
+        func configureQuality(_ view: SCNView) {
+            #if targetEnvironment(simulator)
+            // Two full SceneKit scenes share the Mac GPU during local play.
+            scaled = true
+            view.contentScaleFactor = 1
+            view.antialiasingMode = .none
+            #else
+            scaled = GameClock.now < Self.scaledUntil
+            view.antialiasingMode = scaled ? .none : .multisampling2X
+            if scaled { view.contentScaleFactor=max(1,view.contentScaleFactor*0.65) }
+            #endif
+        }
+
+        // Preserve the full geometry, camera and controls. Reduce only the
+        // model layer after repeated late frames, once per equipped rig.
+        func checkFrameBudget(_ view:SCNView, now:Double, paused:Bool) {
+            guard !scaled else { return }
+            defer { lastFrame=paused ? nil:now }
+            guard !paused, let previous=lastFrame, now>previous else { return }
+            let dt=now-previous
+            budgetPressure=max(0,budgetPressure+(dt>0.12 ? 3 : dt>0.042 ? 1 : -1))
+            guard budgetPressure>=8 else { return }
+            Self.scaledUntil = GameClock.now + 60
+            configureQuality(view)
+        }
+        #endif
         var sidearm: Sidearm?
 
         let support = SCNNode()
@@ -64,8 +97,29 @@ struct Blaster: UIViewRepresentable {
 
         // Deterministic weave, pebble leather and brushed finish, tiled in UV space.
         // Materials and actual geometry are shared by both rendering paths.
+        private static let textures: NSCache<NSString,CGImage> = {
+            let cache=NSCache<NSString,CGImage>()
+            cache.totalCostLimit=8*1024*1024
+            return cache
+        }()
+
         private static func surface(_ mat:SCNMaterial, _ color: SIMD3<Float>, _ pattern:Int, _ repeatU:Float = 1) {
             mat.name = "\(color.x),\(color.y),\(color.z)"
+            let key="\(pattern)/\(color)" as NSString
+            if let image=textures.object(forKey:key) {
+                mat.diffuse.contents=image
+            } else {
+                let image=makeTexture(color,pattern)
+                textures.setObject(image,forKey:key,cost:image.bytesPerRow*image.height)
+                mat.diffuse.contents=image
+            }
+            mat.diffuse.wrapS = .repeat
+            mat.diffuse.wrapT = .repeat
+            mat.diffuse.mipFilter = .linear
+            mat.diffuse.contentsTransform = SCNMatrix4MakeScale(.init(repeatU),1,1)
+        }
+
+        private static func makeTexture(_ color:SIMD3<Float>,_ pattern:Int) -> CGImage {
             let w = 256
             var buffer = [UInt8](repeating:255,count:w*w*4)
             var seed = UInt32(1729)
@@ -103,11 +157,7 @@ struct Blaster: UIViewRepresentable {
             let image = CGImage(width:w,height:w,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:w*4,
                                 space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.noneSkipLast.rawValue),
                                 provider:provider,decode:nil,shouldInterpolate:true,intent:.defaultIntent)!
-            mat.diffuse.contents = image
-            mat.diffuse.wrapS = .repeat
-            mat.diffuse.wrapT = .repeat
-            mat.diffuse.mipFilter = .linear
-            mat.diffuse.contentsTransform = SCNMatrix4MakeScale(.init(repeatU),1,1)
+            return image
         }
 
         func stance(_ aim:Bool) { align(aim ? 1:0) }
@@ -527,13 +577,14 @@ struct Blaster: UIViewRepresentable {
         view.backgroundColor = .clear
         view.scene = context.coordinator.scene
         view.pointOfView = context.coordinator.camera
-        view.antialiasingMode = .multisampling2X
+        context.coordinator.configureQuality(view)
         view.isUserInteractionEnabled = false
         context.coordinator.prewarm(in:view)
         return view
     }
     func updateUIView(_ view: SCNView, context: Context) {
         let rig = context.coordinator
+        rig.checkFrameBudget(view,now:time,paused:paused)
         rig.showAmmo(ammo)
         var shot=false, reload=false
         if stamp > rig.lastEvent {

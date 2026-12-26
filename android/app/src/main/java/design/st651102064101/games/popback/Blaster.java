@@ -35,6 +35,8 @@ final class Blaster implements TextureView.SurfaceTextureListener {
     private int slowFrames;
     private double lastDraw;
     private boolean reducedResolution;
+    private volatile boolean gpuBusy;
+    private int slowRenders;
     private FrameLayout host;
     private final View.OnLayoutChangeListener resize=(view,l,t,r,b,oldL,oldT,oldR,oldB)->{
         if (reducedResolution && (r-l!=oldR-oldL || b-t!=oldB-oldT)) fitSurface(r-l,b-t);
@@ -61,7 +63,7 @@ final class Blaster implements TextureView.SurfaceTextureListener {
     // targets and HUD at native size and preserving the projection aspect.
     private void fitSurface(int width,int height) {
         if (width<=0 || height<=0) return;
-        float ratio=Math.min(1f,640f/Math.min(width,height));
+        float ratio=Math.min(1f,(gpuBusy ? 480f:640f)/Math.min(width,height));
         int w=Math.round(width*ratio), h=Math.round(height*ratio);
         layer.setPivotX(0);
         layer.setPivotY(0);
@@ -72,12 +74,12 @@ final class Blaster implements TextureView.SurfaceTextureListener {
     }
 
     private void checkFrameBudget(double now) {
-        if (reducedResolution || host==null || !layer.isShown()) return;
+        if (host==null || !layer.isShown()) return;
         double dt=now-lastDraw;
         lastDraw=now;
         if (dt<=0 || dt>.35 || paused) { slowFrames=0; return; }
         slowFrames=dt>.042 ? slowFrames+1 : Math.max(0,slowFrames-1);
-        if (slowFrames>=10 && Math.min(host.getWidth(),host.getHeight())>640) {
+        if (!reducedResolution && (gpuBusy || slowFrames>=10) && Math.min(host.getWidth(),host.getHeight())>480) {
             reducedResolution=true;
             // draw() can run during onDraw. Layout belongs to the next traversal.
             layer.post(()->{ if (host!=null) fitSurface(host.getWidth(),host.getHeight()); });
@@ -127,12 +129,23 @@ final class Blaster implements TextureView.SurfaceTextureListener {
         java.util.Arrays.fill(bots,0);
     }
 
+    // Fence the last submitted frame without blocking the UI thread.
+    void afterRender(Runnable callback) {
+        if (worker!=null) worker.post(callback);
+    }
+
     private void render() {
         Frame frame;
         synchronized(this) { queued=false; frame=newest; }
         if (renderer==null || frame==null) return;
+        long start=System.nanoTime();
         renderer.draw(frame);
         eglSwapBuffers(display,surface);
+        slowRenders=System.nanoTime()-start>33_333_333L ? slowRenders+1 : Math.max(0,slowRenders-1);
+        if (!gpuBusy && slowRenders>=8) {
+            gpuBusy=true;
+            layer.post(()->{ if(host!=null && reducedResolution) fitSurface(host.getWidth(),host.getHeight()); });
+        }
     }
 
     private void open(SurfaceTexture target) {

@@ -57,6 +57,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         else { weapon=choice; hud.refreshWeapon(); }
     }
     private boolean held;
+    private Sight.History history=new Sight.History();
     private RoomSpace space = new RoomSpace();
     private Double declination;
     private volatile int bearing = -1;
@@ -134,6 +135,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
             if (room == null) return;
             room.tick();
             updateGrip();
+            flushSwap();
             if (hud.game != null && hud.game.drill && drill.expired(Game.clock())) {
                 updateDrill(Sight.EMPTY);
             }
@@ -468,7 +470,15 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         boolean started=previous!=null && state.phase==Game.Phase.LIVE && previous.phase==Game.Phase.COUNTDOWN;
         boolean reset=previous==null || previous.round!=state.round || resumed;
         if (reset) resetTilt();
-        if (reset || started) space=new RoomSpace();
+        if (reset || started) { space=new RoomSpace(); history=new Sight.History(); }
+        if(reset || state.paused || state.phase!=Game.Phase.LIVE) {
+            pendingSwap=null;
+            peerLoadUntil=0;
+        } else if(previous.friend.weapon()!=state.friend.weapon()) {
+            // Both players may pick up the same kind of supply on the same frame.
+            peerLoadUntil=Game.clock()+8;
+            if(pendingSwap!=null) expiry=peerLoadUntil;
+        }
         if (started || resumed) {
             hud.sight = Sight.EMPTY;
             shots.clear();
@@ -485,7 +495,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         if (previous != null && previous.round == state.round) {
             for (int j=previous.hits.length;j<state.hits.length;j++) confirmed();
         }
-        if(weapon!=state.me.weapon()) { shots.clear(); marks.clear(); stopWeaponAudio(); }
+        if(weapon!=state.me.weapon()) { pendingSwap=null; hud.field.lastSwap=Game.clock(); shots.clear(); marks.clear(); stopWeaponAudio(); }
         weapon=state.me.weapon();
         hud.install(state, receivedAt);
         Game.Effect effect = state.effect;
@@ -523,6 +533,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     @Override public void connection(boolean recovering) {
         hud.connection(recovering);
         if (recovering) {
+            history=new Sight.History(); space=new RoomSpace(); pendingSwap=null;
             resetTilt();
             hud.sight=Sight.EMPTY;
             torch(false);
@@ -580,6 +591,8 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
             lastPerson=Game.clock();
             marks.clear();
         }
+        if(hud.game!=null && !hud.game.drill && !hud.game.paused && hud.game.phase==Game.Phase.LIVE)
+            sight=history.filter(sight,hud.game.teams(),Game.clock());
         hud.sight = sight;
         updateDrill(sight);
         resolveShots();
@@ -634,7 +647,8 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
                 hud.game.phase != Game.Phase.LIVE || hud.game.scanning() || hud.game.paused) return;
         double now = Game.clock();
         boolean up = grip.held(now) && !hud.analysisUnavailable(now);
-        if (up != held || (up && now-lastSent >= .16)) {
+        if(!up && !grip.flatSample(now)) { held=false; lastSent=Double.NEGATIVE_INFINITY; return; }
+        if (up != held || now-lastSent >= .16) {
             held = up;
             lastSent = now;
             submit(up ? Game.Action.HELD : Game.Action.FLAT);
@@ -646,13 +660,33 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         return now-lastPerson>.45 && !hud.sight.verified() && !hud.sight.crowded() &&
                 now>=hud.sight.capturedAt() && now-hud.sight.capturedAt()<.25;
     }
+    private Game.Weapon pendingSwap;
+    private double expiry,retry,peerLoadUntil;
+    private boolean canSwap() {
+        return room!=null && hud.game!=null && !hud.game.drill && !hud.recovering && hud.cameraReady
+            && hud.game.trigger()!=null && hud.supplyAge()>=8;
+    }
+    boolean pickupReady() {
+        return canSwap() && hud.game.reserve==null && hud.field.centered(hud.supplyAge());
+    }
+    private void flushSwap() {
+        if(pendingSwap==null) return;
+        double now=Game.clock();
+        if(!canSwap() || grip.flatSample(now) || now>expiry || weapon==pendingSwap) { pendingSwap=null; return; }
+        if(!hud.game.active || !grip.held(now) || now<retry) return;
+        retry=now+.25;
+        chooseWeapon(pendingSwap);
+    }
     void exchange(Game.Weapon next) {
         double now=Game.clock();
-        if(now-hud.field.lastSwap<.45) return;
-        hud.field.lastSwap=now;
+        if(!canSwap() || pendingSwap!=null || now-hud.field.lastSwap<.45 ||
+            (hud.game.reserve==null && !pickupReady())) return;
+        pendingSwap=next;
+        expiry=Math.max(now+1.5,peerLoadUntil);
+        retry=now;
         shots.clear();
         releaseTrigger();
-        chooseWeapon(next);
+        flushSwap();
     }
     void submit(Game.Action action) {
         if (room == null || hud.game == null || hud.recovering || !hud.cameraReady || action == null) return;
@@ -660,13 +694,11 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
             room.send(hud.game, action, Game.Zone.MISS);
             return;
         }
-        if (!hud.canFire()) return;
+        if(pickupReady()) { exchange(weapon.supply()); return; }
+        if (pendingSwap!=null || !hud.canFire()) return;
         double now = Game.clock();
         if (!grip.held(now)) return;
-        if(!hud.game.drill && hud.game.reserve==null && hud.field.centered(hud.supplyAge())) {
-            exchange(weapon.supply());
-            return;
-        }
+
         marks.aim(frame(),clearSurface(now),
                 hud.game.me.ammo(),now);
         shots.tap(hud.sight,now,hud.game.teams());
@@ -729,6 +761,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
             floor = null;
         }
         lens = null;
+        pendingSwap=null; history=new Sight.History();
         room = null;
         pairing = null;
         space=new RoomSpace();

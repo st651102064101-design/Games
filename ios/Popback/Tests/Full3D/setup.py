@@ -9,12 +9,15 @@ patch('App/Popback.swift','.statusBarHidden()','.statusBarHidden().onAppear { ma
 patch('App/Match.swift','if !self.cameraReady { self.camera.start(.aim,singlePlayer:self.isDrillCamera) }','self.camera.onReady()')
 patch('Core/Room.swift','NWListener(using: room.parameters)','NWListener(using: room.parameters,on: 41592)')
 patch('Core/Room.swift','server.service = .init(name: room.name, type: Room.service)','')
+# Both initial connection and retry use loopback in this isolated test.
 patch('Core/Room.swift','        search(room)\n        monitor()', '        attach(NWConnection(host:"127.0.0.1",port:41592,using:room.parameters))\n        monitor()')
+patch('Core/Room.swift','self.search(room)','self.attach(NWConnection(host:"127.0.0.1",port:41592,using:room.parameters))')
 patch('App/Match.swift','    private var judge = Referee()', '''    private var judge = Referee()
     private var trial:Timer?
     private var stage=0
     private var captures=[CombatField.Flight]()
     private var stableSince:Double?
+    private var lastSample = -100.0
     private var lastAction = -100.0
     private var stress:Bool {ProcessInfo.processInfo.arguments.contains("stress")}
     private var lastRev = -1''')

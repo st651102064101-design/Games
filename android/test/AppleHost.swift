@@ -113,7 +113,9 @@ struct AppleHost {
                 return
             }
             guard case let .input(request) = packet else { fatalError("Expected guest input") }
-            now += 0.01
+            // Virtual clock must respect the selected weapon cadence.
+            if case .fire = request.move { now += Double(referee.duel[.guest].weapon.intervalMS)/1000 }
+            else { now += 0.01 }
             if request.move == .held {
                 if let state = referee.apply(.held,from:.host,now:now) { send(state) }
                 if let state = referee.receive(request,now:now) { send(state) }

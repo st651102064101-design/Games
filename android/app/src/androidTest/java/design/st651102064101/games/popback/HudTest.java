@@ -162,6 +162,12 @@ public class HudTest {
                             });
                         }
                     }
+                    // Wait for the last submitted GL draw to reach the
+                    // surface. A fixed sleep can read the previous weapon
+                    // or the empty first frame during a cold mesh upload.
+                    java.util.concurrent.CountDownLatch drawn=new java.util.concurrent.CountDownLatch(1);
+                    rig[0].afterRender(drawn::countDown);
+                    assertTrue(item+" GPU timeout",drawn.await(6,java.util.concurrent.TimeUnit.SECONDS));
                     Thread.sleep(350);
                     activity.onActivity(owner -> {
                         Bitmap pixels=texture[0].getBitmap(960,480);
@@ -353,15 +359,22 @@ public class HudTest {
                 owner.setContentView(fire[0]);
             });
             Thread.sleep(300);
+            final long[] down={0};
             for (var gun:new Game.Weapon[]{Game.Weapon.P17,Game.Weapon.SMG,Game.Weapon.SHOTGUN,Game.Weapon.GRENADE}) {
                 times.clear();
                 activity.onActivity(owner -> {
                     owner.weapon=gun;
+                    down[0]=android.os.SystemClock.uptimeMillis();
                     press(fire[0],MotionEvent.ACTION_DOWN);
                 });
                 Thread.sleep(660);
                 activity.onActivity(owner -> {
                     int n=times.size();
+                    if(n>0) {
+                        long delay=times.get(0)-down[0];
+                        android.util.Log.i("PopbackCadence",gun+" first ms="+delay+" shots="+n);
+                        assertTrue(gun+" first response "+delay+" ms",delay<=80);
+                    }
                     press(fire[0],MotionEvent.ACTION_UP);
                     if(gun==Game.Weapon.GRENADE) assertEquals(0,n);
                     if(gun==Game.Weapon.SHOTGUN) assertEquals(1,n);
@@ -503,13 +516,13 @@ public class HudTest {
                     }
                     hud.install(new Game(referee.snapshot(6)),Game.clock());
                     referee.apply(false,Game.Action.FIRE,Game.Zone.TORSO,6.01);
-                    referee.apply(false,Game.Action.FIRE,Game.Zone.LEG,6.02);
                     referee.apply(true,Game.Action.FIRE,Game.Zone.ARM,6.02);
-                    hud.install(new Game(referee.tick(6.2)),Game.clock());
+                    referee.apply(false,Game.Action.FIRE,Game.Zone.LEG,6.24);
+                    hud.install(new Game(referee.tick(6.40)),Game.clock());
                     hud.sight = new Sight(Game.Zone.TORSO,new android.graphics.PointF(.5f,.23f),2f,true,false,Game.clock());
                     render(hud,"hit","ยิง",true);
                     aim.performClick();
-                    hud.install(new Game(referee.apply(true,Game.Action.PAUSE,Game.Zone.MISS,6.21)),Game.clock());
+                    hud.install(new Game(referee.apply(true,Game.Action.PAUSE,Game.Zone.MISS,6.41)),Game.clock());
                     render(hud,"paused","เล่นต่อ",true);
                     assertFalse(hud.canPause());
                     assertEquals(View.GONE,aim.getVisibility());

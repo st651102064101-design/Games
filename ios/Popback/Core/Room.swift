@@ -69,6 +69,8 @@ final class RoomLink {
     private var watchdog: DispatchSourceTimer?
     private var lastRead: TimeInterval = 0
     private var nextPing: TimeInterval = 0
+    private var warmUntil: TimeInterval = 0
+    private var lastLoadout: (Weapon, Weapon)?
     private var deadline: TimeInterval?
     private(set) var online = false
     private var clock: TimeInterval { GameClock.now }
@@ -153,6 +155,13 @@ final class RoomLink {
         peer = link
         input = PacketBuffer()
         if !recovering && listener != nil && room?.androidOwner != true { deadline = clock + 12 }
+        // Retry a stalled reconnect without waiting for the full room deadline.
+        if recovering && listener == nil {
+            DispatchQueue.main.asyncAfter(deadline:.now()+1.5) { [weak self, weak link] in
+                guard let self, let link, self.peer === link, !self.online else { return }
+                self.lost()
+            }
+        }
         link.stateUpdateHandler = { [weak self, weak link] state in
             guard let self, let link, self.peer === link else { return }
             switch state {
@@ -161,6 +170,9 @@ final class RoomLink {
                 self.online = true
                 self.deadline = nil
                 self.lastRead = self.clock
+                self.lastLoadout = nil
+                self.warmUntil = self.clock + 12
+                self.nextPing = 0
                 self.browser?.cancel()
                 self.browser = nil
                 // Keep the original Bonjour service for a short, authenticated reconnect.
@@ -186,6 +198,7 @@ final class RoomLink {
                         guard self.peer === link else { return }
                         self.lastRead = self.clock
                         if packet == .leave { self.fail("เพื่อนออกจากห้องแล้ว"); return }
+                        self.observeLoadout(packet)
                         if packet != .ping { self.received(packet) }
                     }
                 } catch { self.fail("ข้อมูลไม่ตรงกัน กรุณาใช้แอปรุ่นเดียวกัน"); return }
@@ -195,8 +208,20 @@ final class RoomLink {
         }
     }
 
+    // Both ends observe the same authoritative swap. A cold SceneKit upload
+    // can block main-queue ping handling. Never extend hit or grip validity.
+    private func observeLoadout(_ packet: Packet) {
+        guard case .state(let state) = packet else { return }
+        let current = (state.duel[.host].weapon, state.duel[.guest].weapon)
+        if let previous = lastLoadout, previous != current {
+            warmUntil = max(warmUntil, clock + 10)
+        }
+        lastLoadout = current
+    }
+
     func send(_ packet: Packet) {
         guard let link = peer, online, var bytes = try? JSONEncoder().encode(packet) else { return }
+        observeLoadout(packet)
         bytes.append(10)
         link.send(content: bytes, completion: .contentProcessed { [weak self, weak link] error in
             guard let self, let link, self.peer === link, error != nil else { return }
@@ -207,16 +232,24 @@ final class RoomLink {
     private func monitor() {
         let timer = DispatchSource.makeTimerSource(queue: .main)
         watchdog = timer
-        timer.schedule(deadline: .now() + 1, repeating: 1)
+        timer.schedule(deadline: .now() + 0.25, repeating: 0.25)
+        var lastCheck=clock
         timer.setEventHandler { [weak self] in
             guard let self else { return }
+            let now=self.clock
+            defer { lastCheck=now }
+            // After a local render stall, let queued network reads run first.
+            if self.online && now-lastCheck>1 { return }
             if let deadline = self.deadline, self.clock > deadline {
                 if self.recovering { self.fail("เชื่อมต่อใหม่ไม่สำเร็จ กรุณาสแกนอีกครั้ง") }
                 else { self.lost() }
             } else if self.online {
-                if self.clock - self.lastRead > 8 { self.lost() }
+                // Cold 3D and camera startup can delay the peer's first UI ticks.
+                // EOF and explicit disconnects still recover immediately.
+                let idleLimit:Double = now < self.warmUntil ? 8 : 2.4
+                if now - self.lastRead > idleLimit { self.lost() }
                 else if self.clock >= self.nextPing {
-                    self.nextPing = self.clock + 2
+                    self.nextPing = self.clock + 0.5
                     self.send(.ping)
                 }
             }
@@ -247,7 +280,7 @@ final class RoomLink {
         }
         browser?.cancel()
         browser = nil
-        DispatchQueue.main.asyncAfter(deadline:.now()+0.6) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.15) { [weak self] in
             guard let self, self.room == room, self.peer == nil, self.browser == nil else { return }
             self.search(room)
         }

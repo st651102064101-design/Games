@@ -54,7 +54,12 @@ struct VisionCheck {
             CVPixelBufferCreate(nil,960,720,kCVPixelFormatType_32BGRA,
                                 [kCVPixelBufferIOSurfacePropertiesKey:[:] as NSDictionary] as CFDictionary,&p)
             let full=source.composited(over:background).cropped(to:rect)
-            let visible=occluder?.cropped(to:CGRect(x:0,y:0,width:rect.width,height:rect.height*0.56))
+            let visible=occluder.map { image in
+                let scale=max(rect.width/image.extent.width,rect.height/image.extent.height)
+                return image.transformed(by:.init(translationX:-image.extent.minX,y:-image.extent.minY))
+                    .transformed(by:.init(scaleX:scale,y:scale))
+                    .cropped(to:CGRect(x:0,y:0,width:rect.width,height:rect.height*0.56))
+            }
             context.render(visible?.composited(over:full) ?? full,to:p!)
             return p!
         }
@@ -68,12 +73,13 @@ struct VisionCheck {
         precondition(!empty.analysisFailed && empty.current(1.21) && empty.damageZone(1.21) == .miss)
         print("PASS: analysis error blocks firing, next valid empty scene is a real miss")
         let person = CIImage(cgImage:frame)
+        var history=TargetHistory()
         var time = 10.0
         func shot(_ pixels: CVPixelBuffer, then after: CVPixelBuffer? = nil) -> HitZone {
             time += 0.4
             var queue = ShotQueue()
-            let a = detector.detect(pixels,captured:time)
-            let b = detector.detect(after ?? pixels,captured:time+0.10)
+            let a = history.filter(detector.detect(pixels,captured:time),team:false,now:time)
+            let b = history.filter(detector.detect(after ?? pixels,captured:time+0.10),team:false,now:time+0.10)
             queue.tap(a,at:time+0.06)
             return queue.resolve(b,active:true,now:time+0.16).first!
         }
@@ -87,6 +93,27 @@ struct VisionCheck {
         print("PASS: camera detector, both exposures and hit zones at 8 scales, no off-center hit")
         guard CommandLine.arguments.count > 2 else { return }
         let desk = CIImage(contentsOf:URL(fileURLWithPath:CommandLine.arguments[2]))!
+        if ProcessInfo.processInfo.environment["STRESS_TABLE"] == "1" {
+            // 1,000 crops of the same local desk. Overlap consecutive frame pairs.
+            var last=Sight()
+            for i in 0...1000 {
+                autoreleasepool {
+                    let t=50+Double(i)*0.10
+                    let image=pixels(desk,fraction:1.4+CGFloat(i%37)/50,
+                                     offset:CGFloat(i%41-20)*7,focusY:0.40+CGFloat(i%29)/145)
+                    let next=detector.detect(image,captured:t)
+                    precondition(next.current(t) && !next.analysisFailed)
+                    if i>0 {
+                        var q=ShotQueue()
+                        q.tap(last,at:t-0.05)
+                        precondition(q.resolve(next,active:true,now:t+0.04)==[.miss])
+                    }
+                    last=next
+                }
+            }
+            print("PASS 1000 table pairs from one fixture")
+            time=151
+        }
         // Close framing of the same test player. Keep the point under
         // the sight fixed while the hips leave the camera field of view.
         var closeHits=0

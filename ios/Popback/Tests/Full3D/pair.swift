@@ -1,8 +1,12 @@
 extension Match {
     func logTest(_ text:String) {
         let url=URL.documentsDirectory.appendingPathComponent("test.txt")
-        let old=(try? String(contentsOf:url,encoding:.utf8)) ?? ""
-        try? (old+text+"\n").write(to:url,atomically:true,encoding:.utf8)
+        let line=Data((text+"\n").utf8)
+        if let file=try? FileHandle(forWritingTo:url) {
+            defer { try? file.close() }
+            _ = try? file.seekToEnd()
+            try? file.write(contentsOf:line)
+        } else { try? line.write(to:url) }
     }
     func testPair() {
         guard trial==nil else {return}
@@ -18,6 +22,9 @@ extension Match {
     }
     @MainActor func advanceTest(){
         let now=clock
+        // A blocked display cycle does not constitute a steady aiming interval.
+        if now-lastSample>0.20 { stableSince=nil }
+        lastSample=now
         guard page == .arena,link.online else {return}
         grip.sample(x:1,y:0,z:0,at:now)
         let t=time-game.beginAt

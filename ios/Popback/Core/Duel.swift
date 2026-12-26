@@ -165,7 +165,7 @@ struct TriggerPress {
     mutating func begin(at now: Double, intervalMS: Int) {
         started = now
         interval = Double(intervalMS) / 1000
-        due = intervalMS > 0 ? now + 0.145 : nil
+        due = intervalMS > 0 ? now + 0.050 : nil
         repeated = false
     }
 
@@ -282,7 +282,7 @@ struct Duel: Equatable, Codable {
         active = enabled && phase == .live && scanning == nil && !paused
         if !active {
             tracking = .searching
-            bolts.removeAll()
+            if paused || drill || phase != .live { bolts.removeAll() }
         }
     }
 
@@ -304,17 +304,15 @@ struct Duel: Equatable, Codable {
 
     // The referee resolves all previously fired bolts, including shots already
     // in flight when the shooter is eliminated. A double knockout is a draw.
-    fileprivate mutating func advance(_ time: Double, heldUntil: Double) {
+    fileprivate mutating func advance(_ time: Double) {
         guard !paused else { return }
         if phase == .countdown && time >= beginAt { phase = .live }
         guard phase == .live else { return }
         a.advance(time)
         b.advance(time)
-        // A busy host can deliver a frame after the grip timeout. An impact
-        // already due while both phones were raised is still valid.
+        // A late sensor update cannot revoke a shot accepted while both phones were raised.
         while let hit = bolts.first, hit.due <= min(time,beginAt + Self.duration) {
             bolts.removeFirst()
-            guard hit.due < heldUntil else { continue }
             let loss = min(self[hit.target].hp,hit.damage)
             if loss > 0 {
                 self[hit.target].hp -= loss
@@ -352,6 +350,7 @@ struct Duel: Equatable, Codable {
                 return nil
             }
         }
+        if move == .flat { bolts.removeAll() }
         if paused && move != .verified { return nil }
         if drill {
             if side == .guest, active {
@@ -420,7 +419,21 @@ struct Snapshot: Codable, Equatable {
     var targetSeat: Int? = nil
 }
 
+// Host clock only. Keep cooldowns across weapon swaps, never across rounds.
+private struct FireClock {
+    private var due = [Weapon:Double]()
+    mutating func accept(_ weapon:Weapon, at now:Double) -> Bool {
+        let gap = Double(weapon.intervalMS)/1000
+        let next = due[weapon] ?? now
+        // Allow small scheduling jitter without accumulating faster shots.
+        guard now + min(0.010,gap*0.15) >= next else { return false }
+        due[weapon] = max(now,next)+gap
+        return true
+    }
+}
+
 struct Referee {
+    private var clocks = [Side:FireClock]()
     private(set) var duel: Duel
     init(drill: Bool = false) { duel = Duel(drill:drill) }
     private var lastGuestSerial = 0
@@ -432,10 +445,9 @@ struct Referee {
         min(heldUntil[.host, default: 0], heldUntil[.guest, default: 0])
     }
 
-    // Settle impacts before expiring or updating either heartbeat. A new
-    // heartbeat must never restore a shot whose deadline was already missed.
+    // Heartbeat expiry blocks new hits. Only an explicit flat or pause cancels a confirmed flight.
     private mutating func advance(_ now: Double) {
-        duel.advance(now, heldUntil: heldDeadline)
+        duel.advance(now)
         checkPresence(now)
     }
 
@@ -463,7 +475,12 @@ struct Referee {
             heldUntil[side] = move == .held ? now + 0.5 : nil
             checkPresence(now)
         }
+        if case .fire = move, duel.phase == .live, !duel.paused, !duel.drill,
+           duel[side].refillAt == nil, !clocks[side,default:FireClock()].accept(duel[side].weapon,at:now) {
+            return before == duel ? nil : snapshot(now:now)
+        }
         let event = duel.handle(move, from: side, now: now)
+        if duel.phase == .countdown { clocks.removeAll() }
         if duel.scanning != nil || duel.phase != .live || duel.paused { heldUntil.removeAll() }
         guard before != duel else { return nil }
         return snapshot(now: now, event: event)
@@ -521,6 +538,7 @@ struct Squad {
     private var impactSeat: Int?
     private var event: (Int,HitZone?)?
     private var winner: Int?
+    private var clocks = [FireClock](repeating:FireClock(),count:4)
     private var active = [false,false,false,false]
     init(count: Int) {
         precondition((3...4).contains(count))
@@ -567,6 +585,7 @@ struct Squad {
             if players.allSatisfy(\.ready) {
                 if phase == .finished { round += 1 }
                 players = players.map { Player(weapon:$0.weapon,ammo:$0.weapon.capacity) }
+                clocks = [FireClock](repeating:FireClock(),count:4)
                 credit = [[Int]](repeating:[],count:4)
                 winner = nil
                 phase = .countdown
@@ -589,13 +608,14 @@ struct Squad {
         case .equip(let w):
             return (active[seat] && players[seat].exchange(w,elapsed:now-start)) || changed
         case .held,.flat:
+            if action == .flat { shots.removeAll { $0.target == seat || $0.from == seat } }
             until[seat] = action == .held ? now+0.5 : 0
             return tick(now) || changed
         case .reload:
             guard players[seat].reload(now) else { return changed }
             event = (seat,nil)
         case .tag(let zone,let target):
-            guard active[seat], players[seat].shoot(now) else { return changed }
+            guard active[seat], players[seat].refillAt == nil, clocks[seat].accept(players[seat].weapon,at:now), players[seat].shoot(now) else { return changed }
             let valid = players.indices.contains(target) && target%2 != seat%2 &&
                 until[target]>now && players[target].hp>0 && zone != .miss
             if valid {
@@ -621,7 +641,7 @@ struct Squad {
         let pending = shots
         shots.removeAll(keepingCapacity:true)
         for s in pending {
-            guard until[s.target]>min(now,s.due), s.due<=start+Duel.duration else { continue }
+            guard s.due<=start+Duel.duration else { continue }
             if s.due>now { shots.append(s); continue }
             let damage = min(players[s.target].hp,s.damage)
             if damage>0 {

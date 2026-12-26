@@ -68,6 +68,8 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private var singlePlayer = false
     private var configured = false
     private var lastFrame = 0.0
+    private var pressure = 0
+    private var lightweight = false
     private var waitingForFrame = false
     private var generation = 0
     private var orientation: CGFloat = 0
@@ -260,6 +262,11 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             var pose = room
             let id = frameScanID
             let current = detector.detect(pixels,captured:captured,singlePlayer:singlePlayer)
+            // Hysteresis avoids reallocating the input on every slow exposure.
+            let age=GameClock.now-captured
+            pressure=min(30,max(0,pressure+(age>0.145 ? 4 : age<0.085 ? -1 : 0)))
+            if pressure>=24 { lightweight=true }
+            if pressure==0 { lightweight=false }
             // Recreate a failed Vision session without disconnecting from the room.
             if current.analysisFailed && now >= nextDetectorReset {
                 detector = PersonDetector()
@@ -394,9 +401,10 @@ extension Lens: ARSessionDelegate {
         // Keep one downsampled BGRA buffer. No ARFrames are retained by the UI or network.
         flip = ExposureOrientation.inverted(upY:frame.camera.transform.columns.1.y,fallback:interfaceFlipped)
         let source = CIImage(cvPixelBuffer:frame.capturedImage).oriented(flip ? .down : .up)
-        let scale = min(1,960/source.extent.width)
+        let edge:CGFloat = lightweight || thermal == .serious || thermal == .critical ? 720 : 960
+        let scale = min(1,edge/source.extent.width)
         let w = Int(source.extent.width*scale), h = Int(source.extent.height*scale)
-        if converted == nil || CVPixelBufferGetHeight(converted!) != h {
+        if converted == nil || CVPixelBufferGetWidth(converted!) != w || CVPixelBufferGetHeight(converted!) != h {
             CVPixelBufferCreate(nil,w,h,kCVPixelFormatType_32BGRA,
                                 [kCVPixelBufferIOSurfacePropertiesKey:[:] as NSDictionary] as CFDictionary,&converted)
         }

@@ -28,9 +28,16 @@ private final class CompassAccess: NSObject, CLLocationManagerDelegate {
 // One queue owns the bank, so even a shot during warm-up runs in input order.
 private final class WeaponAudio {
     private let queue = DispatchQueue(label:"popback.audio", qos:.userInitiated)
-    private lazy var bank = WeaponBank(queue:queue)
+    private var loaded:WeaponBank?
+    private var bank:WeaponBank {
+        if let loaded { return loaded }
+        let result=WeaponBank(queue:queue)
+        loaded=result
+        return result
+    }
 
-    init() { queue.async { [weak self] in _ = self?.bank } }
+    // A muted game must never start an audio session just to stop it.
+    func prepare() { queue.async { [weak self] in _ = self?.bank } }
 
     func play(_ gun:Weapon, reloading:Bool = false, volume:Float,remote:Bool=false,preview:Bool=false) {
         queue.async { [weak self] in
@@ -38,14 +45,14 @@ private final class WeaponAudio {
         }
     }
 
-    func release() { queue.async { [weak self] in self?.bank.release() } }
+    func release() { queue.async { [weak self] in self?.loaded?.release() } }
 
     func impact(received:Bool) {
         queue.async { [weak self] in self?.bank.impact(received:received) }
     }
 
     func stop() {
-        queue.async { [weak self] in self?.bank.stop() }
+        queue.async { [weak self] in self?.loaded?.stop() }
     }
 }
 
@@ -256,6 +263,7 @@ final class Match: ObservableObject {
     private var tilt = TiltPause()
     var gait = Gait()
     private let compass = CompassAccess()
+    private var history=TargetHistory()
     private var space = RoomSpace()
     @Published var explainCompass = false
     private var pendingHost = false
@@ -299,6 +307,7 @@ final class Match: ObservableObject {
     // A heavy model upload can delay a grip heartbeat. Keep only the intended
     // weapon, never a toggle or a deferred shot. The host still checks presence.
     private var pendingSwap: (target: Weapon, expiry: Double, retry: Double)?
+    private var peerLoadUntil = -Double.infinity
     private var canExchange: Bool {
         let player=game[side]
         return page == .arena && link.online && cameraReady && !recovering &&
@@ -314,13 +323,13 @@ final class Match: ObservableObject {
               pendingSwap == nil, now-field.lastSwap>0.45 else { return }
         shots=ShotQueue()
         releaseTrigger()
-        pendingSwap=(player.reserve ?? Player.supply(player.weapon),now+1.5,now)
+        pendingSwap=(player.reserve ?? Player.supply(player.weapon),max(now+1.5,peerLoadUntil),now)
         flushSwap()
     }
     private func flushSwap() {
         guard let pending=pendingSwap else { return }
         let now=clock
-        guard canExchange, now<=pending.expiry, game[side].weapon != pending.target else {
+        guard canExchange, !grip.flatSample(now), now<=pending.expiry, game[side].weapon != pending.target else {
             pendingSwap=nil
             return
         }
@@ -344,6 +353,7 @@ final class Match: ObservableObject {
         link.connected = { [weak self] in
             guard let self else { return }
             self.page = .arena
+            if self.sound { self.arsenal.prepare() }
             self.qr = nil
 
             self.cameraReady = self.room?.drill == true && self.side == .host
@@ -387,6 +397,8 @@ final class Match: ObservableObject {
             if self.team != nil { self.lostSeat(1); return }
             self.aiming = false
             self.tilt=TiltPause()
+            self.history=TargetHistory()
+            self.space=RoomSpace()
             self.pendingSwap=nil
             self.recovering = true
             self.sight = Sight()
@@ -455,6 +467,9 @@ final class Match: ObservableObject {
             }
             if self.syncingAim && !self.game.paused && self.game.phase == .live {
                 self.warmup.observe(current,at:self.clock)
+            }
+            if !self.game.drill && self.game.phase == .live && !self.game.paused && !self.recovering {
+                current=self.history.filter(current,team:self.teamRoom,now:self.clock)
             }
             self.sight = current
             if self.isDrillCamera { self.updateDrill(current) }
@@ -544,6 +559,7 @@ final class Match: ObservableObject {
         timer = nil
         motion.stopAccelerometerUpdates()
         motion.stopDeviceMotionUpdates()
+        history=TargetHistory()
         space = RoomSpace()
         grip = Grip()
         tilt = TiltPause()
@@ -612,7 +628,9 @@ final class Match: ObservableObject {
         guard link.online, !recovering, !syncingAim, cameraReady, game.phase == .live, !game.paused, game.scanning == nil else { return }
         let now = clock
         let up = grip.held(now) && !analysisUnavailable
-        if up != held || (up && now-lastSent >= 0.16) {
+        // A missing sample is not proof that the phone was put down.
+        if !up && !grip.flatSample(now) { held=false; lastSent = -.infinity; return }
+        if up != held || now-lastSent >= 0.16 {
             held = up
             lastSent = now
             submit(up ? .held : .flat)
@@ -662,6 +680,7 @@ final class Match: ObservableObject {
         }
         if state.duel.round != game.round || (game.paused && !state.duel.paused) ||
            (game.phase == .countdown && state.duel.phase == .live) {
+            history=TargetHistory()
             space = RoomSpace()
         }
         if isDrillCamera && (!state.duel.active || state.duel.paused || state.duel.phase != .live) {
@@ -700,6 +719,12 @@ final class Match: ObservableObject {
         if state.duel.round != game.round || state.duel.paused || state.duel.phase != .live {
             field.reset()
             pendingSwap=nil
+            peerLoadUntil = -.infinity
+        } else if game[side.other].weapon != state.duel[side.other].weapon {
+            // A simultaneous pickup can arrive while the other rig is loading.
+            // Retry only the same item and only after both grips are fresh.
+            peerLoadUntil = clock + 8
+            pendingSwap?.expiry = peerLoadUntil
         }
         if weapon != state.duel[side].weapon {
             pendingSwap=nil

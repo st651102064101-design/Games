@@ -278,6 +278,12 @@ public class SightTest {
         space.receive(new RoomSpace.Point(0,0,0,1200,0,-1),1.46);
         assertEquals(Game.Zone.TORSO,space.check(s,scene,1.47).sight().zone());
         assertEquals(Game.Zone.MISS,space.check(s,new RoomSpace.Frame(1,1,2,0,.75,0,3,0,true),1.48).sight().zone());
+        var current=new Sight(Game.Zone.TORSO,s.label(),2,true,false,2.2,s.shoulder(),.1f);
+        var stale=space.check(current,scene,2.2);
+        assertEquals(Game.Zone.MISS,stale.sight().zone());
+        assertNotNull(stale.publish());
+        space.receive(peer,2.21);
+        assertEquals(Game.Zone.TORSO,space.check(current,scene,2.22).sight().zone());
     }
 
     @Test public void fullBodyAcrossDistances() {
@@ -322,6 +328,37 @@ public class SightTest {
             before.recycle();
             frame.recycle();
         }
+    }
+
+    @Test public void thousandDeskPairs() {
+        org.junit.Assume.assumeTrue("yes".equals(InstrumentationRegistry.getArguments().getString("stressTable")));
+        Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File source=new File(context.getCacheDir(),"test-table.jpg");
+        Bitmap desk=BitmapFactory.decodeFile(source.getPath());
+        assertNotNull(desk);
+        android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+        try(Sight.Detector detector=new Sight.Detector(context)) {
+            Sight previous=Sight.EMPTY;
+            Sight.ShotQueue queue=new Sight.ShotQueue();
+            for(int i=0;i<=1000;i++) {
+                Bitmap view=Bitmap.createBitmap(480,360,Bitmap.Config.ARGB_8888);
+                try {
+                    float scale=1.4f+i%37/50f;
+                    float left=240-240*scale+(i%41-20)*3.5f;
+                    float top=180-360*scale*(.40f+i%29/145f);
+                    new android.graphics.Canvas(view).drawBitmap(desk,null,
+                            new android.graphics.RectF(left,top,left+480*scale,top+360*scale),paint);
+                    double time=50+i*.10;
+                    Sight next=detector.detect(view,time,false);
+                    assertEquals(time,next.capturedAt(),.00001);
+                    if(i>0) {
+                        queue.tap(previous,time-.05,false);
+                        assertEquals("Desk pair "+i,Game.Zone.MISS,queue.poll(next,true,time+.04));
+                    }
+                    previous=next;
+                } finally { if(!view.isRecycled()) view.recycle(); }
+            }
+        } finally { desk.recycle(); }
     }
 
     @Test public void deskAndPersonThroughReferee() throws Exception {

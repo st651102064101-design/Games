@@ -273,7 +273,13 @@ final class Hud extends FrameLayout {
         shape.setColor(fill);
         shape.setStroke(Math.round((button == fire ? 2.5f : 1)*unit),
                 button == fire || button == torch || button == aim || button == refill ? color : 0x44ffffff);
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x558acaff), shape, null));
+        if (button==fire) {
+            // A held trigger needs only two states. Avoid a continuous ripple
+            // competing with the camera and shot timer for frame time.
+            shape.setColor(new ColorStateList(new int[][]{{android.R.attr.state_pressed},{}},
+                    new int[]{0x908acaff,fill}));
+            button.setBackground(shape);
+        } else button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x558acaff), shape, null));
         button.setText(label);
         if (button == primary || button == fire || button == training || button == mute) button.setContentDescription(label);
         button.setTextColor(color);
@@ -741,6 +747,6 @@ final class Hud extends FrameLayout {
             label(c,game.me.hp()==0 ? "รอจบรอบ":"ยกเครื่องขึ้นทั้งคู่",x,h-39,16,WHITE);
         }
         style(refill,"↻",0x60000000,WHITE,game.canReload());
-        style(fire,owner.weapon.lob()?"ปา":"ยิง",0x50000000,accent,canFire());
+        style(fire,owner.weapon.lob()?"ปา":"ยิง",0x50000000,accent,canFire() || owner.pickupReady());
     }
 }

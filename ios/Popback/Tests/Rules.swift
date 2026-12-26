@@ -29,7 +29,7 @@ struct Rules {
         _ = late.apply(.held,from:.guest,now:5.8)
         _ = late.apply(.held,from:.host,now:5.8)
         _ = late.tick(6)
-        precondition(late.duel[.guest].hits==[25] && late.duel[.host].ammo==15)
+        precondition(late.duel[.guest].hits==[25,25] && late.duel[.host].ammo==15)
         for (flatAt,hp) in [(5.08,500),(5.30,475)] {
             var flat = room()
             _ = flat.apply(shot,from:.host,now:5.01)
@@ -44,8 +44,8 @@ struct Rules {
         for at in [5.1,5.41] { _ = squad.apply(.tag(zone:.torso,target:1),from:0,at:at) }
         _ = squad.tick(6)
         let frames=squad.frames(6)
-        precondition(frames[1].duel[.guest].hp==475 && frames[0].duel[.guest].hits==[25])
-        print("PASS: late host frame preserves both timely hits exactly once, cancels out-of-time and flat shots in duels and teams")
+        precondition(frames[1].duel[.guest].hp==450 && frames[0].duel[.guest].hits==[25,25])
+        print("PASS: late host frame preserves both timely hits exactly once, keeps confirmed flights through sensor gaps and cancels flat shots in duels and teams")
     }
 
     static func dodgeDrill() {
@@ -272,13 +272,13 @@ struct Rules {
             press.begin(at:1,intervalMS:gun.intervalMS)
             precondition(press.end(at:1.09) && !press.end(at:1.12))
             press.begin(at:2,intervalMS:gun.intervalMS)
-            precondition(!press.tick(at:2.13))
+            precondition(!press.tick(at:2.049))
             if gun.intervalMS > 0 {
                 let gap = Double(gun.intervalMS)/1000
-                precondition(press.tick(at:2.1451))
-                precondition(!press.tick(at:2.144+gap))
-                precondition(press.tick(at:2.1451+gap))
-                precondition(!press.end(at:2.146+gap))
+                precondition(press.tick(at:2.0501))
+                precondition(!press.tick(at:2.049+gap))
+                precondition(press.tick(at:2.0501+gap))
+                precondition(!press.end(at:2.051+gap))
                 press.begin(at:4,intervalMS:gun.intervalMS)
                 precondition(press.tick(at:8) && !press.tick(at:8.001))
             } else { precondition(!press.tick(at:3)) }
@@ -290,7 +290,7 @@ struct Rules {
         // A late frame must not permanently move the next M16 beat. The
         // following tick is still at least 85% of an interval from the last.
         let gap = Double(Weapon.m16.intervalMS)/1000
-        let first = 10.1451
+        let first = 10.0501
         press.begin(at:10,intervalMS:Weapon.m16.intervalMS)
         precondition(press.tick(at:first))
         precondition(press.tick(at:first+1.12*gap))
@@ -328,7 +328,66 @@ struct Rules {
         precondition(solo.exchange(.mgl,at:9))
         print("PASS supply, reserve persistence, reload and rejected swaps")
     }
+    static func sustainedFire() {
+        // Simulated game time only. Exercise repeated empty magazines, restarts
+        // and both seats without requiring an hour of real camera capture.
+        var room=Referee()
+        let weapon=Weapon.mini
+        for side:Side in [.host,.guest] { _=room.apply(.equip(weapon:weapon),from:side,now:0) }
+        for round in 0..<20 {
+            let base=Double(round)*186
+            for side:Side in [.host,.guest] { _=room.apply(.ready,from:side,now:base) }
+            for cycle in 0..<18 {
+                let t=base+5+Double(cycle)*10
+                for n in 0..<99 {
+                    let at=t+Double(n)*0.055
+                    for side:Side in [.host,.guest] { _=room.apply(.held,from:side,now:at) }
+                    for side:Side in [.host,.guest] {
+                        precondition(room.apply(.fire(zone:.miss),from:side,now:at)?.event == .fire(side,.miss))
+                        precondition(room.duel[side].ammo==98-n)
+                    }
+                }
+                _=room.tick(t+9)
+                precondition(room.duel[.host].ammo==0 && room.duel[.guest].ammo==0)
+                _=room.tick(t+9.5)
+                for side:Side in [.host,.guest] {
+                    precondition(room.duel[side].ammo==99 && room.duel[side].hp==500)
+                }
+            }
+            _=room.tick(base+185)
+            precondition(room.duel.phase == .finished && room.duel.round==round+1)
+        }
+        print("PASS 60 simulated minutes, 720 M134 magazines, auto-refill on both seats")
+    }
+    static func regression() {
+        for gun in Weapon.allCases {
+            var r=Referee()
+            _=r.apply(.equip(weapon:gun),from:.host,now:0)
+            for side:Side in [.host,.guest] { _=r.apply(.ready,from:side,now:0) }
+            for side:Side in [.host,.guest] { _=r.apply(.held,from:side,now:5) }
+            precondition(r.apply(.fire(zone:.torso),from:.host,now:5.01)?.event == .fire(.host,.torso))
+            precondition(r.apply(.fire(zone:.torso),from:.host,now:5.011) == nil)
+            _=r.tick(5.9)
+            precondition(r.duel[.guest].hp == 500-gun.damage(.torso) && !r.duel.active)
+        }
+        var history=TargetHistory()
+        let p=CGPoint(x:0.5,y:0.4)
+        for i in 0..<1000 {
+            let t=Double(i)*0.5
+            var a=Sight(zone:.torso,label:p,aspect:1.6,verified:true,capturedAt:t,shoulder:p,span:0.22,shirt:.init(repeating:0.06))
+            precondition(history.filter(a,team:false,now:t).zone == .torso)
+            a.shirt = .init(repeating:0.94)
+            a.capturedAt=t+0.1
+            precondition(history.filter(a,team:false,now:t+0.1).zone == .miss)
+            a.multiple=true
+            a.capturedAt=t+0.2
+            precondition(history.filter(a,team:false,now:t+0.2).crowded)
+        }
+        print("PASS: all weapon cooldowns, sensor gaps and 1000 synthetic target changes")
+    }
     static func main() throws {
+        regression()
+        sustainedFire()
         try supplies()
         delayedHost()
         heldFire()
@@ -361,12 +420,12 @@ struct Rules {
         _ = team.tick(8)
         for seat in 0...3 { _ = team.apply(.held,from:seat,at:8) }
         precondition(team.apply(.tag(zone:.head,target:2),from:0,at:8))
-        precondition(team.apply(.tag(zone:.torso,target:3),from:0,at:8.01))
-        _ = team.tick(8.2)
-        let state=team.frames(8.2)
+        precondition(team.apply(.tag(zone:.torso,target:3),from:0,at:8.27))
+        _ = team.tick(8.45)
+        let state=team.frames(8.45)
         precondition(state[2].duel[.guest].hp==500 && state[3].duel[.guest].hp==468)
         precondition(state[0].duel[.host].ammo==10 && state[0].duel[.guest].hits==[32])
-        team.connect(1,false,at:8.25)
+        team.connect(1,false,at:8.47)
         team.connect(1,true,at:9)
         precondition(team.apply(.resume,from:1,at:9))
         precondition(!team.frames(9)[0].duel.active)
@@ -446,6 +505,14 @@ struct Rules {
         scene.torso = nil
         _ = space.check(&s,scene,at:1.48)
         precondition(s.zone == .miss)
+        scene.front=nil
+        s.zone = .torso
+        s.capturedAt=2.2
+        precondition(space.check(&s,scene,at:2.2) != nil && s.zone == .miss)
+        space.receive(peer,at:2.21)
+        s.zone = .torso
+        _=space.check(&s,scene,at:2.22)
+        precondition(s.zone == .torso)
         print("PASS: room axes, motion, measured vs estimated depth, tracking loss and optional compass")
         var practice = TrainingRound(start: 0)
         precondition(practice.tick(2) == nil && practice.attacking == 0)
@@ -478,9 +545,10 @@ struct Rules {
         let first = Request(round:1,serial:1,move:.fire(zone:.miss))
         let shot = game.receive(first, now:5.1)!
         precondition(game.receive(first,now:5.1) == nil)
-        for _ in 0..<16 { precondition(act(.fire(zone:.miss),.guest,5.1) != nil) }
-        precondition(game.duel[.guest].ammo == 0 && act(.fire(zone:.head),.guest,5.8) == nil)
-        precondition(game.tick(6.01)?.duel[.guest].ammo == 17)
+        var magazine=game
+        for i in 1...16 { precondition(magazine.apply(.fire(zone:.miss),from:.guest,now:5.1+Double(i)*0.22) != nil) }
+        precondition(magazine.duel[.guest].ammo == 0 && magazine.apply(.fire(zone:.head),from:.guest,now:8.8) == nil)
+        precondition(magazine.tick(9.53)?.duel[.guest].ammo == 17)
         precondition(act(.rescan,.guest,6.1) == nil && game.duel.scanning == nil)
         var paused = game
         _ = paused.apply(.reload,from:.guest,now:6.21)
@@ -494,11 +562,11 @@ struct Rules {
         _ = table.apply(.held,from:.host,now:6.21)
         precondition(table.apply(.fire(zone:.head),from:.host,now:6.22)?.event == .fire(.host,.miss))
         precondition(table.apply(.held,from:.guest,now:6.23)?.duel.active == true)
-        _ = table.apply(.fire(zone:.head),from:.host,now:6.24)
-        precondition(table.apply(.flat,from:.guest,now:6.25)?.duel.active == false)
-        _ = table.tick(6.4)
+        _ = table.apply(.fire(zone:.head),from:.host,now:6.45)
+        precondition(table.apply(.flat,from:.guest,now:6.46)?.duel.active == false)
+        _ = table.tick(6.5)
         precondition(table.duel[.guest].hp == 500 && table.duel[.host].ammo == 15)
-        _ = table.apply(.held,from:.guest,now:6.41)
+        _ = table.apply(.held,from:.guest,now:6.51)
         precondition(table.tick(6.75)?.duel.active == false)
         precondition(table.apply(.fire(zone:.torso),from:.guest,now:6.76)?.event == .fire(.guest,.miss))
         var grip = Grip()
@@ -511,30 +579,48 @@ struct Rules {
         print("PASS: both screens must be raised, dropped phone cancels in-flight hit, heartbeat timeout")
         _ = act(.held,.host,6.28)
         _ = act(.held,.guest,6.29)
-        for zone: HitZone in [.arm,.leg,.torso] {
-            precondition(act(.fire(zone:zone),.host,6.3)?.event == .fire(.host,zone))
+        for (i,zone) in [HitZone.arm,.leg,.torso].enumerated() {
+            let t = 6.3+Double(i)*0.23
+            _ = act(.held,.host,t)
+            _ = act(.held,.guest,t)
+            precondition(act(.fire(zone:zone),.host,t)?.event == .fire(.host,zone))
         }
-        precondition(game.tick(6.5)?.duel[.guest].hp == 448)
-        _ = act(.held,.host,6.99)
-        _ = act(.held,.guest,6.99)
-        for _ in 0..<9 {
-            precondition(act(.fire(zone:.head),.guest,7) != nil)
-            precondition(act(.fire(zone:.head),.host,7) != nil)
+        precondition(game.tick(6.95)?.duel[.guest].hp == 448)
+        for i in 0..<9 {
+            let t = 7.1+Double(i)*0.23
+            _ = act(.held,.host,t)
+            _ = act(.held,.guest,t)
+            precondition(act(.fire(zone:.head),.guest,t) != nil)
+            precondition(act(.fire(zone:.head),.host,t) != nil)
         }
-        precondition(act(.fire(zone:.head),.guest,7.1) != nil)
-        precondition(game.tick(7.16)?.duel.phase == .live)
-        precondition(act(.fire(zone:.arm),.guest,7.2) == nil)
-        precondition(game.tick(7.25)?.duel.phase == .finished)
+        // Only the previously wounded player falls in nine hits.
+        _ = game.tick(9.15)
+        precondition(game.duel.winner == .host)
+        var tie=Referee()
+        for s:Side in [.host,.guest] { _=tie.apply(.ready,from:s,now:0) }
+        for i in 0..<10 {
+            let t=5.1+Double(i)*0.23
+            for s:Side in [.host,.guest] { _=tie.apply(.held,from:s,now:t) }
+            _=tie.apply(.fire(zone:.head),from:.host,now:t)
+            _=tie.apply(.fire(zone:.head),from:.guest,now:t+0.05)
+        }
+        game=tie
+        precondition(game.tick(7.33)?.duel.phase == .live)
+        precondition(act(.fire(zone:.arm),.guest,7.34) == nil)
+        precondition(game.tick(7.4)?.duel.phase == .finished)
         precondition(game.duel.winner == nil && game.duel[.host].hp == 0 && game.duel[.guest].hp == 0)
         precondition(act(.ready,.guest,8)?.duel.phase == .finished)
         precondition(act(.ready,.host,8)?.duel.round == 2)
         precondition(game.tick(13)?.duel[.guest].hp == 500)
         precondition(game.receive(Request(round:1,serial:2,move:.reload),now:13) == nil)
         precondition(!game.duel.active)
-        _ = act(.held,.host,13)
-        _ = act(.held,.guest,13)
-        for _ in 0..<10 { _ = act(.fire(zone:.head),.guest,13) }
-        precondition(game.tick(13.2)?.duel.winner == .guest)
+        for i in 0..<10 {
+            let t=13+Double(i)*0.23
+            _ = act(.held,.host,t)
+            _ = act(.held,.guest,t)
+            _ = act(.fire(zone:.head),.guest,t)
+        }
+        precondition(game.tick(15.25)?.duel.winner == .guest)
         var parser = PacketBuffer()
         var bytes = try JSONEncoder().encode(Packet.state(shot))
         bytes.append(10)

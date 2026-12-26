@@ -18,7 +18,7 @@ cleanup() {
 }
 trap cleanup EXIT
 python3 Tests/Full3D/setup.py
-(cd "$Q/Popback" && xcodebuild -quiet -scheme Popback -project Popback.xcodeproj -configuration Debug \
+(cd "$Q/Popback" && xcodebuild -quiet -scheme Popback -project Popback.xcodeproj -configuration Release \
     -sdk iphonesimulator -destination "id=$IP" -derivedDataPath "$Q/build" \
     PRODUCT_BUNDLE_IDENTIFIER="$P" CODE_SIGNING_ALLOWED=NO build)
 for id in "$IP" "$PAD"; do
@@ -31,12 +31,20 @@ for mode in normal stress; do
     for id in "$IP" "$PAD"; do
         dir=$(xcrun simctl get_app_container "$id" "$P" data)/Documents
         for n in {1..120}; do
-            if grep -qx PASS "$dir/test.txt" 2>/dev/null; then break; fi
+            # Each of the four shots must hit. A miss is terminal for this
+            # scenario, so preserve both logs immediately instead of timing out.
+            if grep -Eq '^PASS$|^event fire.*HitZone[.]miss' "$dir/test.txt" 2>/dev/null; then break; fi
             sleep 1
         done
         cp "$dir/test.txt" "$out/$mode-$id.log"
         xcrun simctl io "$id" screenshot "$out/$mode-$id.png"
-        grep -qx PASS "$dir/test.txt"
+        if ! grep -qx PASS "$dir/test.txt"; then
+            for other in "$IP" "$PAD"; do
+                peer=$(xcrun simctl get_app_container "$other" "$P" data)/Documents
+                cp "$peer/test.txt" "$out/$mode-$other.log" || true
+            done
+            exit 1
+        fi
         grep -qx "step 2 center=true grip=$([[ $mode == stress ]] && echo false || echo true)" "$dir/test.txt"
         grep -q 'me=mini/98/363 other=mini/98/363' "$dir/test.txt"
         [[ $(grep -c '^event fire' "$dir/test.txt") == 4 ]]
