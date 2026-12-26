@@ -1,19 +1,26 @@
 #!/bin/bash
-# Two booted iOS simulators. No device builds or real cameras.
+# Two iOS simulators. Boot on demand after building to reduce memory pressure. No device builds or real cameras.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 IP=${1:?Pass iPhone simulator UDID}
 PAD=${2:?Pass iPad simulator UDID}
 [[ "$IP" != "$PAD" ]]
 for id in "$IP" "$PAD"; do
-    xcrun simctl list devices booted | grep -F "($id) (Booted)" >/dev/null
+    xcrun simctl list devices available | grep -F "($id)" >/dev/null
 done
+started=()
+installed=()
 export I="$PWD" Q=$(mktemp -d)
 P="design.st651102064101.games.popback.probe$RANDOM"
 out=$(mktemp -d)
 echo "Evidence in $out"
 cleanup() {
-    for id in "$IP" "$PAD"; do xcrun simctl uninstall "$id" "$P" 2>/dev/null || true; done
+    for id in "${installed[@]:-}"; do
+        if [[ -n "$id" ]]; then xcrun simctl uninstall "$id" "$P" 2>/dev/null || true; fi
+    done
+    for id in "${started[@]:-}"; do
+        if [[ -n "$id" ]]; then xcrun simctl shutdown "$id" || true; fi
+    done
     rm -rf "$Q"
 }
 trap cleanup EXIT
@@ -22,7 +29,13 @@ python3 Tests/Full3D/setup.py
     -sdk iphonesimulator -destination "id=$IP" -derivedDataPath "$Q/build" \
     PRODUCT_BUNDLE_IDENTIFIER="$P" CODE_SIGNING_ALLOWED=NO build)
 for id in "$IP" "$PAD"; do
-    xcrun simctl install "$id" "$Q/build/Build/Products/Debug-iphonesimulator/Popback.app"
+    if ! xcrun simctl list devices booted | grep -F "($id) (Booted)" >/dev/null; then
+        xcrun simctl boot "$id"
+        started+=("$id")
+    fi
+    xcrun simctl bootstatus "$id" >/dev/null
+    xcrun simctl install "$id" "$Q/build/Build/Products/Release-iphonesimulator/Popback.app"
+    installed+=("$id")
 done
 for mode in normal stress; do
     xcrun simctl launch "$PAD" "$P" host "$mode"
