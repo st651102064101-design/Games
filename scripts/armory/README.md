@@ -34,7 +34,9 @@ Each GLB is self-contained. Coordinates use +Y up and −Z forward in viewmodel 
 
 Keep NOTICE.txt and SOUND_CREDITS.txt with redistributed assets and credit the relevant authors. P17 and P12 adapt [AnimatedPistol by JUST](https://sketchfab.com/3d-models/animatedpistol-d52bd01ee951440294a73c40c830a541) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes include the rig conversion, camera, materials, timing, sights and round counter. The additional meshes, previews, props and motion tracks were authored for Popback using the supplied images as visual references.
 
-The 56 Freesound sources include recordings, blanks, handling foley and designed effects. Edits include trimming, EQ, mono mixing, layering and gain. See SOUND_CREDITS.txt for individual source links, creators, license versions and substitutions. For example the AUG shares an M4A1 recording, the FAMAS uses M16 material and the MP5 uses blanks. Model labels describe the game inventory. They do not certify the origin of each recording.
+The 52 Freesound and six Wikimedia Commons sources include range recordings, blanks, handling foley and designed effects. Edits include trimming, EQ, mono mixing, layering and gain. See SOUND_CREDITS.txt for source links, creators, license versions and substitutions. The AUG uses M4A1 recordings, the M82 uses the related Barrett M107, and the MP5 uses blanks. Model labels describe the game inventory.
+
+The edits famas0.wav and famas1.wav are adapted solely from [Famas rafale 3 coups by Trollmaster889](https://commons.wikimedia.org/wiki/File:Famas_rafale_3_coups.ogg). Both edits are released under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Each keeps only one report from a burst with a filtered and faded tail. These files can be obtained separately in the Sounds directory of the downloadable ZIP without installing the game.
 
 ## Rebuild from the Games repository
 
@@ -50,7 +52,7 @@ NODE_PATH="$PWD/build/verify/node_modules" node scripts/armory/check-glb.cjs bui
 
 To compare packaged resources, pass one or more APKs, locally signed IPAs or Popback iOS source ZIPs as arguments to verify.py. The script checks the catalog files, index ranges, normals, motion lengths, audio onset and peak levels, credits and exact contents of the shipped Sidearm directory.
 
-When changing the assets, keep existing network IDs stable. Run catalog.py without `--check` to update Swift, Java and the platform tables. The following commands rebuild the individual outputs. Run export.py again afterwards. Rendering uses Blender's Python module (tested with bpy 5.2.6). On supported Apple GPUs add `--gpu METAL`. Generating sounds requires the locally licensed source recordings listed in sources.tsv decoded to mono 44.1 kHz signed PCM16 and named by Freesound ID, for example `34982.wav`.
+When changing the assets, keep existing network IDs stable. Run catalog.py without `--check` to update Swift, Java and the platform tables. The following commands rebuild the individual outputs. Run export.py again afterwards. Rendering uses Blender's Python module (tested with bpy 5.2.6). On supported Apple GPUs add `--gpu METAL`. Generating sounds requires the locally licensed source recordings listed in sources.tsv decoded to mono 44.1 kHz signed PCM16 and named by the first column of sources.tsv, for example `34982.wav`. The wm-prefixed entries use Wikimedia Commons page IDs. Use the original OGG for FAMAS and the original OGV for wm16858739. For the remaining Wikimedia entries decode the 240p VP9 transcode, taking just 130–160 seconds for wm57885404.wav.
 
 ```sh
 python3 scripts/armory/arsenal.py

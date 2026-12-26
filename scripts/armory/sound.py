@@ -2,7 +2,9 @@
 
 Run with Python, NumPy and SciPy, pointing at a local directory of the originals
 listed in SOUND_CREDITS.txt. Inputs are mono 44100 Hz int16 <sound-id>.wav decoded
-from the high quality Freesound previews. No time stretching or pitch shifting.
+from Freesound or the named Wikimedia Commons recording in sources.tsv.
+For the M107 review, wm57885404.wav covers source seconds [130,160).
+No time stretching or pitch shifting.
 """
 from catalog import GUNS, MOBILE
 from collections import defaultdict
@@ -71,7 +73,7 @@ def build():
     ROOT.mkdir(parents=True, exist_ok=True)
     pair('g17',(34982,7.221,.64),(34982,10.135,.60),.204)
     pair('g19',(35800,.384,.173),(35800,1.229,.232),.182)
-    pair('nine',(377789,.625,.48),(377789,10.748,.51),.195)
+    pair('nine',('wm76180919',42.367,.536),('wm76180919',30.627,.437),.195)
     pair('colt',(249883,1.280,.54),(740897,.016,.65),.213)
     pair('magnum',(49512,.101,.81),(49512,1.561,.79))
     pair('special',(835200,.211,.58),(835200,2.054,.60))
@@ -80,7 +82,9 @@ def build():
     pair('m16',(255217,.598,.355),(255217,3.5,.356),.154,.70)
     pair('m4',(854176,.001,.405),(854177,.001,.43),.14,.715)
     pair('aug',(854178,.001,.367),(854179,.001,.376),.112,.71)
-    pair('famas',(255217,7.253,.286),(255217,10.496,.309),.105,.68)
+    # Take only the last report of each three-shot burst. Its room tail
+    # decays naturally. Keep the BY-SA samples independent of other layers.
+    pair('famas',('wm49117754',1.000,.315),('wm49117754',6.965,.322),gain=.68)
     pair('scar',(702225,.032,.435),(231245,.648,.459),.183,.765)
     pair('rpd',(156897,5.342,.090),(156897,18.630,.114),.162,.74)
     pair('svd',(182790,.423,.73),(182790,2.160,.649),.294,.82)
@@ -100,9 +104,9 @@ def build():
     pair('sniper',(855607,.007,1.35),(855607,.007,1.16),.56)
     pair('r700',(43756,.890,1.348),(43756,.890,1.16),.57)
     # Avoid borrowing the entire burst for a single trigger tap.
-    for j, start in enumerate([.04,1.898]):
-        cue('bmg'+str(j),[(183656,start,.117,0,.85),(855607,.01,.73,0,.49),
-                          (855598,.089,.505,.406,.25)],.86)
+    # The Barrett recording is a near relative of the M82. Cut the range
+    # impacts after each report. The reload uses the M82 recording below.
+    pair('bmg',('wm57885404',5.139,.803),('wm57885404',17.513,.951),gain=.86)
     pair('belt',(538302,.156,.136),(538302,.303,.117),.188,.72)
     pair('saw',(568010,.094,.077),(568010,9.011,.08),.126,.65)
     # One clipped transient, a crossfading slice of the same take at full
@@ -112,8 +116,12 @@ def build():
                           (85246,running,.078,.004,.45),
                           (85246,6.269,.142,.037,.05)],.59)
     pair('m203',(162402,.021,.501),(162402,.021,.485))
-    pair('mk19',(182792,.671,.182),(182792,2.849,.19))
-    pair('rocket',(249298,.114,1.54),(249298,3.965,1.51))
+    # The close mic supplies the mechanical snap and a second M32 range
+    # recording adds low frequencies. Keep them on the same downbeat.
+    for j, (cycle,boom) in enumerate([(85.500,67.421),(112.644,77.652)]):
+        cue('m32'+str(j),[('wm16858739',cycle,.38,0,.64),
+                         ('wm61273002',boom,.142,0,.66)])
+    pair('rocket',('wm57448794',29.372,1.14),('wm57448794',58.055,1.22))
     # For throws the spoon/pin sound precedes the delayed detonation.
     for key in ('boom','mk2','flash','signal'):
         for n in range(2):
@@ -148,7 +156,7 @@ def build():
     assert required == {s for names in OUTPUTS.values() for s in names}
     profiles = [f"{g['name']:12} {g['report']:9} {g['handling']}" for g in GUNS]
     rows = ["POPBACK   /   SOUND CREDITS",
-            "Sources from Freesound. Titles, authors and terms follow each cue.",
+            "Sources from Freesound and Wikimedia Commons. See individual cues below.",
             "Edited for the game with excerpting, mono mixing, filtering, gain, fades and layers.",
             "Each weapon has two edits. Some edits reuse the closest available",
             "recording from the same family. Recordings, blanks and designed",
@@ -157,15 +165,24 @@ def build():
             "","Weapon       Shot      Reload",*profiles,"",
             "Source notes for the menu names",
             "P17 / P12 use Glock 17 / 19, R357 and R38 use .357 / .38.",
-            "MP5 uses blanks. MP7 was recorded suppressed. M9 uses a 9mm range",
-            "recording with M9 handling. MAC-10 uses its reload with .45 pistol",
-            "reports, shared in other edits by M1928 and Vector. AKS-74U uses",
-            "an AK-74U sample. SVD uses a sniper recording of unspecified model.",
-            "FAMAS shares M16 and AUG shares M4A1 recordings. AA-12 uses SPAS-12.",
-            "Coach uses shotgun range recordings. M82 mixes .50 MG and M2010",
-            "recordings with M82 handling. MGL uses Mk 19. RPG-7 uses generic",
-            "RPG launcher reports with RPG-7 handling. The throwables use",
+            "MP5 uses blanks. MP7 was recorded suppressed. M9 combines a",
+            "USMC pistol range recording with a separate M9 reload. MAC-10",
+            "uses its reload with .45 pistol reports, also used in other edits",
+            "by M1928 and Vector. AKS-74U uses an AK-74U recording.",
+            "FAMAS uses isolated final reports from two F1 bursts. AUG uses M4A1.",
+            "AA-12 uses SPAS-12. Coach uses shotgun range recordings.",
+            "R700 uses a .308 recording. SVD uses an unspecified sniper rifle.",
+            "M82 uses Barrett M107 reports and an M82A1 handling recording.",
+            "MGL combines M32A1 and M32. RPG-7 uses Polish RPG range audio and",
+            "RPG-7 handling. The throwables use",
             "edited impacts and explosion or flash effects with real metal foley.",
+            "",
+            "The edited FAMAS cues (famas0.wav and famas1.wav) are available",
+            "under CC BY-SA 4.0. They contain only cuts of Trollmaster889's",
+            "recording with mono conversion, filtering, fades and gain adjustment.",
+            "https://creativecommons.org/licenses/by-sa/4.0/",
+            "Public-domain US government material is identified per recording.",
+            "No endorsement from any government agency or author is implied.",
             "",
             "For details on the public-domain footage excerpts by qubodup see",
             "Senior Airman Tristan Viglianco, https://www.dvidshub.net/video/799421/",
@@ -175,13 +192,25 @@ def build():
     used=set()
     for line in SOURCES.read_text().splitlines():
         sid, title, author, page, licence = line.split('\t')
-        if int(sid) in OUTPUTS:
+        source = sid if sid.startswith('wm') else int(sid)
+        if page.startswith('https://commons.wikimedia.org/wiki/File:'):
+            assert sid.startswith('wm') and licence in {
+                'Public domain / United States Government work',
+                'https://creativecommons.org/licenses/by/3.0/',
+                'https://creativecommons.org/licenses/by-sa/4.0/'}
+        else:
+            assert page.startswith('https://freesound.org/') and sid.isdecimal()
             assert licence.startswith(('https://creativecommons.org/licenses/by/',
                                        'https://creativecommons.org/publicdomain/zero/'))
-            used.add(int(sid))
-            usage = ', '.join(sorted(OUTPUTS[int(sid)]))
-            if len(usage)>115: usage='Ejected shell layers and reloads'
-            rows.extend([f'{title}  /  {author}',page,licence,usage,''])
+        if licence.endswith('/by-sa/4.0/'):
+            assert OUTPUTS.get(source) == {'famas0', 'famas1'}
+            assert all(not {'famas0', 'famas1'}.intersection(names)
+                       for key, names in OUTPUTS.items() if key != source)
+        assert source in OUTPUTS and source not in used, sid
+        used.add(source)
+        usage = ', '.join(sorted(OUTPUTS[source]))
+        if len(usage)>115: usage='Ejected shell layers and reloads'
+        rows.extend([f'{title}  /  {author}',page,licence,usage,''])
     assert used == set(OUTPUTS), set(OUTPUTS)-used
     CREDIT.write_text('\n'.join(rows))
     print(len(used),'sources,',len(required),'offline effects')

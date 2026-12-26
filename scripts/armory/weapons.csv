@@ -34,7 +34,7 @@ id,swift,java,name,group,rounds,damage,reload,ms,report,handling,action,finish,m
 32,rpd,RPD,RPD,5,60,38,2.95,96,rpd,box,rpd,walnut,1.597,0.83
 33,mini,MINI,M134,5,99,19,3.90,55,mini,box,rotary,steel,1.603,0.56
 34,m203,M203,M203,6,1,144,1.87,1100,m203,tube,tube,walnut,1.041,1.16
-35,mgl,MGL,MGL,6,6,118,3.50,565,mk19,tube,cylinder,steel,1.302,1.27
+35,mgl,MGL,MGL,6,6,118,3.50,565,m32,tube,cylinder,steel,1.302,1.27
 36,rpg,RPG,RPG-7,6,1,195,2.90,1490,rocket,tube,rocket,rose,1.853,1.56
 37,mk2,MK2,Mk 2,7,1,150,3.10,0,mk2,pin,frag,olive,0,0
 38,impact,IMPACT,CTS 7290,7,1,88,1.87,0,flash,pin,can,carbon,0,0
