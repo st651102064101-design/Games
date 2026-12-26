@@ -29,3 +29,18 @@ patch('App/Match.swift','            logTest("received ','''            if let f
             logTest("received ''')
 patch('App/Match.swift','            field.record(weapon,at:clock,remote:false,hit:zone != .miss)','''            field.record(weapon,at:clock,remote:false,hit:zone != .miss)
             if weapon.group>=6, let f=field.flights.last { captures.append(f) }''')
+# Only the isolated simulator copy has a way to cut a live connection.
+patch('Core/Room.swift','    private func attach(_ link: NWConnection) {','''    func disconnectForTest() { peer?.cancel() }
+    private func attach(_ link: NWConnection) {''')
+patch('App/Match.swift','    private var lastRev = -1','''    private var lastRev = -1
+    private var didStall=false, didForce=false, didResume=false''')
+patch('App/Match.swift','            self.recovering = true','''            self.logTest("interrupted")
+            self.recovering = true''')
+patch('App/Match.swift','        revision = state.revision','''        if game.paused && !state.duel.paused && state.duel.phase == .live {
+            logTest("resumed")
+            didResume=true
+            stableSince=nil
+        }
+        revision = state.revision''')
+patch('App/Match.swift','    func fail(_ message: String) {','''    func fail(_ message: String) {
+        logTest("FAIL " + message)''')

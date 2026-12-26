@@ -122,14 +122,14 @@ struct VisionCheck {
             if close == .torso { closeHits+=1 }
             precondition(close == .torso || close == .miss)
         }
-        precondition(closeHits>0,"The test player's visible chest must remain hittable")
-        for scale:CGFloat in [0.5,1,1.6,2.5,3.5,4.5,5.5] {
+        precondition(closeHits==2,"The test player's visible chest must remain hittable")
+        for scale:CGFloat in [0.5,1,1.6,2.5,3,3.5,4.5,5.5] {
             let dx = -person.extent.width*0.12*scale*rect.height/person.extent.height
             precondition(shot(pixels(person,fraction:scale,offset:dx,focusY:0.57)) == .miss)
             precondition(shot(pixels(person,fraction:scale,focusY:0.56,occluder:desk)) == .miss)
             precondition(shot(pixels(desk,fraction:scale)) == .miss)
         }
-        print("PASS: close torso at \(closeHits)/2 scales, 21 off-body, desk and covered exposures miss")
+        print("PASS: close torso at \(closeHits)/2 scales, 24 off-body, desk and covered exposures miss")
         var game = Referee()
         _ = game.apply(.ready,from:.host,now:0)
         _ = game.apply(.ready,from:.guest,now:0)

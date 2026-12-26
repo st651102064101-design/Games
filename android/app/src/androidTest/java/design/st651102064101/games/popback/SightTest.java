@@ -508,8 +508,8 @@ public class SightTest {
                     } finally { if(!view.isRecycled()) view.recycle(); }
                 }
             }
-            assertTrue("Centered player missed during scale changes: "+centered,centered>=6);
-            assertTrue("Missing close torso: "+close,close>=3);
+            assertTrue("Centered player missed during scale changes: "+centered,centered>=7);
+            assertTrue("Missing close torso: "+close,close>=4);
             android.util.Log.i("PopbackCheck","Torso "+centered+"/8, close "+close+", 24 clear misses");
         } finally {player.recycle();desk.recycle();}
     }

@@ -20,6 +20,13 @@ public class RoomLinkTest {
         }
         final LinkedBlockingQueue<RoomSpace.Point> points = new LinkedBlockingQueue<>();
         public void position(RoomSpace.Point point,double at) { points.add(point); }
+        volatile int interruptions;
+        public void connection(boolean recovering) { if(recovering) interruptions++; }
+        void disconnect() throws Exception {
+            var field=RoomLink.class.getDeclaredField("socket");
+            field.setAccessible(true);
+            ((java.net.Socket)field.get(link)).close();
+        }
         Game latest;
         public void update(Game state, double at) { latest=state; events.add(state); }
         public void failed(String reason) { events.add(reason); }
@@ -151,6 +158,39 @@ public class RoomLinkTest {
             runner.runOnMainSync(() -> guest.link.send(second,Game.Action.READY,Game.Zone.MISS));
             assertFalse(owner.next().scanning());
             assertFalse(guest.next().scanning());
+            runner.runOnMainSync(() -> owner.link.send(owner.latest,Game.Action.READY,Game.Zone.MISS));
+            assertEquals(Game.Phase.COUNTDOWN,owner.next().phase);
+            assertEquals(Game.Phase.COUNTDOWN,guest.next().phase);
+            // Past both connection and weapon warm-up windows, block the UI
+            // longer than the read timeout. The writer must still send pings.
+            Thread.sleep(13000);
+            runner.runOnMainSync(owner.link::tick);
+            assertEquals(Game.Phase.LIVE,owner.next().phase);
+            assertEquals(Game.Phase.LIVE,guest.next().phase);
+            runner.runOnMainSync(() -> android.os.SystemClock.sleep(3200));
+            runner.waitForIdleSync();
+            assertEquals(0,owner.interruptions+guest.interruptions);
+
+            guest.disconnect();
+            assertTrue(owner.next().paused);
+            assertTrue(owner.next().paused);
+            assertTrue(guest.next().paused);
+            Game resumed=owner.next(), replica=guest.next();
+            assertFalse(resumed.paused || replica.paused || resumed.active || replica.active);
+            assertEquals(resumed.revision,replica.revision);
+            assertEquals(12,replica.friend.ammo());
+            assertEquals(1,owner.interruptions);
+            assertEquals(1,guest.interruptions);
+
+            runner.runOnMainSync(() -> owner.link.send(owner.latest,Game.Action.PAUSE,Game.Zone.MISS));
+            assertTrue(owner.next().paused);
+            assertTrue(guest.next().paused);
+            guest.disconnect();
+            assertTrue(owner.next().paused);
+            assertTrue(guest.next().paused);
+            runner.runOnMainSync(() -> assertTrue(owner.latest.paused));
+            assertEquals(2,owner.interruptions);
+
         } finally {
             runner.runOnMainSync(() -> { guest.link.close(); owner.link.close(); });
         }

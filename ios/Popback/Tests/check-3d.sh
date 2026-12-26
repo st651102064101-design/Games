@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 IP=${1:?Pass iPhone simulator UDID}
 PAD=${2:?Pass iPad simulator UDID}
-[[ "$IP" != "$PAD" ]]
+[[ "$IP" != "$PAD" ]] || exit 1
 for id in "$IP" "$PAD"; do
     xcrun simctl list devices available | grep -F "($id)" >/dev/null
 done
@@ -46,7 +46,7 @@ for mode in normal stress; do
         for n in {1..120}; do
             # Each of the four shots must hit. A miss is terminal for this
             # scenario, so preserve both logs immediately instead of timing out.
-            if grep -Eq '^PASS$|^event fire.*HitZone[.]miss' "$dir/test.txt" 2>/dev/null; then break; fi
+            if grep -Eq '^PASS$|^FAIL |^event fire.*HitZone[.]miss' "$dir/test.txt" 2>/dev/null; then break; fi
             sleep 1
         done
         cp "$dir/test.txt" "$out/$mode-$id.log"
@@ -60,8 +60,15 @@ for mode in normal stress; do
         fi
         grep -qx "step 2 center=true grip=$([[ $mode == stress ]] && echo false || echo true)" "$dir/test.txt"
         grep -q 'me=mini/98/363 other=mini/98/363' "$dir/test.txt"
-        [[ $(grep -c '^event fire' "$dir/test.txt") == 4 ]]
-        [[ $(grep -c '^rendered ' "$dir/test.txt") == 6 ]]
+        [[ $(grep -c '^event fire' "$dir/test.txt") == 4 ]] || { echo "Unexpected events in $out/$mode-$id.log" >&2; exit 1; }
+        [[ $(grep -c '^rendered ' "$dir/test.txt") == 6 ]] || { echo "Unexpected events in $out/$mode-$id.log" >&2; exit 1; }
+        if [[ $mode == stress ]]; then
+            [[ $(grep -cx interrupted "$dir/test.txt") == 1 ]] || { echo "Unexpected events in $out/$mode-$id.log" >&2; exit 1; }
+            [[ $(grep -cx resumed "$dir/test.txt") == 1 ]] || { echo "Unexpected events in $out/$mode-$id.log" >&2; exit 1; }
+            if [[ $id == "$PAD" ]]; then
+                [[ $(grep -Ex 'stall|force|interrupted|resumed' "$dir/test.txt") == $'stall\nforce\ninterrupted\nresumed' ]] || { echo "Unexpected events in $out/$mode-$id.log" >&2; exit 1; }
+            fi
+        fi
         cp "$dir"/*.png "$out/"
         mv "$dir/test.txt" "$out/$mode-$id.log"
         echo "PASS $mode $id"

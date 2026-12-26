@@ -312,6 +312,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
 
     void resetTilt() { tilt=new Sight.TiltPause(); }
     @Override protected void onPause() {
+        if(room!=null) room.keepPaused();
         resetTilt();
         stopWeaponAudio();
         if (tutorial != null) tutorial.suspendMovie();
@@ -562,6 +563,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     }
 
     @Override public void cameraInterrupted() {
+        if(room!=null) room.keepPaused();
         resetTilt();
         torch(false);
         if (hud.game != null && !hud.game.drill) submit(Game.Action.PAUSE);

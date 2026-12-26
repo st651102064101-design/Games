@@ -53,7 +53,7 @@ struct Room: Equatable {
     }
 }
 
-// All callbacks and API calls are on the main queue. TLS binds the connection to the scanned QR.
+// Game callbacks and API calls are on the main queue. TLS binds the connection to the scanned QR.
 final class RoomLink {
     var interrupted: () -> Void = {}
     var restored: () -> Void = {}
@@ -68,7 +68,21 @@ final class RoomLink {
     private var input = PacketBuffer()
     private var watchdog: DispatchSourceTimer?
     private var lastRead: TimeInterval = 0
-    private var nextPing: TimeInterval = 0
+    // Keep transport liveness independent of SceneKit and camera callbacks.
+    // The timer owns no game state and can only send a ping on its own socket.
+    private let transport=DispatchQueue(label:"popback.transport",qos:.userInitiated)
+    private var heartbeat: DispatchSourceTimer?
+    private func makeHeartbeat(_ link:NWConnection) -> DispatchSourceTimer {
+        let timer=DispatchSource.makeTimerSource(queue:transport)
+        let ping=Data("{\"ping\":{}}\n".utf8)
+        timer.schedule(deadline:.now(),repeating:0.5,leeway:.milliseconds(50))
+        timer.setEventHandler { [weak link] in
+            guard let link, case .ready = link.state else { return }
+            link.send(content:ping,completion:.idempotent)
+        }
+        timer.resume()
+        return timer
+    }
     private var warmUntil: TimeInterval = 0
     private var lastLoadout: (Weapon, Weapon)?
     private var deadline: TimeInterval?
@@ -156,55 +170,75 @@ final class RoomLink {
         input = PacketBuffer()
         if !recovering && listener != nil && room?.androidOwner != true { deadline = clock + 12 }
         // Retry a stalled reconnect without waiting for the full room deadline.
-        if recovering && listener == nil {
+        if recovering {
             DispatchQueue.main.asyncAfter(deadline:.now()+1.5) { [weak self, weak link] in
                 guard let self, let link, self.peer === link, !self.online else { return }
+                // Under render pressure the ready callback can be queued
+                // behind a frame even though TLS has already completed.
+                if case .ready = link.state { return }
                 self.lost()
             }
         }
+        // NWConnection also schedules its own work on its start queue. A timer
+        // on a worker queue alone cannot keep a main-queue transport moving.
+        heartbeat=makeHeartbeat(link)
         link.stateUpdateHandler = { [weak self, weak link] state in
-            guard let self, let link, self.peer === link else { return }
-            switch state {
-            case .ready:
-                guard !self.online else { return }
-                self.online = true
-                self.deadline = nil
-                self.lastRead = self.clock
-                self.lastLoadout = nil
-                self.warmUntil = self.clock + 12
-                self.nextPing = 0
-                self.browser?.cancel()
-                self.browser = nil
-                // Keep the original Bonjour service for a short, authenticated reconnect.
-                self.read(link)
-                if self.recovering {
-                    self.recovering = false
-                    self.restored()
-                } else { self.connected() }
-            case .failed, .cancelled:
-                self.lost()
-            default: break
+            DispatchQueue.main.async { [weak self, weak link] in
+                guard let self, let link, self.peer === link else { return }
+                self.changed(state,on:link)
             }
         }
-        link.start(queue: .main)
+        link.start(queue:transport)
+    }
+
+    private func changed(_ state:NWConnection.State,on link:NWConnection) {
+        switch state {
+        case .ready:
+            guard !self.online else { return }
+            self.online = true
+            if !recovering { deadline=nil }
+            self.lastRead = self.clock
+            self.lastLoadout = nil
+            self.warmUntil = self.clock + 12
+            self.browser?.cancel()
+            self.browser = nil
+            // Keep the original Bonjour service for a short, authenticated reconnect.
+            self.read(link)
+            if recovering { send(.ping) }
+            else { connected() }
+        case .failed, .cancelled:
+            self.lost()
+        default: break
+        }
     }
 
     private func read(_ link: NWConnection) {
         link.receive(minimumIncompleteLength: 1, maximumLength: 16384) { [weak self, weak link] bytes, _, eof, error in
-            guard let self, let link, self.peer === link else { return }
-            if let bytes {
-                do {
-                    for packet in try self.input.append(bytes) {
-                        guard self.peer === link else { return }
-                        self.lastRead = self.clock
-                        if packet == .leave { self.fail("เพื่อนออกจากห้องแล้ว"); return }
-                        self.observeLoadout(packet)
-                        if packet != .ping { self.received(packet) }
-                    }
-                } catch { self.fail("ข้อมูลไม่ตรงกัน กรุณาใช้แอปรุ่นเดียวกัน"); return }
+            DispatchQueue.main.async { [weak self, weak link] in
+                guard let self, let link, self.peer === link else { return }
+                if let bytes {
+                    do {
+                        for packet in try self.input.append(bytes) {
+                            guard self.peer === link else { return }
+                            self.lastRead = self.clock
+                            if packet == .leave { self.fail("เพื่อนออกจากห้องแล้ว"); return }
+                            // A replacement socket can reach .ready just as
+                            // its other end retries. Require a valid peer packet
+                            // before unpausing or resetting the recovery budget.
+                            if self.recovering {
+                                self.deadline=nil
+                                self.recovering=false
+                                self.restored()
+                                guard self.peer === link else { return }
+                            }
+                            self.observeLoadout(packet)
+                            if packet != .ping { self.received(packet) }
+                        }
+                    } catch { self.fail("ข้อมูลไม่ตรงกัน กรุณาใช้แอปรุ่นเดียวกัน"); return }
+                }
+                guard self.peer === link else { return }
+                if eof || error != nil { self.lost() } else { self.read(link) }
             }
-            guard self.peer === link else { return }
-            if eof || error != nil { self.lost() } else { self.read(link) }
         }
     }
 
@@ -224,8 +258,11 @@ final class RoomLink {
         observeLoadout(packet)
         bytes.append(10)
         link.send(content: bytes, completion: .contentProcessed { [weak self, weak link] error in
-            guard let self, let link, self.peer === link, error != nil else { return }
-            self.lost()
+            guard error != nil else { return }
+            DispatchQueue.main.async { [weak self, weak link] in
+                guard let self, let link, self.peer === link else { return }
+                self.lost()
+            }
         })
     }
 
@@ -234,12 +271,15 @@ final class RoomLink {
         watchdog = timer
         timer.schedule(deadline: .now() + 0.25, repeating: 0.25)
         var lastCheck=clock
+        var deferredCheck=false
         timer.setEventHandler { [weak self] in
             guard let self else { return }
             let now=self.clock
             defer { lastCheck=now }
             // After a local render stall, let queued network reads run first.
-            if self.online && now-lastCheck>1 { return }
+            // Defer at most once so sustained overload cannot hide a dead peer.
+            if now-lastCheck>1 && !deferredCheck { deferredCheck=true; return }
+            deferredCheck=false
             if let deadline = self.deadline, self.clock > deadline {
                 if self.recovering { self.fail("เชื่อมต่อใหม่ไม่สำเร็จ กรุณาสแกนอีกครั้ง") }
                 else { self.lost() }
@@ -248,21 +288,19 @@ final class RoomLink {
                 // EOF and explicit disconnects still recover immediately.
                 let idleLimit:Double = now < self.warmUntil ? 8 : 2.4
                 if now - self.lastRead > idleLimit { self.lost() }
-                else if self.clock >= self.nextPing {
-                    self.nextPing = self.clock + 0.5
-                    self.send(.ping)
-                }
             }
         }
         timer.resume()
     }
 
     private func lost() {
+        heartbeat?.cancel()
+        heartbeat=nil
         let live = online
         online = false
         peer?.cancel()
         peer = nil
-        if live {
+        if live && !recovering {
             recovering = true
             deadline = clock + 20
             interrupted()
@@ -307,7 +345,8 @@ final class RoomLink {
         peer?.cancel()
         peer = nil
         deadline = nil
-        nextPing = 0
+        heartbeat?.cancel()
+        heartbeat=nil
         online = false
     }
 }

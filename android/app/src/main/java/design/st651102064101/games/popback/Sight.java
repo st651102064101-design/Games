@@ -490,6 +490,19 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
             return joint.presence().orElse(0f)>=.65f && joint.visibility().orElse(0f)>=.65f;
         }
 
+        // A nearby shoulder may touch the model's detection crop. Require
+        // a clear face, both visible shoulders and one high-confidence anchor
+        // before using a weaker second shoulder. The center mask is mandatory.
+        static boolean supportedShoulders(Pose pose,List<NormalizedLandmark> joints) {
+            var a=joints.get(11);
+            var b=joints.get(12);
+            if (strong(a) && strong(b)) return true;
+            if (pose.width<.25f || pose.face==null || !strong(joints.get(0)) ||
+                    !(strong(a) || strong(b))) return false;
+            var other=strong(a) ? b:a;
+            return other.presence().orElse(0f)>=.55f && other.visibility().orElse(0f)>=.90f;
+        }
+
         private Sight track(Bitmap frame,double capturedAt,boolean singlePlayer,
                             List<List<NormalizedLandmark>> people,List<MPImage> masks) {
             if (singlePlayer && people.size() > 1) {
@@ -512,7 +525,7 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
                     // The mask belongs to this exact skeleton and exposure. No
                     // color ID for a crop, so it cannot identify a team opponent.
                     if (!singlePlayer && people.size()==1 && pose!=null && pose.chestAtCenter() &&
-                            strong(landmarks.get(11)) && strong(landmarks.get(12)) &&
+                            supportedShoulders(pose,landmarks) &&
                             coversChest(confidence(mask),mask.getWidth(),mask.getHeight(),pose)) {
                         return new Sight(Game.Zone.TORSO,pose.label(),pose.aspect,true,false,
                                 capturedAt,pose.shoulder,pose.width,-1);

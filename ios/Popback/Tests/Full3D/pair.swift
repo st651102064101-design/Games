@@ -48,6 +48,25 @@ extension Match {
         if stableSince==nil {stableSince=now}
         if (stage==1 || stage==3) && now-(stableSince ?? now)<2 {return}
         guard stage<8, triggerReady, grip.held(now), now-lastAction>1.5 else {return}
+        if stage==1 && stress {
+            // Wait out the initial model load allowance. A frame stall must
+            // not disconnect us, but a subsequent socket cut must recover.
+            guard t>8 else {return}
+            if mine && !didStall {
+                didStall=true
+                logTest("stall")
+                Thread.sleep(forTimeInterval:3.2)
+                stableSince=nil
+                return
+            }
+            if mine && !didForce {
+                didForce=true
+                logTest("force")
+                link.disconnectForTest()
+                return
+            }
+            guard didResume else {return}
+        }
         switch stage {
         case 1: guard mine ? t>1 : me.hp==481 else{return}
         case 2: guard aimDrop && pickupReady else{return}

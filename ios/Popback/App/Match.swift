@@ -253,6 +253,7 @@ final class Match: ObservableObject {
         team?.connect(seat,false,at:clock)
         teamUpdate()
     }
+    private var resumeAfterLoss=false
     private var judge = Referee()
     private var serial = 0
     private var revision = 0
@@ -407,8 +408,10 @@ final class Match: ObservableObject {
             self.drillCamera = DodgeDrill()
             self.held = false
             self.setTorch(false)
-            if self.side == .host, let state = self.judge.apply(.pause,from:.host,now:self.clock) {
-                self.install(state)
+            if self.side == .host {
+                let loss=self.judge.interrupt(now:self.clock)
+                self.resumeAfterLoss=loss.resume
+                if let state=loss.state { self.install(state) }
             }
         }
         link.restored = { [weak self] in
@@ -417,13 +420,20 @@ final class Match: ObservableObject {
             guard self.side == .host else { return }
             if self.team != nil { self.arrived(1,new:false); return }
             self.recovering = false
+            // Deliver the paused state first. Both cameras must reacquire after
+            // resume. Never resume a manual pause or an unavailable host camera.
             self.publish(self.judge.snapshot(now:self.clock))
+            if self.resumeAfterLoss && self.cameraReady && UIApplication.shared.applicationState == .active {
+                self.submit(.resume)
+            }
+            self.resumeAfterLoss=false
         }
         link.failed = { [weak self] message in self?.fail(message) }
         link.received = { [weak self] packet in self?.receive(packet) }
         camera.onError = { [weak self] message in self?.fail(message) }
         camera.onInterrupted = { [weak self] in
             guard let self else { return }
+            self.resumeAfterLoss=false
             self.setTorch(false)
             self.aiming = false
             self.submit(.pause)
@@ -548,6 +558,7 @@ final class Match: ObservableObject {
     }
 
     func leave() {
+        resumeAfterLoss=false
         pendingSwap=nil
         arsenal.stop()
         setTorch(false)
@@ -799,6 +810,7 @@ final class Match: ObservableObject {
     }
 
     func submit(_ action: Move,gesture:Bool=false) {
+        if action == .pause { resumeAfterLoss=false }
         if !gesture && (action == .pause || action == .resume) { tilt=TiltPause() }
         guard page == .arena, link.online, !recovering, cameraReady else { return }
         if side == .host {

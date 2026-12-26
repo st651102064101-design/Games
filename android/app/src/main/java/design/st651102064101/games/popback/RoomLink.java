@@ -35,7 +35,8 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.Executors;
-import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 // One instance per scan. Discovery, cancellation and callbacks run on the main thread.
 // The socket reader and ordered writes run independently so a blocked read cannot delay a shot.
@@ -49,13 +50,13 @@ final class RoomLink implements AutoCloseable {
     }
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService writer = Executors.newSingleThreadExecutor();
+    private final ScheduledExecutorService writer = Executors.newSingleThreadScheduledExecutor();
     private final NsdManager nsd;
     private final WifiManager.MulticastLock multicast;
     private final Listener listener;
     private final Room room;
     private volatile boolean closed;
-    private volatile Socket socket;
+    private volatile Socket socket, attachedSocket;
     private volatile OutputStream output;
     private volatile ServerSocket server;
     private Referee judge;
@@ -101,7 +102,8 @@ final class RoomLink implements AutoCloseable {
         listener.update(new Game(states[0],true),now);
     }
 
-    private boolean recovering, registered;
+    private boolean recovering, registered, resumeAfterLoss;
+    void keepPaused() { resumeAfterLoss=false; }
     private final Runnable timeout = () -> fail("เชื่อมต่อใหม่ไม่สำเร็จ กรุณาสแกนอีกครั้ง");
     private boolean hosting() { return owner!=null || judge != null; }
     private final NsdManager.RegistrationListener registration = new NsdManager.RegistrationListener() {
@@ -155,7 +157,7 @@ final class RoomLink implements AutoCloseable {
                             @Override protected ProtocolVersion[] getSupportedVersions() { return ProtocolVersion.TLSv12.only(); }
                             @Override protected int[] getSupportedCipherSuites() { return new int[]{CipherSuite.TLS_PSK_WITH_AES_128_GCM_SHA256}; }
                         });
-                        attach(tls.getOutputStream());
+                        attach(tcp,tls.getOutputStream());
                         read(tcp,new BufferedInputStream(tls.getInputStream()));
                     } catch (JSONException invalid) {
                         main.post(() -> fail("ใช้ Popback รุ่นเดียวกันทั้งคู่"));
@@ -169,9 +171,10 @@ final class RoomLink implements AutoCloseable {
         },"Popback host").start();
     }
 
-    private void attach(OutputStream stream) {
+    private void attach(Socket transport,OutputStream stream) {
         main.post(() -> {
             if (closed) return;
+            attachedSocket=transport;
             output = stream;
             if (!hosting()) return; // Guests wait for a fresh authoritative snapshot.
             connected();
@@ -187,7 +190,11 @@ final class RoomLink implements AutoCloseable {
                 try { owner.broadcast(); } catch(JSONException e) { fail("สถานะทีมไม่ถูกต้อง"); }
                 return;
             }
-            try { publish(judge.snapshot(Game.clock())); }
+            try {
+                publish(judge.snapshot(Game.clock()));
+                if (resumeAfterLoss) publish(judge.apply(true,Game.Action.RESUME,Game.Zone.MISS,Game.clock()));
+                resumeAfterLoss=false;
+            }
             catch (JSONException e) { fail("เปิดห้องไม่สำเร็จ"); }
         });
     }
@@ -216,8 +223,7 @@ final class RoomLink implements AutoCloseable {
         main.removeCallbacks(timeout);
         recovering = false;
         if(owner==null) listener.connection(false);
-        main.removeCallbacks(heartbeat);
-        ping();
+
     }
 
     private void lost() {
@@ -226,7 +232,7 @@ final class RoomLink implements AutoCloseable {
         output = null;
         if (recovering) return;
         recovering = true;
-        main.removeCallbacks(heartbeat);
+
         main.postDelayed(timeout,20000);
         listener.connection(true);
         if(owner!=null) {
@@ -235,12 +241,16 @@ final class RoomLink implements AutoCloseable {
             return;
         }
         if (hosting()) {
-            try { publish(judge.apply(true,Game.Action.PAUSE,Game.Zone.MISS,Game.clock())); }
+            try {
+                JSONObject paused=judge.apply(true,Game.Action.PAUSE,Game.Zone.MISS,Game.clock());
+                resumeAfterLoss=paused!=null && paused.getJSONObject("duel").optBoolean("paused");
+                publish(paused);
+            }
             catch (JSONException e) { fail("เชื่อมต่อใหม่ไม่สำเร็จ"); }
         }
     }
 
-    private final Runnable heartbeat = this::ping;
+
     private boolean searching, resolving;
     private int revision, serial;
     private static final String NOT_FOUND = "ไม่พบห้อง ลองต่อ Wi-Fi เดียวกันแล้วสร้างห้องใหม่";
@@ -252,6 +262,12 @@ final class RoomLink implements AutoCloseable {
                 .createMulticastLock("Popback");
         this.room = room;
         this.listener = listener;
+        // Pings must continue when GL uploads or camera callbacks block the UI.
+        // A fixed delay on the existing writer cannot queue a burst of pings.
+        writer.scheduleWithFixedDelay(() -> {
+            OutputStream stream=output;
+            if (!closed && stream!=null) sendLine(stream,"{\"ping\":{}}");
+        },500,500,TimeUnit.MILLISECONDS);
     }
 
     private void discover() {
@@ -329,7 +345,7 @@ final class RoomLink implements AutoCloseable {
                     @Override protected int[] getSupportedCipherSuites() { return new int[]{CipherSuite.TLS_PSK_WITH_AES_128_GCM_SHA256}; }
                 });
                 linked = true;
-                attach(tls.getOutputStream());
+                attach(tcp,tls.getOutputStream());
                 read(tcp,new BufferedInputStream(tls.getInputStream()));
             } catch (JSONException | RuntimeException invalid) {
                 main.post(() -> fail("ใช้ Popback รุ่นเดียวกันทั้งคู่"));
@@ -428,24 +444,22 @@ final class RoomLink implements AutoCloseable {
         catch (JSONException impossible) { throw new AssertionError(impossible); }
     }
 
-    private void ping() {
-        if (closed) return;
-        write("{\"ping\":{}}");
-        main.postDelayed(heartbeat, 500);
-    }
-
     private void write(String packet) {
         OutputStream stream = output;
         if (stream == null || closed) return;
-        writer.execute(() -> {
-            try {
-                stream.write((packet + "\n").getBytes(StandardCharsets.UTF_8));
-                stream.flush();
-            } catch (IOException e) {
-                Socket peer = socket;
-                if (stream == output && peer != null) try { peer.close(); } catch (IOException ignored) {}
-            }
-        });
+        writer.execute(() -> sendLine(stream,packet));
+    }
+
+    private void sendLine(OutputStream stream,String packet) {
+        if (stream!=output) return;
+        try {
+            stream.write((packet + "\n").getBytes(StandardCharsets.UTF_8));
+            stream.flush();
+        } catch (IOException e) {
+            // Never close a new socket because a write to its predecessor failed.
+            Socket peer=attachedSocket;
+            if (stream==output && peer!=null) try { peer.close(); } catch (IOException ignored) {}
+        }
     }
 
     private void fail(String reason) {

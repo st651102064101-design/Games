@@ -468,6 +468,14 @@ struct Referee {
         return snapshot(now: now)
     }
 
+    // A stalled frame can span the countdown boundary. Decide from the
+    // advanced clock, and only undo a pause caused by this interruption.
+    mutating func interrupt(now:Double) -> (state:Snapshot?, resume:Bool) {
+        let wasPaused=duel.paused
+        let state=apply(.pause,from:.host,now:now)
+        return (state,!wasPaused && duel.paused && !duel.drill)
+    }
+
     mutating func apply(_ move: Move, from side: Side, now: Double) -> Snapshot? {
         let before = duel
         advance(now)

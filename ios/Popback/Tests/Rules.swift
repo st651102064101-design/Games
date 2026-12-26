@@ -2,6 +2,20 @@ import Foundation
 
 @main
 struct Rules {
+    static func interruptedCountdown() {
+        var judge=Referee()
+        for side:Side in [.host,.guest] { _=judge.apply(.ready,from:side,now:0) }
+        precondition(!judge.interrupt(now:4.9).resume)
+        precondition(judge.duel.phase == .countdown)
+        let loss=judge.interrupt(now:7)
+        precondition(loss.resume && loss.state?.duel.paused == true)
+        let resumed=judge.apply(.resume,from:.host,now:9)!
+        precondition(resumed.duel.phase == .live && !resumed.duel.paused && !resumed.duel.active)
+        precondition(resumed.duel.beginAt==7)
+        _=judge.apply(.pause,from:.guest,now:10)
+        precondition(!judge.interrupt(now:11).resume && judge.duel.paused)
+        print("PASS: delayed countdown reconnect resumes only a network pause")
+    }
     static func delayedHost() {
         func room() -> Referee {
             var room = Referee()
@@ -399,6 +413,7 @@ struct Rules {
         print("PASS: all weapon cooldowns, sensor gaps and 1000 synthetic target changes")
     }
     static func main() throws {
+        interruptedCountdown()
         regression()
         sustainedFire()
         try supplies()

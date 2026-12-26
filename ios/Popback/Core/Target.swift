@@ -569,12 +569,26 @@ final class PersonDetector {
             // samples must still agree, and the normal depth veto still applies.
             guard (try? handler.perform([upperBody])) != nil else {return .unavailable}
             let boxes=upperBody.results ?? []
-            guard boxes.count == 1, let body=boxes.first else {
-                return Sight(crowded:boxes.count>1,capturedAt:captured,personObserved:true)
+            let uncertain=Sight(crowded:boxes.count>1,capturedAt:captured,personObserved:true)
+            if boxes.count == 1, let body=boxes.first {
+                let r=body.boundingBox
+                let box=CGRect(x:r.minX,y:1-r.maxY,width:r.width,height:r.height)
+                guard pose.supportedChest(in:box,confidence:body.confidence) else { return uncertain }
+            } else {
+                // Tight framing may clip the upper-body rectangle. Require
+                // two agreeing pose estimates on this exposure, plus its mask.
+                guard boxes.isEmpty, pose.width >= 0.20, let face=pose.face else { return uncertain }
+                let reverse=VNDetectHumanBodyPoseRequest()
+                let flipped=VNImageRequestHandler(cvPixelBuffer:pixels,orientation:.upMirrored)
+                guard (try? flipped.perform([reverse])) != nil else { return .unavailable }
+                guard let results=reverse.results, results.count==1, let first=results.first,
+                      let mirror=Pose(first,aspect:pose.aspect), mirror.chestAtCenter(),
+                      let second=mirror.face, abs(mirror.width-pose.width)<pose.width*0.20,
+                      hypot(1-mirror.shoulder.x-pose.shoulder.x,
+                            (mirror.shoulder.y-pose.shoulder.y)/pose.aspect)<pose.width*0.14,
+                      hypot(1-second.x-face.x,(second.y-face.y)/pose.aspect)<pose.width*0.24
+                      else { return uncertain }
             }
-            let r=body.boundingBox
-            let box=CGRect(x:r.minX,y:1-r.maxY,width:r.width,height:r.height)
-            guard pose.supportedChest(in:box,confidence:body.confidence) else {return Sight(capturedAt:captured,personObserved:true)}
             guard (try? handler.perform([mask])) != nil, let silhouette=mask.results?.first?.pixelBuffer,
                   CVPixelBufferGetPixelFormatType(silhouette) == kCVPixelFormatType_OneComponent8 else {return .unavailable}
             guard PersonMask.coversCenter(silhouette,chest:pose) else {return Sight(capturedAt:captured,personObserved:true)}
