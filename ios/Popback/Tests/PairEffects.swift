@@ -132,6 +132,7 @@ struct PairEffects {
     }
 
     @MainActor static func main() {
+        SwapReplay.run()
         supplies()
         let room=Room()
         host.failed={fatalError($0)}
