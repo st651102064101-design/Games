@@ -296,14 +296,37 @@ final class Match: ObservableObject {
     }
     var field = CombatField()
     var supplyAge: Double { time-game.beginAt }
-    func exchange() {
+    // A heavy model upload can delay a grip heartbeat. Keep only the intended
+    // weapon, never a toggle or a deferred shot. The host still checks presence.
+    private var pendingSwap: (target: Weapon, expiry: Double, retry: Double)?
+    private var canExchange: Bool {
         let player=game[side]
-        guard game.active, !game.paused, !game.drill, player.refillAt == nil, player.hp>0,
-              supplyAge>=8, clock-field.lastSwap>0.45 else { return }
-        field.lastSwap=clock
+        return page == .arena && link.online && cameraReady && !recovering &&
+            game.phase == .live && !game.paused && !game.drill && game.scanning == nil &&
+            player.refillAt == nil && player.hp>0 && player.ammo>0 && supplyAge>=8
+    }
+    var pickupReady: Bool {
+        canExchange && game[side].reserve == nil && field.centered(supplyAge)
+    }
+    func exchange() {
+        let player=game[side], now=clock
+        guard canExchange, player.reserve != nil || pickupReady,
+              pendingSwap == nil, now-field.lastSwap>0.45 else { return }
         shots=ShotQueue()
         releaseTrigger()
-        submit(.equip(weapon:player.reserve ?? Player.supply(weapon)))
+        pendingSwap=(player.reserve ?? Player.supply(player.weapon),now+1.5,now)
+        flushSwap()
+    }
+    private func flushSwap() {
+        guard let pending=pendingSwap else { return }
+        let now=clock
+        guard canExchange, now<=pending.expiry, game[side].weapon != pending.target else {
+            pendingSwap=nil
+            return
+        }
+        guard game.active, grip.held(now), now>=pending.retry else { return }
+        pendingSwap?.retry=now+0.25
+        submit(.equip(weapon:pending.target))
     }
     @Published private var warmup = AimWarmup()
     var syncingAim: Bool { !game.drill && warmup.waiting }
@@ -364,6 +387,7 @@ final class Match: ObservableObject {
             if self.team != nil { self.lostSeat(1); return }
             self.aiming = false
             self.tilt=TiltPause()
+            self.pendingSwap=nil
             self.recovering = true
             self.sight = Sight()
             self.shots = ShotQueue()
@@ -508,6 +532,7 @@ final class Match: ObservableObject {
     }
 
     func leave() {
+        pendingSwap=nil
         arsenal.stop()
         setTorch(false)
         recovering = false
@@ -608,6 +633,7 @@ final class Match: ObservableObject {
 
     private func tick() {
         updateGrip()
+        flushSwap()
         if isDrillCamera && drillCamera.expired(clock) { updateDrill(Sight()) }
         resolveShots()
         guard side == .host, link.online else { return }
@@ -671,8 +697,13 @@ final class Match: ObservableObject {
         // The last shot must reach the motor before the automatic reload stops it.
         let autoReload = state.duel[side].ammo == 0 && game[side].ammo > 0 && !state.duel[side].weapon.lob
         defer { if autoReload { feedback(.reload(side)) } }
-        if state.duel.round != game.round || state.duel.paused || state.duel.phase != .live { field.reset() }
+        if state.duel.round != game.round || state.duel.paused || state.duel.phase != .live {
+            field.reset()
+            pendingSwap=nil
+        }
         if weapon != state.duel[side].weapon {
+            pendingSwap=nil
+            field.lastSwap=clock
             marks.clear(); shots=ShotQueue(); arsenal.stop(); effect=nil
         }
         game = state.duel
@@ -749,14 +780,12 @@ final class Match: ObservableObject {
     }
 
     func trigger() {
+        if pickupReady { exchange(); return }
+        guard pendingSwap == nil else { return }
         guard triggerReady, !game.paused, !game.drill, game.phase == .live, game.bothAlive, game.scanning == nil,
               game[side].refillAt == nil else { return }
         let now = clock
         guard grip.held(now) else { return }
-        if !game.drill && game[side].reserve == nil && field.centered(supplyAge) {
-            exchange()
-            return
-        }
         marks.aim(camera.renderView,clearSight:clearSurface,
                   weapon:weapon,remaining:game[side].ammo)
         shots.tap(sight,at:now,team:teamRoom)

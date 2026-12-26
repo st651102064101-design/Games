@@ -432,7 +432,7 @@ private struct Arena: View {
             PlayHUD(match:match,hp:me.hp,ammo:me.ammo,now:now,
                     seconds:max(0,Int(ceil(Duel.duration-((game.pausedAt ?? match.time)-game.beginAt)))),score:nil,
                     locked:game.active && !match.syncingAim && sight.damageZone(now) != .miss,busy:busy,paused:game.paused,
-                    hurt:now-match.hurtTime,flash:now-match.effectTime,canShoot:game.paused ? match.cameraReady && !match.recovering : game.bothAlive && match.triggerReady,
+                    hurt:now-match.hurtTime,flash:now-match.effectTime,canShoot:game.paused ? match.cameraReady && !match.recovering : game.bothAlive && (match.triggerReady || match.pickupReady),
                     note:me.hp==0 ? "รอจบรอบ" : match.syncingAim || !sight.current(now) ? "กำลังเตรียมกล้อง" :
                         game.active ? nil : game.roster != nil ? "ยกเครื่องขึ้น" : "ยกเครื่องขึ้นทั้งคู่",
                     pause:{ match.submit(game.paused ? .resume : .pause) },

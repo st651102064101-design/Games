@@ -1,0 +1,49 @@
+#!/bin/bash
+# Two booted iOS simulators. No device builds or real cameras.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+IP=${1:?Pass iPhone simulator UDID}
+PAD=${2:?Pass iPad simulator UDID}
+[[ "$IP" != "$PAD" ]]
+for id in "$IP" "$PAD"; do
+    xcrun simctl list devices booted | grep -F "($id) (Booted)" >/dev/null
+done
+export I="$PWD" Q=$(mktemp -d)
+P="design.st651102064101.games.popback.probe$RANDOM"
+out=$(mktemp -d)
+echo "Evidence in $out"
+cleanup() {
+    for id in "$IP" "$PAD"; do xcrun simctl uninstall "$id" "$P" 2>/dev/null || true; done
+    rm -rf "$Q"
+}
+trap cleanup EXIT
+python3 Tests/Full3D/setup.py
+(cd "$Q/Popback" && xcodebuild -quiet -scheme Popback -project Popback.xcodeproj -configuration Debug \
+    -sdk iphonesimulator -destination "id=$IP" -derivedDataPath "$Q/build" \
+    PRODUCT_BUNDLE_IDENTIFIER="$P" CODE_SIGNING_ALLOWED=NO build)
+for id in "$IP" "$PAD"; do
+    xcrun simctl install "$id" "$Q/build/Build/Products/Debug-iphonesimulator/Popback.app"
+done
+for mode in normal stress; do
+    xcrun simctl launch "$PAD" "$P" host "$mode"
+    sleep 2
+    xcrun simctl launch "$IP" "$P" guest "$mode"
+    for id in "$IP" "$PAD"; do
+        dir=$(xcrun simctl get_app_container "$id" "$P" data)/Documents
+        for n in {1..120}; do
+            if grep -qx PASS "$dir/test.txt" 2>/dev/null; then break; fi
+            sleep 1
+        done
+        cp "$dir/test.txt" "$out/$mode-$id.log"
+        xcrun simctl io "$id" screenshot "$out/$mode-$id.png"
+        grep -qx PASS "$dir/test.txt"
+        grep -qx "step 2 center=true grip=$([[ $mode == stress ]] && echo false || echo true)" "$dir/test.txt"
+        grep -q 'me=mini/98/363 other=mini/98/363' "$dir/test.txt"
+        [[ $(grep -c '^event fire' "$dir/test.txt") == 4 ]]
+        [[ $(grep -c '^rendered ' "$dir/test.txt") == 6 ]]
+        cp "$dir"/*.png "$out/"
+        mv "$dir/test.txt" "$out/$mode-$id.log"
+        echo "PASS $mode $id"
+    done
+    for id in "$IP" "$PAD"; do xcrun simctl terminate "$id" "$P"; done
+done
