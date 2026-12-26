@@ -11,6 +11,19 @@ struct Rules {
             return room
         }
         let shot = Move.fire(zone:.torso)
+        // A delayed frame may refresh only its own side. No heartbeat from
+        // the shooter can enable damage against a flat or absent peer.
+        for raised in [false,true] {
+            var duel = room()
+            _ = duel.apply(raised ? .held : .flat,from:.host,now:5.65)
+            _ = duel.receive(Request(round:1,serial:1,move:.held),now:5.66)
+            let action = Request(round:1,serial:2,move:shot)
+            _ = duel.receive(action,now:5.67)
+            _ = duel.receive(action,now:5.68)
+            _ = duel.tick(6)
+            precondition(duel.duel[.host].hp == (raised ? 475:500))
+            precondition(duel.duel[.guest].ammo == 16)
+        }
         var delayed = room()
         _ = delayed.apply(shot,from:.guest,now:5.01)
         _ = delayed.apply(shot,from:.host,now:5.09)

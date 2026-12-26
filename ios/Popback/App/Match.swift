@@ -335,6 +335,7 @@ final class Match: ObservableObject {
         }
         guard game.active, grip.held(now), now>=pending.retry else { return }
         pendingSwap?.retry=now+0.25
+        updateGrip(beforeInput:true)
         submit(.equip(weapon:pending.target))
     }
     @Published private var warmup = AimWarmup()
@@ -609,6 +610,12 @@ final class Match: ObservableObject {
         case (_, .position(let point)):
             if !game.drill && !recovering { space.receive(point,at:clock) }
         case (.host, .input(let request)):
+            // The main timer can run after the socket callback on a busy frame.
+            // Recheck our own sensor only. Never infer the peer's grip from a shot.
+            switch request.move {
+            case .fire, .tag, .equip: updateGrip()
+            default: break
+            }
             if team != nil {
                 if team?.receive(request,from:1,at:clock) == true { teamUpdate() }
             } else if let next = judge.receive(request, now: clock) { publish(next) }
@@ -624,13 +631,13 @@ final class Match: ObservableObject {
         }
     }
 
-    private func updateGrip() {
+    private func updateGrip(beforeInput:Bool=false) {
         guard link.online, !recovering, !syncingAim, cameraReady, game.phase == .live, !game.paused, game.scanning == nil else { return }
         let now = clock
         let up = grip.held(now) && !analysisUnavailable
         // A missing sample is not proof that the phone was put down.
         if !up && !grip.flatSample(now) { held=false; lastSent = -.infinity; return }
-        if up != held || now-lastSent >= 0.16 {
+        if up != held || now-lastSent >= (beforeInput && up ? 0.08 : 0.16) {
             held = up
             lastSent = now
             submit(up ? .held : .flat)
@@ -821,6 +828,7 @@ final class Match: ObservableObject {
         let now = clock
         for zone in shots.resolve(sight,active:game.active && grip.held(now),now:now) {
             if !isDrillCamera || zone != .miss {
+                if zone != .miss { updateGrip(beforeInput:true) }
                 submit(teamRoom ? .tag(zone:zone,target:sight.color) : .fire(zone:zone))
             }
         }
