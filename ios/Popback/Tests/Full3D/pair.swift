@@ -97,6 +97,9 @@ extension Match {
         case 6: guard me.weapon == .mgl && me.ammo==5 else{return}
         default: return
         }
+        // During a model upload the previous request can take longer than the tap interval.
+        // Wait for the same cooldown enforced by Match.exchange().
+        if (4...6).contains(stage) && now-field.lastSwap<=0.45 {return}
         if (stage==1 || stage==3) && !mine && now-effectTime<0.8 {return}
         if stage==2 && stress && !lostGripOnce { lostGripOnce=true; grip=Grip() }
         logTest("step \(stage) center=\(field.centered(t)) grip=\(grip.held(clock))")
