@@ -17,7 +17,8 @@ import arsenal
 from catalog import GUNS, HERE, IOS, MOBILE, ROOT
 import effects
 from geometry import PALETTE, rot, X, Y, Z
-from glb import File, linear
+from glb import File, linear, read_glb
+import minigun
 import motion
 import props
 
@@ -25,6 +26,10 @@ NAMES={0:'Body',1:'Slide',2:'Support',3:'Magazine',4:'Trigger',5:'Throwable',
        36:'Rotor',37:'Pump',38:'Hinge',39:'Cylinder'}
 MEDIA=ROOT/'android/app/src/main/assets'
 CREDIT="AnimatedPistol by JUST / CC BY 4.0 / https://sketchfab.com/3d-models/animatedpistol-d52bd01ee951440294a73c40c830a541 / Adapted for Popback"
+ROTARY_CREDIT=('Minigun M-134 | First Person Animations by 1Matzh / CC BY 4.0 '
+               'https://creativecommons.org/licenses/by/4.0/ / '
+               'https://sketchfab.com/3d-models/minigun-m-134-first-person-animations-be0238198a6742faaac6055dd24ef90e '
+               '/ Popback adaptation with baked poses, camera and counter')
 DIGITS=[0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f]
 
 
@@ -119,6 +124,8 @@ def camera(file):
 
 
 def pose(item,hip):
+    if item['action']=='rotary':
+        return [.206+.358*hip,-.54-.088*hip,-1.095-.21*hip],[.22-.01*hip,.134+.198*hip,.022+.05*hip]
     if item['group']=='7':return [.29,-.24,-1.41],[0,.18,-.22]
     if item['group']=='0':
         if item['action']=='rig':
@@ -215,31 +222,45 @@ def rigid(f,item,fps):
     aim(f,item,mount,fps)
 
 
-def sidearm(f,item,fps):
+def skinned(f,item,fps):
     # Each independent joint in the .rig stores an absolute orientation,
     # a transformed pivot and uniform scale. Translation-only inverse bind
     # matrices preserve the same pivots during interpolated glTF playback.
     mount=rack(f,item,fps)
-    with (MOBILE/'pistol.rig').open('rb') as src:
+    rotary=item['action']=='rotary'
+    directory=minigun.DEST if rotary else MOBILE
+    path=directory/('m134.rig' if rotary else 'pistol.rig')
+    if rotary:
+        labels=minigun.CLIPS
+        durations=(199/60,.92,1.3,134/60,.32,16/60,.54,float(item['reload']),9.65,.54)
+    else:
+        labels=('Idle','Draw','StartWalk','Walk','StopWalk','Fire','Reload','Holster')
+        durations=(1.,.5,.36,2.35,.42,.30,float(item['reload']),.42)
+    with path.open('rb') as src:
         magic,nj,meshes,slide,frame=struct.unpack('<4s4I',src.read(20))
-        assert magic==b'PBR1'
+        assert magic==(b'PBR2' if rotary else b'PBR1')
         pivots=np.frombuffer(src.read(nj*12),'<f4').reshape(nj,3)
         chunks=[]
         for _ in range(meshes):
             key,n,ni=struct.unpack('<3I',src.read(12))
             raw=np.frombuffer(src.read(n*68),'u1').reshape(-1,68)
             faces=np.frombuffer(src.read(ni*2),'<u2')
-            if key!=4 and not fps:continue
+            metal=key==(2 if rotary else 4)
+            if not metal and not fps:continue
             vertex=raw[:,:48].copy().view('<f4')
-            if key==4 and item['id']=='1':
+            if metal and item['id']=='1':
                 vertex[:,2]+=np.maximum(0,-vertex[:,2]-.255)*.18
-            base=[1]*3 if key!=4 or item['id']=='0' else [.92,.96,1]
-            m=f.material('Sidearm' if key==4 else 'Fabric'+str(key),base,
-                         .43 if key==4 else .04,.37 if key==4 else .82,
-                         MOBILE/f'base{key}.jpg',MOBILE/f'normal{key}.jpg',sided=True)
+            base=[.92,.96,1] if metal and item['id']=='1' else [1]*3
+            m=f.material(('M134' if rotary else 'Sidearm') if metal else 'Fabric'+str(key),base,
+                         .43 if metal else .04,.37 if metal else .82,
+                         directory/f'base{key}.jpg',directory/f'normal{key}.jpg',sided=True)
+            if rotary and metal:
+                pbr=f.g['materials'][m]['pbrMetallicRoughness']
+                pbr.update(metallicRoughnessTexture=f.texture(directory/'orm2.jpg'),
+                           metallicFactor=1.,roughnessFactor=1.)
             chunks.append((vertex,faces,m,raw[:,48:52],raw[:,52:].copy().view('<f4')))
         clips=[]
-        for _ in range(8):
+        for _ in labels:
             frames=struct.unpack('<I',src.read(4))[0]
             clips.append(np.frombuffer(src.read(nj*frames*32),'<f4').reshape(frames,nj,8))
         assert not src.read(1)
@@ -249,12 +270,13 @@ def sidearm(f,item,fps):
     nodes=[]
     for j in used:
         p=clips[0][0,j]
-        name='Slide' if j==slide else 'Body' if j==frame else 'Bone_%02d'%j
+        names={slide:'Receiver', frame:'Barrels'} if rotary else {slide:'Slide', frame:'Body'}
+        name=names.get(j,'Bone_%02d'%j)
         nodes.append(f.node(name,mount,rotation=p[:4].tolist(),translation=p[4:7].tolist(),
                             scale=[float(p[7])]*3))
     inverse=np.tile(np.eye(4),(len(nodes),1,1))
     inverse[:,3,:3]=-pivots[used]
-    skin=f.add('skins',dict(name='AnimatedPistol',joints=nodes,skeleton=mount,
+    skin=f.add('skins',dict(name='M134' if rotary else 'AnimatedPistol',joints=nodes,skeleton=mount,
                            inverseBindMatrices=f.accessor(inverse.reshape(-1,16))))
     parts=[f.primitive(p[:,:3],p[:,3:6],indices,m,uv=p[:,10:12],tangent=p[:,6:10],
                        joints=lookup[j],weight=w) for p,indices,m,j,w in chunks]
@@ -263,11 +285,13 @@ def sidearm(f,item,fps):
     if fps:
         panel=defaultdict(list)
         packed(f,'panel',panel,int(item['rounds']))
-        f.mesh('Counter',panel[0],nodes[int(lookup[slide])],translation=(np.array([0,-.084,.003])-pivots[slide]).tolist(),
-               scale=[1.05]*3)
-    durations=[1.,.5,.36,2.35,.42,.30,float(item['reload']),.42]
-    for i,label in enumerate(['Idle','Draw','StartWalk','Walk','StopWalk','Fire','Reload','Holster','Aim']):
-        if i==8:
+        xyz=np.array([.171,.208,-.347] if rotary else [0,-.084,.003])
+        rot=Rotation.from_euler('xyz',[-.52,-.11,0] if rotary else [0,0,0])
+        f.mesh('Counter',panel[0],nodes[int(lookup[slide])],translation=(xyz-pivots[slide]).tolist(),
+               rotation=rot.as_quat().tolist(),scale=[1.02 if rotary else 1.05]*3)
+    for i,label in enumerate((*labels,'Aim')):
+        aiming=label=='Aim'
+        if aiming:
             raw=np.repeat(clips[0][:1],16,axis=0)
             times=np.linspace(0,.23,len(raw))
         else:
@@ -279,18 +303,24 @@ def sidearm(f,item,fps):
             f.track(node,'rotation',samples[:,:4])
             f.track(node,'translation',samples[:,4:7])
             f.track(node,'scale',np.repeat(samples[:,7:],3,axis=1))
-        if fps or i==8:
+        if fps or aiming:
             t=np.linspace(0,1,len(times))
             tracking=np.zeros((len(t),2,3))
             for k,s in enumerate(t):
-                tracking[k]=pose(item,1-motion.smooth(s,.04,.79) if i==8 else 1)
+                tracking[k]=pose(item,1-motion.smooth(s,.04,.79) if aiming else 1)
             if not fps:tracking-=np.array(pose(item,0))
-            run=t if i==2 else np.ones_like(t) if i==3 else 1-t if i==4 else np.zeros_like(t)
-            load=np.sin(t*np.pi) if i==6 else np.zeros_like(t)
-            tracking[:,0,0]-=.34*run+.32*load
-            tracking[:,0,1]+=.1*load
-            tracking[:,0,2]-=.37*run+.44*load
-            tracking[:,1,1]-=.26*run+.24*load
+            load=np.sin(t*np.pi) if label=='Reload' else np.zeros_like(t)
+            if rotary:
+                tracking[:,0,0]-=.307*load
+                tracking[:,0,1]+=.012*load
+                tracking[:,0,2]+=.32*load
+                tracking[:,1,1]-=.135*load
+            else:
+                run=t if i==2 else np.ones_like(t) if i==3 else 1-t if i==4 else np.zeros_like(t)
+                tracking[:,0,0]-=.34*run+.32*load
+                tracking[:,0,1]+=.1*load
+                tracking[:,0,2]-=.37*run+.44*load
+                tracking[:,1,1]-=.26*run+.24*load
             f.move(mount,tracking[:,0],tracking[:,1])
 
 
@@ -302,12 +332,16 @@ def write_inventory(dest,ids,include_props=True):
         stem='%02d-%s'%(ix,item['name'].replace(' ','-'))
         print(stem,flush=True)
         for fps,folder in enumerate(('Models','First-person')):
+            rotary=item['action']=='rotary'
             rig=item['action']=='rig'
-            f=File(item['name'],CREDIT if rig else None)
+            f=File(item['name'],ROTARY_CREDIT if rotary else CREDIT if rig else None)
+            if rotary and not fps:
+                f.g,f.blob=read_glb(minigun.STATIC)
+            else:
+                (skinned if rig or rotary else rigid)(f,item,fps)
             f.g['asset']['extras']={'id':ix,'category':int(item['group']),
                                     'capacity':int(item['rounds']),'intervalMS':int(item['ms']),
                                     'report':item['report'],'reload':item['handling']}
-            (sidearm if rig else rigid)(f,item,fps)
             f.write(dest/folder/(stem+'.glb'))
         (dest/'Previews').mkdir(exist_ok=True)
         shutil.copyfile(MOBILE/'Armory'/f'{ix}.png',dest/'Previews'/(stem+'.png'))

@@ -198,6 +198,7 @@ final class Hud extends FrameLayout {
     }
 
     void pauseFromTilt() {
+        owner.stopWeaponAudio();
         owner.torch(false);
         if (practice!=null) practice.paused=true;
         else owner.submit(Game.Action.PAUSE);
@@ -209,6 +210,7 @@ final class Hud extends FrameLayout {
     }
 
     private void togglePause() {
+        owner.stopWeaponAudio();
         owner.resetTilt();
         owner.torch(false);
         if (practice != null) practice.paused = !practice.paused;

@@ -28,13 +28,17 @@ private final class CompassAccess: NSObject, CLLocationManagerDelegate {
 // One queue owns the bank, so even a shot during warm-up runs in input order.
 private final class WeaponAudio {
     private let queue = DispatchQueue(label:"popback.audio", qos:.userInitiated)
-    private lazy var bank = WeaponBank()
+    private lazy var bank = WeaponBank(queue:queue)
 
     init() { queue.async { [weak self] in _ = self?.bank } }
 
-    func play(_ gun:Weapon, reloading:Bool = false, volume:Float) {
-        queue.async { [weak self] in self?.bank.play(gun, reloading:reloading, volume:volume) }
+    func play(_ gun:Weapon, reloading:Bool = false, volume:Float,remote:Bool=false,preview:Bool=false) {
+        queue.async { [weak self] in
+            self?.bank.play(gun,reloading:reloading,volume:volume,remote:remote,preview:preview)
+        }
     }
+
+    func release() { queue.async { [weak self] in self?.bank.release() } }
 
     func impact(received:Bool) {
         queue.async { [weak self] in self?.bank.impact(received:received) }
@@ -50,20 +54,29 @@ private final class WeaponAudio {
 private final class WeaponBank {
     private let engine = AVAudioEngine()
     private static let shotCount = 11
-    private let voices = (0..<(WeaponBank.shotCount + 3)).map { _ in AVAudioPlayerNode() }
+    // The last two voices isolate local and remote M134s. A new round
+    // extends the loop deadline without stacking another burst on top.
+    private let voices = (0..<(WeaponBank.shotCount + 5)).map { _ in AVAudioPlayerNode() }
+    private let queue:DispatchQueue
+    private var deadlines=[DispatchWorkItem?](repeating:nil,count:2)
+    private var looping=[false,false]
+    private var level:[Float]=[0,0]
     private var clips = [String:AVAudioPCMBuffer]()
     private var variant = [String:Int]()
     private var cursor = 0
     private let format = AVAudioFormat(standardFormatWithSampleRate:44100,channels:1)!
 
-    init() {
+    init(queue:DispatchQueue) {
+        self.queue=queue
         try? AVAudioSession.sharedInstance().setCategory(.playback,options:[.mixWithOthers])
         let reports = Set(Weapon.allCases.flatMap { gun in
             [gun.report+"0", gun.report+"1"] + (gun.lob ? [] : ["load_"+gun.handling])
         })
         let directory = Bundle.main.bundleURL.appendingPathComponent("Sidearm/Sounds")
-        for name in reports.union(["tag","hurt"]) {
-            let root = reports.contains(name) ? directory : Bundle.main.bundleURL
+        let rotary:Set<String>=["spin","burst","brake"]
+        for name in reports.union(["tag","hurt"]).union(rotary) {
+            let root = rotary.contains(name) ? Bundle.main.bundleURL.appendingPathComponent("Sidearm/Minigun")
+                : reports.contains(name) ? directory : Bundle.main.bundleURL
             let url = root.appendingPathComponent(name+".wav")
             guard let file = try? AVAudioFile(forReading:url),
                   let samples = AVAudioPCMBuffer(pcmFormat:format,frameCapacity:AVAudioFrameCount(file.length)),
@@ -78,6 +91,11 @@ private final class WeaponBank {
     }
 
     func stop() {
+        for i in deadlines.indices {
+            deadlines[i]?.cancel()
+            deadlines[i]=nil
+            looping[i]=false
+        }
         for voice in voices { voice.stop() }
         engine.pause()
     }
@@ -87,8 +105,47 @@ private final class WeaponBank {
                  volume:received ? 0.93 : 0.65)
     }
 
-    func play(_ gun:Weapon, reloading:Bool, volume:Float) {
+    func release(_ i:Int=0) {
+        guard deadlines[i] != nil else { return }
+        deadlines[i]?.cancel()
+        deadlines[i]=nil
+        let sustained=looping[i]
+        looping[i]=false
+        // The initial attack is finite. Only a sustained stream needs braking.
+        if sustained {
+            let voice=voices[Self.shotCount+3+i]
+            voice.stop()
+            schedule("brake",voice:voice,volume:level[i])
+        }
+    }
+
+    private func spin(_ i:Int,_ volume:Float,_ preview:Bool) {
+        let voice=voices[Self.shotCount+3+i]
+        level[i]=volume
+        if deadlines[i] == nil {
+            schedule("spin",voice:voice,volume:volume)
+            if preview, let loop=clips["burst"] {
+                voice.scheduleBuffer(loop,at:nil,options:.loops)
+                looping[i]=true
+            }
+        } else if !looping[i] {
+            schedule("burst",voice:voice,volume:volume,loop:true)
+            looping[i]=true
+        }
+        deadlines[i]?.cancel()
+        let job=DispatchWorkItem { [weak self] in self?.release(i) }
+        deadlines[i]=job
+        queue.asyncAfter(deadline:.now()+(preview ? 0.87:0.13),execute:job)
+    }
+
+    func play(_ gun:Weapon, reloading:Bool, volume:Float,remote:Bool,preview:Bool) {
         if gun.lob && reloading { return }
+        let i=remote ? 1:0
+        if gun == .mini && !reloading && clips["burst"] != nil {
+            spin(i,volume,preview)
+            return
+        }
+        release(i)
         let n = variant[gun.report, default:0]
         let name = reloading ? "load_"+gun.handling : gun.report+String(n)
         schedule(name, voice:voices[reloading ? Self.shotCount : cursor], volume:volume)
@@ -98,13 +155,13 @@ private final class WeaponBank {
         }
     }
 
-    private func schedule(_ name:String, voice:AVAudioPlayerNode, volume:Float) {
+    private func schedule(_ name:String, voice:AVAudioPlayerNode, volume:Float,loop:Bool=false) {
         guard let samples = clips[name] else { return }
         if !engine.isRunning {
             do { try engine.start() } catch { return }
         }
         voice.volume = volume
-        voice.scheduleBuffer(samples, at:nil, options:.interrupts)
+        voice.scheduleBuffer(samples, at:nil, options:loop ? [.interrupts,.loops]:.interrupts)
         if !voice.isPlaying { voice.play() }
     }
 }
@@ -431,6 +488,7 @@ final class Match: ObservableObject {
     }
 
     func leave() {
+        arsenal.stop()
         setTorch(false)
         recovering = false
         aiming = false
@@ -548,6 +606,7 @@ final class Match: ObservableObject {
     private func install(_ state: Snapshot) {
         revision = state.revision
         if state.duel.round != game.round || state.duel.paused { marks.clear() }
+        if state.duel.paused && !game.paused { arsenal.stop() }
         if game.paused && !state.duel.paused || state.duel.round != game.round { tilt=TiltPause() }
         if state.duel.round != game.round {
             numbers = []
@@ -589,7 +648,9 @@ final class Match: ObservableObject {
             hurtTime = clock
             feedback(.impact(side))
         }
-        if state.duel[side].ammo == 0 && game[side].ammo > 0 && !state.duel[side].weapon.lob { feedback(.reload(side)) }
+        // The last shot must reach the motor before the automatic reload stops it.
+        let autoReload = state.duel[side].ammo == 0 && game[side].ammo > 0 && !state.duel[side].weapon.lob
+        defer { if autoReload { feedback(.reload(side)) } }
         game = state.duel
         weapon = game[side].weapon
         if game.active && warmup.blocksFire { warmup.activated() }
@@ -613,9 +674,11 @@ final class Match: ObservableObject {
         feedback(e)
     }
 
-    func preview(_ item:Weapon) {
-        if sound { arsenal.play(item,volume:0.62) }
+    func preview(_ item:Weapon,listen:Bool=false) {
+        if sound { arsenal.play(item,volume:0.62,preview:listen) }
     }
+
+    func releaseTrigger() { arsenal.release() }
 
     func previewReload(_ item:Weapon) {
         if sound { arsenal.play(item,reloading:true,volume:0.62) }
@@ -632,7 +695,7 @@ final class Match: ObservableObject {
         case .fire(let who, _):
             if sound {
                 let gun:Weapon = who == side ? weapon : (solo ? .m16 : source ?? game[who].weapon)
-                arsenal.play(gun,volume: who == side ? 0.72:0.34)
+                arsenal.play(gun,volume: who == side ? 0.72:0.34,remote:who != side)
             }
             kind = who == side ? .medium : .light
         case .impact(let victim):

@@ -12,7 +12,8 @@ let design=NSColor(srgbRed:0.62,green:0.98,blue:0.8,alpha:1)
 let ink=NSColor(white:0.98,alpha:1)
 let categories=["SIDEARM","SUBMACHINE GUN","RIFLE","SHOTGUN","PRECISION",
                 "MACHINE GUN","LAUNCHER","THROWABLE"]
-let demoIDs=[0,15,3,5,29,33,35,6]
+let feature=CommandLine.arguments.contains("--minigun")
+let demoIDs=feature ? [33]:[0,15,3,5,29,33,35,6]
 let fast=CommandLine.arguments.contains("--proof")
 var n=0
 var sounds=""
@@ -52,9 +53,9 @@ func backdrop(_ item:Weapon,_ section:Int) -> CGImage {
         thumb.draw(in:NSRect(x:45,y:341,width:286,height:123),from:.zero,
                    operation:.sourceOver,fraction:1)
     }
-    let chapter=String(format:"%02d / %02d",section+1,demoIDs.count)
+    let chapter=feature ? "M134   /   3D":String(format:"%02d / %02d",section+1,demoIDs.count)
     label(chapter,1130,643,18,ink.withAlphaComponent(0.83),weight:.regular,mono:true)
-    label("V 0.6.7     /     3D VIEW",50,39,13,ink.withAlphaComponent(0.68),kern:1.8)
+    label("V 0.6.8     /     3D VIEW",50,39,13,ink.withAlphaComponent(0.68),kern:1.8)
     context.flushGraphics()
     return rep.cgImage!
 }
@@ -66,10 +67,10 @@ for (section,id) in demoIDs.enumerated() {
         rig.scene.background.contents=backdrop(item,section)
         renderer.scene=rig.scene
         renderer.pointOfView=rig.camera
-        let first=item.rigged ? 1.38 : 1.12
-        let rounds=min(item.capacity,[4,13,9,2,2,18,2,1][section])
+        let first=feature ? 3.5:item.rigged ? 1.38 : 1.12
+        let rounds=feature ? item.capacity:min(item.capacity,[4,13,9,2,2,36,2,1][section])
         let interval=Double(item.intervalMS)*0.001
-        let hipRounds=[1,4,3,1,1,6,1,1][section]
+        let hipRounds=feature ? 27:[1,4,3,1,1,15,1,1][section]
         let aimStart=first+interval*Double(hipRounds-1)+0.32
         let sightFire=aimStart+0.47
         func onset(_ index:Int) -> Double {
@@ -78,14 +79,32 @@ for (section,id) in demoIDs.enumerated() {
         }
         let last=onset(rounds-1)
         let refill=last+(rounds==item.capacity ? 0 : (item.group==4 ? 0.77:0.43))
-        let duration=refill+item.reload+0.53
+        let inspect=refill+item.reload+0.53
+        let duration=inspect+(feature ? 11.85:0)
         var played=0,loaded=false
         let start=n
         let frameCount=Int(ceil(duration*fps))
-        chapters+="\(n)\t\(n+frameCount)\t\(item.title)\n"
+        if feature {
+            let steps:[(Double,String)]=[(0,"Equip / Walk / Sprint"),(first,"Burst"),
+                (aimStart,"Aim"),(refill,"Reload"),(inspect,"Inspect"),(inspect+9.7,"Stow / Equip")]
+            for (index,segment) in steps.enumerated() {
+                let stop=index+1<steps.count ? Int(round(steps[index+1].0*fps)):frameCount
+                chapters+="\(Int(round(segment.0*fps)))\t\(stop)\t\(segment.1)\n"
+            }
+        } else {
+            chapters+="\(n)\t\(n+frameCount)\t\(item.title)\n"
+        }
         func cue(_ name:String,_ time:Double) {
             let sample=Int(((Double(start)/fps+time)*Double(sampleRate)).rounded())
             sounds+="\(sample)\t\(name)\n"
+        }
+        if item == .mini {
+            // The loop is continuous even when two shots share a display frame.
+            for (a,b) in [(0,hipRounds),(hipRounds,rounds)] {
+                cue("spin",onset(a))
+                cue("burst",onset(a+1))
+                cue("brake",min(refill,onset(b-1)+interval))
+            }
         }
         for frame in 0..<frameCount {
             autoreleasepool {
@@ -94,10 +113,10 @@ for (section,id) in demoIDs.enumerated() {
                 let next=onset(played)
                 let shot=played<rounds && t+0.5/fps>=next
                 let reload = !loaded && t+0.5/fps>=refill
-                let walking=t>0.38 && t<0.78
+                let walking=feature ? (t>1.10 && t<3.13):(t>0.38 && t<0.78)
                 let aimed = !item.lob && t>aimStart && t<last+0.22
                 if shot {
-                    cue(item.report+String(played%2),next)
+                    if item != .mini { cue(item.report+String(played%2),next) }
                     played+=1
                 }
                 if reload {
@@ -110,7 +129,8 @@ for (section,id) in demoIDs.enumerated() {
                 rig.showAmmo(ammo)
                 if let pistol=rig.sidearm {
                     pistol.update(now:now,walking:walking,aimed:aimed,paused:false,
-                                  reduced:false,shot:shot,reload:reload,duration:item.reload)
+                                  reduced:false,shot:shot,reload:reload,duration:item.reload,
+                                  inspect:feature && t>=inspect ? 1:0,sprint:feature && t>2.03 && walking)
                 } else {
                     rig.update(now:now,walking:walking,aiming:aimed,paused:false,
                                reduced:false,shot:shot,reload:reload,ammo:ammo)

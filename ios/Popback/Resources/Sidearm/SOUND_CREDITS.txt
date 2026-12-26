@@ -40,7 +40,7 @@ M82          bmg       m82
 M60          belt      box
 M249         saw       box
 RPD          rpd       box
-M134         mini      box
+M134 MINIGUN mini      box
 M203         m203      tube
 MGL          m32       tube
 RPG-7        rocket    tube
@@ -54,6 +54,13 @@ MP5 uses blanks. MP7 was recorded suppressed. M9 combines a
 USMC pistol range recording with a separate M9 reload. MAC-10
 uses its reload with .45 pistol reports, also used in other edits
 by M1928 and Vector. AKS-74U uses an AK-74U recording.
+M134 single reports use minigun_ver1.wav, credited below.
+In-game spin, burst and brake mix the supplied Minigun Burst Audio
+by rob762x51 (Freesound) with the game effects. Source 34086,
+https://pixabay.com/sound-effects/film-special-effects-minigun-burst-audio-34086/
+https://pixabay.com/service/license-summary/
+Edits include trimming, mono conversion, filtering, looping and fades.
+The standalone armory ZIP excludes these in-game samples.
 FAMAS uses isolated final reports from two F1 bursts. AUG uses M4A1.
 AA-12 uses SPAS-12. Coach uses shotgun range recordings.
 R700 uses a .308 recording. SVD uses an unspecified sniper rifle.

@@ -12,6 +12,8 @@ struct Blaster: UIViewRepresentable {
     var aiming = false
     var weapon = Weapon.pistol
     var walking=false
+    var inspect=0
+    var sprint=false
     var paused=false
     var time:Double=0
 
@@ -139,7 +141,7 @@ struct Blaster: UIViewRepresentable {
             base.addChildNode(camera)
             base.addChildNode(rack)
             if weapon.rigged {
-                let pistol=Sidearm(compact:weapon == .compact)
+                let pistol=Sidearm(compact:weapon == .compact,rotary:weapon == .mini)
                 sidearm=pistol
                 segments=pistol.segments
                 base.addChildNode(pistol.root)
@@ -389,7 +391,7 @@ struct Blaster: UIViewRepresentable {
         }
         private var muzzle:V {
             if let pistol=sidearm { return pistol.muzzle }
-            let y:Float=weapon == .mini ? 0 : weapon.group==6 ? 0.012 : weapon.long ? 0.03:0.042
+            let y:Float=weapon.group==6 ? 0.012 : weapon.long ? 0.03:0.042
             return model.simdConvertPosition(weapon.lob ? V(0,-0.08,0.13):V(0,y,-weapon.muzzle),to:nil)
         }
         private var port:V {
@@ -548,7 +550,7 @@ struct Blaster: UIViewRepresentable {
         rig.scene.isPaused=paused
         if let pistol=rig.sidearm {
             pistol.update(now:time,walking:walking,aimed:aiming,paused:paused,
-                          reduced:reducedMotion,shot:shot,reload:reload,duration:weapon.reload)
+                          reduced:reducedMotion,shot:shot,reload:reload,duration:weapon.reload,inspect:inspect,sprint:sprint)
         } else {
             rig.update(now:time,walking:walking,aiming:aiming,paused:paused,
                        reduced:reducedMotion,shot:shot,reload:reload,ammo:ammo)

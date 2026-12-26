@@ -9,6 +9,8 @@ import com.google.zxing.qrcode.QRCodeWriter;
 import com.google.zxing.BinaryBitmap;
 import com.google.zxing.RGBLuminanceSource;
 import com.google.zxing.ReaderException;
+import com.google.zxing.DecodeHintType;
+import com.google.zxing.NotFoundException;
 import com.google.zxing.common.HybridBinarizer;
 import com.google.zxing.qrcode.QRCodeReader;
 
@@ -37,10 +39,19 @@ final class Scanner {
         if (pixels.length != w * h) pixels = new int[w * h];
         frame.getPixels(pixels, 0, w, 0, 0, w, h);
         RGBLuminanceSource luminance = new RGBLuminanceSource(w, h, pixels);
+        BinaryBitmap image = new BinaryBitmap(new HybridBinarizer(luminance));
         try {
-            return reader.decode(new BinaryBitmap(new HybridBinarizer(luminance)));
-        } catch (ReaderException notFound) {
+            return reader.decode(image);
+        } catch (NotFoundException noCode) {
             return null;
+        } catch (ReaderException badGrid) {
+            // A front-facing badge can fool the perspective estimate, even
+            // on a pristine bitmap. Re-sample its bounds before giving up.
+            try {
+                return reader.decode(image, java.util.Collections.singletonMap(DecodeHintType.PURE_BARCODE, true));
+            } catch (ReaderException unreadable) {
+                return null;
+            }
         } finally {
             reader.reset();
         }

@@ -64,7 +64,7 @@ def update():
     var recoil: Float { spec.recoil }
     var long: Bool { group != 0 && group != 7 }
     var lob: Bool { group == 7 }
-    var rigged: Bool { action == "rig" }
+    var rigged: Bool { action == "rig" || self == .mini }
     var scoped: Bool { group == 4 || self == .aug }
 '''
     write(IOS / "Core/Duel.swift", "enum Weapon:", "    func ammoBand", swift)

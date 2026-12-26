@@ -442,13 +442,13 @@ struct Training: View {
             }
         }
         .onChange(of:deck.paused) { _, paused in
-            if paused { match.aiming = false; match.setTorch(false) }
+            if paused { match.stopPreview(); match.aiming = false; match.setTorch(false) }
         }
         .onChange(of:deck.phase) { _, state in
             if state != .playing { match.aiming = false; match.setTorch(false) }
             if state == .playing { match.numbers = [] }
         }
-        .onDisappear { match.aiming = false; match.setTorch(false); match.solo = false; match.numbers = []; deck.stop() }
+        .onDisappear { match.stopPreview(); match.aiming = false; match.setTorch(false); match.solo = false; match.numbers = []; deck.stop() }
         .onChange(of: phase) { _, state in
             if state == .inactive && deck.phase == .playing { deck.pause(true); match.setTorch(false) }
             if state == .background { deck.stop(); close() }

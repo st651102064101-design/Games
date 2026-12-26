@@ -7,6 +7,19 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 
+def read_glb(path):
+    """Read a self-contained GLB with a single JSON and BIN chunk."""
+    with Path(path).open('rb') as stream:
+        magic, version, length, size, kind = struct.unpack('<4sIII4s', stream.read(20))
+        assert (magic, version, kind) == (b'glTF', 2, b'JSON')
+        data = json.loads(stream.read(size))
+        count, kind = struct.unpack('<I4s', stream.read(8))
+        assert kind == b'BIN\0'
+        payload = stream.read(count)
+        assert len(payload) == count and stream.tell() == length and not stream.read(1)
+        return data, payload
+
+
 def linear(rgb):
     srgb=np.array(rgb,dtype=float)/255.
     return np.where(srgb<.04045,srgb/12.92,((srgb+.055)/1.055)**2.4)

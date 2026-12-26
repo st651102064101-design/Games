@@ -165,7 +165,7 @@ final class ModelRenderer {
     private Mesh body;
     private Game.Weapon equipped;
     private Mesh drone,bullet,panel;
-    private Sidearm pistol;
+    private Sidearm pistol,minigun;
     private WeaponMotion motion;
     private final int program;
 
@@ -293,14 +293,21 @@ final class ModelRenderer {
         boolean rifle=item.rifle(), lob=item.lob();
         boolean sidearm=item.rigged();
         if (sidearm) {
-            if (pistol==null) pistol=new Sidearm(assets);
+            Sidearm rig;
+            if (item==Game.Weapon.MINI) {
+                if (minigun==null) minigun=new Sidearm(assets,true);
+                rig=minigun;
+            } else {
+                if (pistol==null) pistol=new Sidearm(assets,false);
+                rig=pistol;
+            }
             if (panel==null) panel=new Mesh("panel");
-            pistol.draw(f,projection,model);
+            rig.draw(f,projection,model);
             glUseProgram(program);
             glUniform4f(uPose,0,0,0,0);
             counter(f.ammo(),item);
             panel.draw(0);
-            pistol.barrel(model);
+            rig.barrel(model);
         } else drawLongGunOrGrenade(f,item,lob,rifle);
         fireEffects(f);
     }
@@ -388,7 +395,7 @@ final class ModelRenderer {
         };
         int style=item.group==3 || item.group==5 ? 1:item.group==6 || item.group==4 ? 2:0;
         int shell=item.group==3 ? 2:item.group<2 ? 0:1;
-        float height=lob?-.08f:item.rigged()?-.081f:item==Game.Weapon.MINI?0:item.group==6?.012f:longGun?.03f:.042f;
+        float height=lob?-.08f:item==Game.Weapon.MINI?0:item.rigged()?-.081f:item.group==6?.012f:longGun?.03f:.042f;
         for (Flight shot:flights) {
             if (shot==null) continue;
             double age=f.now()-shot.time;
@@ -434,7 +441,8 @@ final class ModelRenderer {
             float dt=(float)(age-delay);
             if (delay<0 || dt<0 || dt>.46) continue;
             if (!shot.ejected) {
-                if (item.rigged()) point(shot.port,.074f,-.074f,-.221f);
+                if (item==Game.Weapon.MINI) point(shot.port,.255f,.116f,-.316f);
+                else if (item.rigged()) point(shot.port,.074f,-.074f,-.221f);
                 else point(shot.port,.101f,.039f,longGun?-.15f:-.061f);
                 shot.ejected=true;
             }

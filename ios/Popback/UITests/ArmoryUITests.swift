@@ -107,4 +107,95 @@ final class ArmoryUITests:XCTestCase {
         XCTAssertTrue(button("เล่นคนเดียว").exists)
         #endif
     }
+
+    @MainActor func testMinigun() async throws {
+        continueAfterFailure=false
+        let app=XCUIApplication()
+        app.launchArguments=["-seenDuelGuideV2","YES"]
+        let device=XCUIDevice.shared
+        let previous=device.orientation
+        device.orientation = .landscapeRight
+        defer { device.orientation=previous }
+        app.launch()
+        func button(_ label:String,timeout:TimeInterval=8) -> XCUIElement {
+            let b=app.buttons[label].firstMatch
+            XCTAssertTrue(b.waitForExistence(timeout:timeout),"Missing \(label)")
+            return b
+        }
+        func photo(_ name:String) {
+            let shot=XCTAttachment(screenshot:XCUIScreen.main.screenshot())
+            shot.name="Minigun-"+name
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        func ammo() throws -> Int {
+            let value=try XCTUnwrap(button("ยิง").value as? String)
+            return try XCTUnwrap(Int(value.split(separator:" ").first ?? ""))
+        }
+        func full() {
+            let trigger=app.buttons.matching(NSPredicate(format:"label == %@ AND value == %@", "ยิง", "99 นัด")).firstMatch
+            XCTAssertTrue(trigger.waitForExistence(timeout:7))
+        }
+        button("เล่นคนเดียว").tap()
+        let picker=app.buttons.matching(NSPredicate(format:"label BEGINSWITH %@", "เลือกอาวุธ")).firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout:6))
+        picker.tap()
+        let heavy=button("ปืนกลหนัก")
+        if !heavy.isHittable { button("ไรเฟิล").swipeLeft() }
+        heavy.tap()
+        button("M134 MINIGUN").tap()
+        button("ฟังเสียง").tap()
+        photo("Armory")
+        button("ลองยิง").tap()
+        full()
+        let fire=button("ยิง")
+        try await Task.sleep(for:.seconds(1.4))
+        photo("Ready")
+        fire.tap()
+        XCTAssertEqual(try ammo(),98)
+        fire.press(forDuration:1.04)
+        let left=try ammo()
+        print("M134 range: 99 → 98 → \(left)")
+        XCTAssertTrue((78...88).contains(left))
+        photo("Hold")
+        button("เดิน").tap()
+        button("วิ่ง").tap()
+        photo("Sprint")
+        button("หยุดวิ่ง").tap()
+        button("ดูปืน").tap()
+        try await Task.sleep(for:.seconds(1.3))
+        photo("Check")
+        button("เล็งขยาย 1.5 เท่า").tap()
+        XCTAssertTrue(button("กลับมุมปกติ").exists)
+        photo("Aim")
+        XCTAssertEqual(try ammo(),left)
+        button("รีโหลด").tap()
+        try await Task.sleep(for:.seconds(1.25))
+        photo("Reload")
+        full()
+        XCTAssertEqual(try ammo(),99)
+        fire.press(forDuration:6.4)
+        let empty=try ammo()
+        print("M134 range after long press: \(empty)")
+        XCTAssertEqual(empty,0)
+        photo("Empty")
+        full()
+        XCTAssertEqual(try ammo(),99)
+        button("ปิดการลองยิง").tap()
+        button("ใช้อาวุธ M134 MINIGUN").tap()
+        XCTAssertTrue(picker.waitForExistence(timeout:6))
+        XCTAssertTrue(picker.label.contains("M134 MINIGUN"))
+        #if targetEnvironment(simulator)
+        button("ฝึกยิงโดรน").tap()
+        let live=button("ยิง",timeout:25)
+        XCTAssertEqual(try ammo(),99)
+        live.press(forDuration:1.04)
+        let remaining=try ammo()
+        print("M134 simulator: 99 → \(remaining)")
+        XCTAssertTrue((79...89).contains(remaining))
+        photo("Solo")
+        button("รีโหลด").tap()
+        full()
+        #endif
+    }
 }

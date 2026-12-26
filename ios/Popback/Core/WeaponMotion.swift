@@ -112,3 +112,99 @@ struct WeaponMotion {
         spin=(spin+speed*Float(min(dt,0.065))*17.4).truncatingRemainder(dividingBy:2*Float.pi)
     }
 }
+
+// A trigger pull is a continuous motion, even though damage is resolved one
+// round at a time. The rotary assembly retains its phase across interruptions.
+struct RotaryMotion {
+    enum Clip:Int, CaseIterable {
+        case idle, equip, walk, sprint, spinUp, fire, brake, reload, inspect, stow
+        var firing:Bool { self == .spinUp || self == .fire }
+        var cycling:Bool { self == .idle || self == .walk || self == .sprint || self == .fire }
+        var seconds:Double {
+            switch self {
+            case .idle: return 199/60
+            case .equip: return 0.92
+            case .walk: return 1.30
+            case .sprint: return 134/60
+            case .spinUp: return 0.32
+            case .fire: return 16/60
+            case .brake: return 0.54
+            case .reload: return Weapon.mini.reload
+            case .inspect: return 9.65
+            case .stow: return 0.54
+            }
+        }
+    }
+    private(set) var clip=Clip.idle
+    private(set) var phase=0.0, spin=0.0
+    private(set) var blend:Float=1, aim:Float=0
+    private var last:Double?, elapsed=0.0, fade=0.0, speed=0.0
+    private var sinceShot=10.0, sinceLoad=10.0
+    private var inspectID=0
+    private var raised:Float=0
+    private var automated=false
+
+    // Return true once per crossfade so the renderer only snapshots a pose
+    // when the destination changes. Dropped frames never create extra shots.
+    mutating func advance(now:Double,walking:Bool,aimed:Bool,paused:Bool,reduced:Bool,
+                          shot:Bool,reload:Bool,inspect:Int=0,sprint:Bool=false) -> Bool {
+        let fresh=last == nil
+        let dt=min(0.25,max(0,now-(last ?? now)))
+        last=now
+        if paused || reduced {
+            self=RotaryMotion()
+            last=now
+            inspectID=inspect
+            raised=paused || aimed ? 1:0
+            aim=raised
+            return false
+        }
+        elapsed+=dt
+        sinceShot=shot ? 0:sinceShot+dt
+        sinceLoad=reload ? 0:sinceLoad+dt
+        if reload { automated=shot }
+        if shot && !reload { sinceLoad=10 }
+        if fresh { raised=aimed ? 1:0 }
+        let moving=walking && !aimed
+        let rest:Clip=moving ? (sprint ? .sprint:.walk):.idle
+        let delay=automated ? 0.10:0
+        let loading=sinceLoad>=delay && sinceLoad<Clip.reload.seconds
+        var next=clip
+        if loading { next = .reload }
+        else if sinceShot < 0.13 {
+            if !clip.firing { next = .spinUp }
+            else if elapsed>=Clip.spinUp.seconds && clip == .spinUp { next = .fire }
+        } else if clip.firing { next = .brake }
+        else if inspectID != inspect && !aimed { next = .inspect }
+        else if fresh && !aimed { next = .equip }
+        else if clip == .inspect && elapsed>=clip.seconds && !aimed && !moving { next = .stow }
+        else if clip == .stow && elapsed>=clip.seconds && !aimed && !moving { next = .equip }
+        else if clip.cycling || clip == .reload || elapsed>=clip.seconds ||
+                    ((clip == .equip || clip == .inspect || clip == .stow) && (aimed || moving)) {
+            next=rest
+        }
+        inspectID=inspect
+        let changed=next != clip
+        if changed {
+            fade=fresh || next == .fire ? 0:next == .spinUp ? 0.055:next == .brake ? 0.072:0.14
+            elapsed=next == .fire ? elapsed-Clip.spinUp.seconds:0
+            clip=next
+        }
+        blend=fade>0 ? Float(min(1,elapsed/fade)):1
+        if loading { phase=(sinceLoad-delay)/(clip.seconds-delay) }
+        else {
+            phase=elapsed/clip.seconds
+            if clip.cycling { phase.formTruncatingRemainder(dividingBy:1) }
+        }
+        phase=min(1,max(0,phase))
+        raised=min(1,max(0,raised+Float(dt)*(aimed && !loading ? 6:-6)))
+        aim=raised*raised*(3-2*raised)
+        // Smooth acceleration through the six-fold symmetry, including a
+        // short tap, a restart during braking and the magazine's final shot.
+        let old=speed
+        speed=min(1,max(0,speed+dt*(clip.firing ? 7.5:-2.8)))
+        spin=(spin+0.5*(old+speed)*dt*2*Double.pi/(6*Double(Weapon.mini.intervalMS)*0.001))
+            .truncatingRemainder(dividingBy:2*Double.pi)
+        return changed
+    }
+}

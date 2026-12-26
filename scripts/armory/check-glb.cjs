@@ -22,8 +22,19 @@ function checkInventory(bytes, section, file) {
     assert(fs.existsSync(path.join(folder,"Sounds",sample+".wav")), sample)
   }
   const expected = id < 2 ? "Idle Draw StartWalk Walk StopWalk Fire Reload Holster Aim"
+    : id === 33 ? (section === "Models" ? "Idle Fire_Start Fire_Loop Fire_Stop"
+      : "Idle Equip Walk Sprint Fire_Start Fire_Loop Fire_Stop Reload Inspect Unequip Aim")
     : category === 7 ? "Idle Draw Walk Throw Replenish Ready" : "Idle Draw Walk Fire Reload Aim"
   assert.deepEqual(gltf.animations.map(a=>a.name), expected.split(" "), file)
+  if (id === 33) {
+    const fps = section === "First-person"
+    assert(gltf.asset.copyright.includes(fps ? "1Matzh" : "spiritseth"))
+    assert(gltf.nodes.some(n=>n.name==="Barrels"))
+    if (fps) {
+      assert.equal(gltf.skins[0].joints.length,60)
+      assert(gltf.nodes.some(n=>n.name==="Counter"))
+    }
+  }
   if (section === "First-person") {
     assert.equal(gltf.cameras.length,1)
     assert.equal(gltf.cameras[0].name,"Player")
@@ -56,7 +67,7 @@ const diagnostics = new Map()
     }
   }
   assert.equal(paired.size,0)
-  assert.equal(totals.clips,492)
+  assert.equal(totals.clips,495)
   console.log(totals)
   for (const [key,msg] of diagnostics) console.log(key, ...msg)
   if (totals.errors || totals.warnings) process.exitCode=1

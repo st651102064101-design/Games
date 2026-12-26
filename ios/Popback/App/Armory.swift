@@ -98,7 +98,7 @@ struct Armory: View {
                             .padding(.horizontal,small ? 11:17).frame(height:40)
                             .background(ice,in:Capsule())
                     }.accessibilityLabel("ลองยิง")
-                    Button { match.preview(selected) } label: {
+                    Button { match.preview(selected,listen:true) } label: {
                         Label(soundOn ? "ฟังเสียง" : "ปิดเสียงอยู่",systemImage:soundOn ? "waveform" : "speaker.slash")
                             .font(.subheadline.bold()).foregroundStyle(soundOn ? ice : .gray)
                             .padding(.horizontal,small ? 11:17).frame(height:40)
@@ -117,7 +117,7 @@ struct Armory: View {
                     }.frame(width:left)
                     VStack(spacing:8) {
                         filters
-                        grid(width:g.size.width-left-3*pad)
+                        grid(width:g.size.width-left-3*pad,available:g.size.height-(small ? 103:127))
                     }.frame(maxWidth:.infinity)
                 }
             }.padding(.horizontal,pad).padding(.vertical,small ? 6:12)
@@ -125,6 +125,8 @@ struct Armory: View {
         .background(LinearGradient(colors:[Color(red:0.045,green:0.093,blue:0.121),ink],
                                    startPoint:.top,endPoint:.bottom).ignoresSafeArea())
         .buttonStyle(.plain).foregroundStyle(.white)
+        .onDisappear { match.stopPreview() }
+        .onChange(of:selected) { _,_ in match.stopPreview() }
         .fullScreenCover(isPresented:$trying) {
             WeaponRange(match:match,item:selected).preferredColorScheme(.dark).statusBarHidden()
         }
@@ -200,10 +202,11 @@ struct Armory: View {
         }
     }
 
-    private func grid(width:CGFloat) -> some View {
+    private func grid(width:CGFloat,available:CGFloat) -> some View {
         let count=width>=525 ? 3:2
         let columns=Array(repeating:GridItem(.flexible(),spacing:9),count:count)
-        let height=max(83,min(161,(width/CGFloat(count))*0.65))
+        // Keep two complete rows visible, including the selection mark.
+        let height=max(83,min(161,(width/CGFloat(count))*0.65,(available-17)/2))
         return ScrollViewReader { reader in
             ScrollView {
                 LazyVGrid(columns:columns,spacing:9) {
@@ -248,6 +251,8 @@ private struct WeaponRange: View {
     @State private var layout = ControlLayout()
     @State private var aiming = false
     @State private var walking = false
+    @State private var sprint = false
+    @State private var inspect = 0
     @State private var effect: Effect?
     @State private var stamp: Double = 0
     @State private var shots = 0
@@ -275,14 +280,14 @@ private struct WeaponRange: View {
                     }
                     Blaster(ammo:player.ammo,event:effect,stamp:stamp,side:.host,
                             reducedMotion:reduced,carbine:item.long,aiming:aiming,weapon:item,
-                            walking:walking,paused:phase != .active,time:now)
+                            walking:walking,inspect:inspect,sprint:sprint,paused:phase != .active,time:now)
                 }
             }.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
             GeometryReader { proxy in
                 WeaponControls(size:proxy.size,layout:$layout,aiming:$aiming,
                                weapon:item,ammo:player.ammo,
                                enabled:phase == .active && player.refillAt == nil,
-                               color:.white,reload:reload,fire:fire)
+                               color:.white,reload:reload,fire:fire,release:match.releaseTrigger)
             }
             VStack {
                 HStack(spacing:10) {
@@ -295,8 +300,25 @@ private struct WeaponRange: View {
                         Text(item.title)
                     }.padding(.horizontal,16).frame(height:44).background(.black.opacity(0.66),in:Capsule())
                     Spacer()
-                    Button { walking.toggle() } label: {
-                        Label(walking ? "หยุดเดิน":"เดิน",systemImage:walking ? "figure.stand":"figure.walk")
+                    if item == .mini && !reduced {
+                        Button {
+                            walking=false
+                            sprint=false
+                            aiming=false
+                            inspect+=1
+                        } label: {
+                            Label("ดูปืน",systemImage:"rotate.3d")
+                                .padding(.horizontal,14).frame(height:44)
+                                .background(.black.opacity(0.66),in:Capsule())
+                        }.disabled(player.refillAt != nil)
+                    }
+                    Button {
+                        if item == .mini && walking && !sprint && !reduced { sprint=true }
+                        else { walking.toggle(); sprint=false }
+                        if walking { aiming=false }
+                    } label: {
+                        Label(!walking ? "เดิน":sprint ? "หยุดวิ่ง":item == .mini && !reduced ? "วิ่ง":"หยุดเดิน",
+                              systemImage:!walking ? "figure.walk":item == .mini && !sprint && !reduced ? "figure.run":"figure.stand")
                             .padding(.horizontal,17).frame(height:44)
                             .foregroundStyle(walking ? ink:.white)
                             .background(walking ? ice:.black.opacity(0.66),in:Capsule())

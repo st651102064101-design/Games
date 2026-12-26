@@ -11,6 +11,7 @@ struct AppleHost {
     static var now = 0.0
     static var complete = false
     static var samples = [HitZone]()
+    static let fixtureWeapon:Weapon = ProcessInfo.processInfo.environment["TEST_MINIGUN"]=="1" ? .mini:.pistol
     static var step = 0
 
     // Fixture mode keeps both camera files local. Only game events cross the
@@ -42,7 +43,10 @@ struct AppleHost {
     }
 
     static func exchange(_ guest:HitZone) {
-        let health=[500,475,450,450,425,425]
+        let heavy=fixtureWeapon == .mini
+        let health=heavy ? [500,481,462,462,443,443]:[500,475,450,450,425,425]
+        let remaining=(heavy ? 98:16)-step
+        let impacts=heavy ? [19,19,19]:[25,25,25]
         let expected:[HitZone]=[.miss,.torso,.torso,.miss,.torso,.miss]
         precondition(step<samples.count && referee.duel.active)
         let apple=samples[step]
@@ -53,12 +57,13 @@ struct AppleHost {
         send(result)
         for side in [Side.host,.guest] {
             precondition(result.duel[side].hp==health[step])
-            precondition(result.duel[side].ammo==16-step)
+            precondition(result.duel[side].weapon==fixtureWeapon)
+            precondition(result.duel[side].ammo==remaining)
         }
-        print("PASS photo",step+1,"Apple",apple,"Android",guest,"HP",health[step],"ammo",16-step)
+        print("PASS photo",step+1,fixtureWeapon.title,"Apple",apple,"Android",guest,"HP",health[step],"ammo",remaining)
         step+=1
         if step==samples.count {
-            precondition(result.duel[.host].hits == [25,25,25] && result.duel[.guest].hits == [25,25,25])
+            precondition(result.duel[.host].hits == impacts && result.duel[.guest].hits == impacts)
             complete=true
         }
     }
@@ -88,7 +93,10 @@ struct AppleHost {
         }
         host.connected = {
             send(referee.snapshot(now:now))
-            if !samples.isEmpty { send(referee.apply(.ready,from:.host,now:now)) }
+            if !samples.isEmpty {
+                if fixtureWeapon == .mini { send(referee.apply(.equip(weapon:.mini),from:.host,now:now)) }
+                else { send(referee.apply(.ready,from:.host,now:now)) }
+            }
         }
         host.interrupted = {
             _ = referee.apply(.pause,from:.host,now:now)

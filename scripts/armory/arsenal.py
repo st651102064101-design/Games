@@ -8,7 +8,7 @@ from geometry import Model, X, Y, Z, cos, sin, pi, sqrt, np
 import argparse
 
 FRAME, SLIDE, SUPPORT, MAG, TRIGGER, THROW = range(6)
-SPIN, PUMP, HINGE, WHEEL = 36,37,38,39
+PUMP, HINGE, WHEEL = 37,38,39
 WOOD = ('walnut','rose','darkwood')
 
 
@@ -763,7 +763,7 @@ class Arms(Model):
         key,mat,z=self.key,self.finish,self.end
         self.long_body('blue',-.432,.109)
         self.grip('black' if key!='rpd' else 'walnut')
-        self.stock('buffer' if key=='saw' else 'full','black' if key=='mini' else mat,1.185)
+        self.stock('buffer' if key=='saw' else 'full',mat,1.185)
         self.rail(-.351,.254,.122)
         self.optic()
         if key=='rpd':
@@ -784,38 +784,18 @@ class Arms(Model):
             x=-.067-.205*sin(a);y=-.174+.225*cos(a)
             self.shell((x,y,-.191),j=MAG)
             self.cylinder('blue',(x,y,-.184),.019,.041,n=14,j=MAG)
-        if key=='mini':
-            self.cylinder('steel',(0,-.034,-.412),.157,.42,n=42)
-            self.box('blue',(0,-.137,-.415),(.271,.154,.39),.019)
-            for t in [-.245,-.572]:
-                self.cylinder('black',(0,-.034,t),.169,.063,n=48)
-            for i in range(6):
-                a=i*pi/3;x=.088*cos(a);y=.088*sin(a)
-                self.cylinder('blue',(x,y,(z-.473)*.5),.033,-z-.476,n=26,j=SPIN,hole=.017)
-                self.cylinder('black',(x,y,z+.088),.018,.007,n=20,j=SPIN)
-                self.cylinder('steel',(x,y,z+.019),.036,.023,n=26,j=SPIN,hole=.026)
-                self.cylinder('steel',(x,y,-.691),.037,.134,n=26,j=SPIN)
-            self.cylinder('steel',(0,0,(z-.473)*.5),.025,-z-.501,n=24,j=SPIN)
-            for t in [-.749,-1.158,z+.091]:
-                self.cylinder('blue',(0,0,t),.139,.066,n=44,j=SPIN)
-                self.cylinder('black',(0,0,t-.026),.144,.013,n=44,j=SPIN)
-                for i in range(6):
-                    a=i*pi/3
-                    self.knob('rim',(.139*cos(a),.139*sin(a),t),.012,(cos(a),sin(a),0),n=10,j=SPIN)
-            self.beam('black',(0,-.067,-.661),(0,-.114,-.315),.19,.153)
-        else:
-            self.handguard(-1.092 if key=='m60' else -.951,-.433,mat,.215,'vent')
-            self.barrel(-.892,.038,.16)
-            self.cylinder('blue',(0,-.062,-1.173),.038,.564)
-            self.front_sight(z+.221,.138)
-            for s in [-1,1]:
-                a=(s*.083,-.063,-1.217)
-                b=(s*.224,-.582,-1.338) if not self.mobile else (s*.12,-.132,-.702)
-                self.tube('black',a,b,.021)
-                self.knob('rim',a,.016,(s,0,0))
-                self.cylinder('rubber',b,.028,.062,Y)
-                for i in range(9):
-                    self.box('rubber',(s*.099,-.039,-.512-.041*i),(.009,.108,.018),.003)
+        self.handguard(-1.092 if key=='m60' else -.951,-.433,mat,.215,'vent')
+        self.barrel(-.892,.038,.16)
+        self.cylinder('blue',(0,-.062,-1.173),.038,.564)
+        self.front_sight(z+.221,.138)
+        for s in [-1,1]:
+            a=(s*.083,-.063,-1.217)
+            b=(s*.224,-.582,-1.338) if not self.mobile else (s*.12,-.132,-.702)
+            self.tube('black',a,b,.021)
+            self.knob('rim',a,.016,(s,0,0))
+            self.cylinder('rubber',b,.028,.062,Y)
+            for i in range(9):
+                self.box('rubber',(s*.099,-.039,-.512-.041*i),(.009,.108,.018),.003)
 
     def launcher(self):
         z,mat=self.end,self.finish
@@ -864,6 +844,7 @@ class Arms(Model):
 
     def make(self):
         a=self.action
+        if a=='rotary': raise ValueError('Use M134.glb or the baked Minigun rig for the M134')
         if a=='rig': self.rig(self.key=='compact')
         elif a=='pistol': self.pistol()
         elif a=='wheel': self.revolver()
@@ -889,7 +870,7 @@ if __name__=='__main__':
     out=MOBILE/'Armory'
     out.mkdir(parents=True,exist_ok=True)
     for ix in args.ids:
-        if ix<2: continue
+        if ix<2 or GUNS[ix]['swift']=='mini': continue
         item=GUNS[ix]
         gun=build(item,True)
         gun.mobile_file(out/f'{ix}.pbw')

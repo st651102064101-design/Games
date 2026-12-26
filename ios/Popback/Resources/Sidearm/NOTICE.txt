@@ -7,3 +7,19 @@ Attribution 4.0 International (https://creativecommons.org/licenses/by/4.0/).
 Popback re-encodes its skinned meshes, texture maps and motion clips for mobile
 use, adjusts the camera axis and timing, and adds sight alignment and a counter.
 These adaptations do not imply endorsement by the original creator.
+
+M134 MINIGUN
+Minigun-134 by spiritseth (https://sketchfab.com/spiritseth)
+https://sketchfab.com/3d-models/minigun-134-4644c2023d2f4fd1b4abeced5862326d
+Adapted for the armory by reorienting and grouping the mesh, animating the
+barrels, resizing material maps, lighting and rendering a new preview.
+
+Minigun M-134 | First Person Animations by 1Matzh (https://sketchfab.com/1Matzh)
+https://sketchfab.com/3d-models/minigun-m-134-first-person-animations-be0238198a6742faaac6055dd24ef90e
+Adapted for first person by removing the background, baking the control rig
+into weighted poses, converting textures, changing timing and placement,
+aligning the rotating assembly, and adding the counter and shot effects.
+
+Both supplied M134 works are licensed under Creative Commons Attribution
+4.0 International (https://creativecommons.org/licenses/by/4.0/).
+Neither creator endorses Popback. See SOUND_CREDITS.txt for the audio.

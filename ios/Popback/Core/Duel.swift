@@ -116,7 +116,7 @@ enum Weapon: Int, CaseIterable, Codable {
         ("M60", 5, 80, 46, 3.45, 114, "belt", "box", "belt", 1.72, 0.94),
         ("M249", 5, 75, 32, 3.10, 78, "saw", "box", "belt", 1.504, 0.72),
         ("RPD", 5, 60, 38, 2.95, 96, "rpd", "box", "rpd", 1.597, 0.83),
-        ("M134", 5, 99, 19, 3.90, 55, "mini", "box", "rotary", 1.603, 0.56),
+        ("M134 MINIGUN", 5, 99, 19, 3.90, 55, "mini", "box", "rotary", 1.590, 0.56),
         ("M203", 6, 1, 144, 1.87, 1100, "m203", "tube", "tube", 1.041, 1.16),
         ("MGL", 6, 6, 118, 3.50, 565, "m32", "tube", "cylinder", 1.302, 1.27),
         ("RPG-7", 6, 1, 195, 2.90, 1490, "rocket", "tube", "rocket", 1.853, 1.56),
@@ -138,7 +138,7 @@ enum Weapon: Int, CaseIterable, Codable {
     var recoil: Float { spec.recoil }
     var long: Bool { group != 0 && group != 7 }
     var lob: Bool { group == 7 }
-    var rigged: Bool { action == "rig" }
+    var rigged: Bool { action == "rig" || self == .mini }
     var scoped: Bool { group == 4 || self == .aug }
     func ammoBand(_ rounds:Int) -> Int {
         if rounds >= capacity { return 3 }

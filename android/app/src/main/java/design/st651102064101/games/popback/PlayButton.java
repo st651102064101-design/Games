@@ -14,6 +14,7 @@ import java.util.function.Supplier;
 // interrupted drag must not fire, including a pause while dragging.
 final class PlayButton extends Button {
     private final IntSupplier cadence;
+    private final MainActivity owner;
     private final Supplier<Button[]> peers;
     private final Supplier<Float> scale;
     // Run on the UI thread but do not let a slow GL traversal fence
@@ -40,6 +41,7 @@ final class PlayButton extends Button {
     };
 
     private void stopRepeating() {
+        if (tappable && repeated && interval>0) owner.releaseTrigger();
         tappable=false;
         timer.removeCallbacks(repeat);
     }
@@ -61,6 +63,7 @@ final class PlayButton extends Button {
 
     PlayButton(MainActivity context,IntSupplier cadence,Supplier<Button[]> peers,Supplier<Float> scale) {
         super(context);
+        this.owner=context;
         this.cadence=cadence;
         this.peers=peers;
         this.scale=scale;
@@ -143,6 +146,7 @@ final class PlayButton extends Button {
                 return true;
             }
             timer.removeCallbacks(repeat);
+            if (repeated && tappable) stopRepeating();
             down=false;
             setPressed(false);
             if (moved) {

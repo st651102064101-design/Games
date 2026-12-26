@@ -77,9 +77,24 @@ public class RefereeTest {
         assertArrayEquals(new int[]{25},new Game(frames[0],true).hits);
     }
 
+    @Test public void straightRoomBadgeWithAmbiguousAlignmentPattern() {
+        // Fixed synthetic QR that fails ZXing's default perspective pass.
+        var sequence=new java.util.Random(500);
+        byte[] example=new byte[32];
+        for (int i=0;i<=83;i++) sequence.nextBytes(example);
+        String text="popback/android/3/"+java.util.Base64.getEncoder().encodeToString(example);
+        var image=Scanner.badge(text);
+        try {
+            var scanned=new Scanner().scan(image);
+            assertNotNull(scanned);
+            assertEquals(text,scanned.code());
+        } finally { image.recycle(); }
+    }
+
     @Test public void roomAndDuel() throws Exception {
         Room created = Room.create();
         Room scanned = new Scanner().scan(Scanner.badge(created.code()));
+        assertNotNull(scanned);
         assertTrue(scanned.androidOwner);
         assertFalse(scanned.drill);
         assertEquals(created.name,scanned.name);

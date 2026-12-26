@@ -37,7 +37,7 @@ final class WeaponRange extends Dialog {
     private final float unit;
     private FrameLayout root, controls;
     private Target target;
-    private TextView refillNotice,walk;
+    private TextView refillNotice,walk,inspect;
     private Button aim,fire,refill;
     private boolean walking,aimed,focused;
     private int ammo;
@@ -88,9 +88,22 @@ final class WeaponRange extends Dialog {
         title.setPadding(px(16),0,px(16),0);
         title.setTextColor(ICE);
         walk=badge("เดิน",102,12,Gravity.END);
+        if (item==Game.Weapon.MINI && ValueAnimator.areAnimatorsEnabled()) {
+            inspect=badge("ดูปืน",88,124,Gravity.END);
+            inspect.setOnClickListener(v->{
+                walking=rig.sprint=false;
+                if (aimed) zoom();
+                walk.setText("เดิน");
+                walk.setBackground(pill(TINT,0));
+                walk.setTextColor(WHITE);
+                rig.inspect++;
+            });
+        }
         walk.setOnClickListener(v->{
-            walking=!walking;
-            walk.setText(walking ? "หยุดเดิน":"เดิน");
+            if (inspect!=null && walking && !rig.sprint) rig.sprint=true;
+            else { walking=!walking; rig.sprint=false; }
+            if (walking && aimed) zoom();
+            walk.setText(!walking ? "เดิน":rig.sprint ? "หยุดวิ่ง":inspect!=null ? "วิ่ง":"หยุดเดิน");
             walk.setTextColor(walking ? INK:WHITE);
             walk.setBackground(pill(walking ? ICE:TINT,0));
         });
@@ -190,6 +203,7 @@ final class WeaponRange extends Dialog {
     private void update() {
         boolean ready=refillAt==0;
         fire.setEnabled(ready);
+        if (inspect!=null) inspect.setEnabled(ready);
         refill.setEnabled(ready && ammo<item.capacity);
         refillNotice.setVisibility(ready || item.lob() ? View.GONE:View.VISIBLE);
         fire.setAlpha(ready ? .50f:.32f);

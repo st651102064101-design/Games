@@ -639,6 +639,7 @@ private struct PlayControl<Face:View>: View {
     let label: String
     var enabled = true
     var intervalMS = 0
+    var release: (() -> Void)? = nil
     let action: () -> Void
     @ViewBuilder let face: () -> Face
     @State private var down = false
@@ -649,7 +650,10 @@ private struct PlayControl<Face:View>: View {
             .opacity(down ? 0.93 : (enabled ? 0.5 : 0.32))
             .overlay {
                 Contact(enabled:enabled,intervalMS:intervalMS,action:action,
-                        start:{ down=true },motion:{ offset=$0 },finish:{ d,moved in
+                        start:{ down=true },motion:{ delta in
+                    if offset == nil { release?() }
+                    offset=delta
+                },finish:{ d,moved in
                     if moved { layout.move(key,in:size,by:d) }
                     reset()
                 },cancel:reset)
@@ -664,6 +668,7 @@ private struct PlayControl<Face:View>: View {
     }
 
     private func reset() {
+        if down { release?() }
         offset = nil
         down = false
     }
@@ -680,6 +685,7 @@ struct WeaponControls: View {
     let enabled: Bool
     let color: Color
     let reload, fire: () -> Void
+    let release: () -> Void
 
     private func ring(_ icon:String, size:CGFloat) -> some View {
         Image(systemName:icon).font(.system(size:size*0.39,weight:.bold))
@@ -703,7 +709,7 @@ struct WeaponControls: View {
             }
             PlayControl(key:.fire,size:size,layout:$layout,
                         label:weapon.lob ? "ปา" : "ยิง",enabled:enabled,
-                        intervalMS:weapon.intervalMS,action:fire) {
+                        intervalMS:weapon.intervalMS,release:weapon == .mini ? release:nil,action:fire) {
                 Text(weapon.lob ? "ปา" : "ยิง").font(.title2.bold()).frame(width:90,height:90)
                     .background(.black.opacity(0.26),in:Circle()).overlay(Circle().stroke(color,lineWidth:2))
             }.accessibilityValue("\(ammo) "+(weapon.lob ? "ลูก" : "นัด"))
@@ -749,7 +755,7 @@ struct PlayHUD: View {
                     }
                     WeaponControls(size:size,layout:$match.controls,aiming:$match.aiming,
                                    weapon:match.weapon,ammo:ammo,enabled:canShoot && !busy,
-                                   color:color,reload:reload,fire:fire)
+                                   color:color,reload:reload,fire:fire,release:match.releaseTrigger)
                 }
             } else {
                 // In pause the weapon returns to the optical axis. Dock the

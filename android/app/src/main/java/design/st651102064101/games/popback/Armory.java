@@ -69,6 +69,7 @@ final class Armory extends Dialog {
     private WeaponRange range;
 
     @Override protected void onStop() {
+        owner.stopWeaponAudio();
         if (range!=null) range.dismiss();
         super.onStop();
     }
@@ -118,6 +119,7 @@ final class Armory extends Dialog {
         test.setContentDescription("ลองยิง");
         button(test,ICE,22,v->{
             if (range!=null) return;
+            owner.stopWeaponAudio();
             range=new WeaponRange(owner,selected);
             range.setOnDismissListener(dialog->range=null);
             range.show();
@@ -125,7 +127,7 @@ final class Armory extends Dialog {
         header.addView(test,params(px(108),px(40)));
         TextView preview=text(soundOn?"ıΙıΙı   ฟังเสียง":"ปิดเสียงอยู่",15,soundOn?ICE:DIM);
         preview.setContentDescription(soundOn?"ฟังเสียง":"ปิดเสียงอยู่");
-        button(preview,0x15ffffff,22,v->owner.playWeapon(selected,false,.62f));
+        button(preview,0x15ffffff,22,v->owner.listen(selected));
         preview.setEnabled(soundOn);
         header.addView(preview,margin(px(121),px(40),8,0));
 
@@ -222,7 +224,8 @@ final class Armory extends Dialog {
         grid.setOnItemClickListener((parent,v,pos,id)->select(choices.get(pos)));
         grid.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
             int columns=r-l>=px(525)?3:2;
-            int size=Math.max(px(83),Math.min(px(166),Math.round((r-l)*.65f/columns)));
+            int size=Math.max(px(83),Math.min(Math.min(px(161),(b-t-px(9))/2),
+                    Math.round((r-l)*.65f/columns)));
             if (grid.getNumColumns()!=columns || size!=tileHeight) {
                 grid.setNumColumns(columns);
                 tileHeight=size;
@@ -256,6 +259,7 @@ final class Armory extends Dialog {
         title.setText(item.title);
         group.setText(GROUPS[item.group+1]);
         photo.setImageBitmap(plate(owner,item,true));
+        if (change) owner.stopWeaponAudio();
         if (change && android.animation.ValueAnimator.areAnimatorsEnabled()) {
             photo.animate().cancel();
             photo.setAlpha(.35f);

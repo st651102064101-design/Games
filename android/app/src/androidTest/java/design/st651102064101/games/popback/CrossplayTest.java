@@ -54,8 +54,19 @@ public class CrossplayTest implements RoomLink.Listener {
         File person=new File(context.getCacheDir(),"test-pose.jpg");
         assertTrue(desk.isFile() && person.isFile());
         File[] frames={desk,person,person,desk,person,desk};
-        int[] health={500,475,450,450,425,425};
+        boolean heavy="1".equals(InstrumentationRegistry.getArguments().getString("minigun"));
+        var weapon=heavy ? Game.Weapon.MINI:Game.Weapon.P17;
+        int capacity=heavy ? 99:17;
+        int[] health=heavy ? new int[]{500,481,462,462,443,443}:new int[]{500,475,450,450,425,425};
         next();
+        if (heavy) {
+            assertEquals(weapon,game.friend.weapon());
+            instrumentation.runOnMainSync(() -> link.send(game,Game.Action.EQUIP,Game.Zone.MISS,weapon.ordinal()));
+            next();
+            next();
+        }
+        assertEquals(weapon,game.me.weapon());
+        assertEquals(weapon,game.friend.weapon());
         assertTrue(game.friend.ready());
         act(Game.Action.READY,Game.Zone.MISS);
         assertEquals(Game.Phase.COUNTDOWN,game.phase);
@@ -65,10 +76,10 @@ public class CrossplayTest implements RoomLink.Listener {
             for (int i=0;i<frames.length;i++) {
                 if (i==2) {
                     interruptRoom();
-                    assertEquals(475,game.friend.hp());
-                    assertEquals(475,game.me.hp());
-                    assertEquals(15,game.me.ammo());
-                    assertEquals(15,game.friend.ammo());
+                    assertEquals(health[i-1],game.friend.hp());
+                    assertEquals(health[i-1],game.me.hp());
+                    assertEquals(capacity-i,game.me.ammo());
+                    assertEquals(capacity-i,game.friend.ammo());
                     act(Game.Action.RESUME,Game.Zone.MISS);
                     assertFalse(game.paused);
                     assertFalse(game.active);
@@ -87,10 +98,10 @@ public class CrossplayTest implements RoomLink.Listener {
                 next();
                 assertEquals(health[i],game.friend.hp());
                 assertEquals(health[i],game.me.hp());
-                assertEquals(16-i,game.me.ammo());
-                assertEquals(16-i,game.friend.ammo());
+                assertEquals(capacity-1-i,game.me.ammo());
+                assertEquals(capacity-1-i,game.friend.ammo());
             }
-            assertArrayEquals(new int[]{25,25,25},game.hits);
+            assertArrayEquals(heavy ? new int[]{19,19,19}:new int[]{25,25,25},game.hits);
         }
     }
 

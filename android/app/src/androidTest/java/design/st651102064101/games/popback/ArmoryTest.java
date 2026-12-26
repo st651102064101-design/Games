@@ -42,7 +42,7 @@ public class ArmoryTest {
         finally { bitmap.recycle(); }
     }
 
-    @Test public void chooseFilterCancelThenEquip() {
+    @Test public void chooseFilterCancelThenEquip() throws InterruptedException {
         try (var activity=ActivityScenario.launch(MainActivity.class)) {
             Armory[] sheet=new Armory[1];
             activity.onActivity(host->{
@@ -82,7 +82,13 @@ public class ArmoryTest {
                 assertEquals(4,grid.getCount());
                 assertTrue(grid.performItemClick(grid.getChildAt(3),3,grid.getItemIdAtPosition(3)));
                 assertTrue(item(window,"1091").isShown());
-                assertTrue(item(window,"ใช้อาวุธ M134").performClick());
+            });
+            Thread.sleep(340); // allow the preview fade and grid rebind to finish
+            activity.onActivity(host->{
+                View window=sheet[0].getWindow().getDecorView();
+                assertTrue(item(window,"M134 MINIGUN เลือกอยู่").isShown());
+                render(window,"M134-Armory");
+                assertTrue(item(window,"ใช้อาวุธ M134 MINIGUN").performClick());
                 assertFalse(sheet[0].isShowing());
                 assertEquals(Game.Weapon.MINI,host.weapon);
             });
@@ -168,6 +174,124 @@ public class ArmoryTest {
                 runner.runOnMainSync(()->assertEquals(30,trigger[0].getTag()));
             } finally {
                 runner.runOnMainSync(()->sheet[0].dismiss());
+            }
+        }
+    }
+
+    @Test public void rotaryMotionAndMagazine() {
+        var drive=new RotaryMotion();
+        var weapon=Game.Weapon.MINI;
+        assertEquals(33,weapon.ordinal());
+        assertTrue(weapon.rigged());
+        assertEquals(99,weapon.capacity);
+        assertEquals(55,weapon.intervalMS);
+        assertEquals(19,weapon.damage(Game.Zone.TORSO));
+        assertEquals(0,weapon.damage(Game.Zone.MISS));
+        double t=0;
+        drive.advance(t,false,false,false,false,false,false,0,false);
+        assertEquals(RotaryMotion.Clip.EQUIP,drive.clip);
+        int changes=0;
+        for (int k=0;k<99;k++) {
+            t+=.055;
+            if (drive.advance(t,false,false,false,false,true,k==98,0,false)) changes++;
+            assertTrue(drive.phase>=0 && drive.phase<=1);
+            assertTrue(drive.spin>=0 && drive.spin<2*Math.PI);
+        }
+        assertEquals("Must not restart on each shot",2,changes);
+        assertEquals(RotaryMotion.Clip.FIRE,drive.clip);
+        for (int i=0;i<70;i++)
+            drive.advance(t+=.055,false,false,false,false,false,false,0,false);
+        assertEquals(RotaryMotion.Clip.RELOAD,drive.clip);
+        assertTrue(drive.phase>.96);
+        drive.advance(t+=.055,false,false,false,false,false,false,0,false);
+        assertEquals(RotaryMotion.Clip.IDLE,drive.clip);
+        drive.advance(t+=.055,false,false,false,false,false,false,1,false);
+        assertEquals(RotaryMotion.Clip.INSPECT,drive.clip);
+        drive.advance(t+=.055,false,false,false,false,true,false,1,false);
+        drive.advance(t+=.15,false,false,false,false,false,false,1,false);
+        assertEquals(RotaryMotion.Clip.BRAKE,drive.clip);
+        double before=drive.spin;
+        drive.advance(t+=.055,false,false,false,false,true,false,1,false);
+        assertTrue(drive.spin!=before);
+        drive.advance(t+=.055,false,false,true,false,false,false,1,false);
+        assertEquals(0,drive.spin,0);
+        drive.advance(t+=.055,false,false,false,true,true,false,1,false);
+        assertEquals(RotaryMotion.Clip.IDLE,drive.clip);
+        assertEquals(0,drive.spin,0);
+    }
+
+    @Test public void minigunHoldReleaseEmptyAndReload() throws Exception {
+        var runner=InstrumentationRegistry.getInstrumentation();
+        try (var scenario=ActivityScenario.launch(MainActivity.class)) {
+            var bench=new WeaponRange[1];
+            var host=new MainActivity[1];
+            scenario.onActivity(owner->{
+                host[0]=owner;
+                owner.weapon=Game.Weapon.P17;
+                bench[0]=new WeaponRange(owner,Game.Weapon.MINI);
+                bench[0].show();
+            });
+            try {
+                var ready=new java.util.concurrent.atomic.AtomicBoolean();
+                for (int i=0;i<100 && !ready.get();i++) {
+                    Thread.sleep(50);
+                    runner.runOnMainSync(()->ready.set(bench[0].getWindow().getDecorView().hasWindowFocus()));
+                }
+                assertTrue("Range has no focus",ready.get());
+                Thread.sleep(1850);
+                var released=new java.util.concurrent.CountDownLatch(1);
+                var remaining=new int[2];
+                var root=bench[0].getWindow().getDecorView();
+                if ("yes".equals(InstrumentationRegistry.getArguments().getString("render"))) {
+                    var shot=runner.getUiAutomation().takeScreenshot();
+                    try (var out=new FileOutputStream(new File(host[0].getCacheDir(),"M134-Android.png"))) {
+                        shot.compress(Bitmap.CompressFormat.PNG,100,out);
+                    } finally { shot.recycle(); }
+                }
+                runner.runOnMainSync(()->{
+                    View fire=item(root,"ยิง");
+                    assertEquals(99,fire.getTag());
+                    assertTrue(item(root,"เดิน").performClick());
+                    assertTrue(item(root,"วิ่ง").performClick());
+                    assertTrue(item(root,"หยุดวิ่ง").performClick());
+                    assertTrue(item(root,"ดูปืน").performClick());
+                    assertTrue(fire.performClick());
+                    assertEquals(98,fire.getTag());
+                    long start=android.os.SystemClock.uptimeMillis();
+                    touch(fire,MotionEvent.ACTION_DOWN,start);
+                    fire.postDelayed(()->{
+                        remaining[0]=(int)fire.getTag();
+                        touch(fire,MotionEvent.ACTION_UP,start);
+                        remaining[1]=(int)fire.getTag();
+                        released.countDown();
+                    },1040);
+                });
+                assertTrue(released.await(6,java.util.concurrent.TimeUnit.SECONDS));
+                assertEquals(remaining[0],remaining[1]);
+                int left=remaining[0];
+                android.util.Log.i("PopbackTest","M134 range: 99 -> 98 -> "+left);
+                assertTrue("rounds after one second "+left, left>=77 && left<=90);
+                Thread.sleep(380);
+                runner.runOnMainSync(()->{
+                    View fire=item(root,"ยิง");
+                    assertEquals(left,fire.getTag());
+                    assertTrue(item(root,"เล็งขยาย 1.5 เท่า").performClick());
+                    for (int i=0;i<left;i++) assertTrue(fire.performClick());
+                    assertEquals(0,fire.getTag());
+                    assertFalse(fire.isEnabled());
+                    assertFalse(item(root,"ดูปืน").isEnabled());
+                });
+                Thread.sleep(4320);
+                runner.runOnMainSync(()->{
+                    View fire=item(root,"ยิง");
+                    assertTrue(fire.isEnabled());
+                    assertEquals(99,fire.getTag());
+                    assertTrue(item(root,"กลับมุมปกติ").performClick());
+                    assertTrue(item(root,"ปิดการลองยิง").performClick());
+                    assertEquals(Game.Weapon.P17,host[0].weapon);
+                });
+            } finally {
+                runner.runOnMainSync(()->bench[0].dismiss());
             }
         }
     }

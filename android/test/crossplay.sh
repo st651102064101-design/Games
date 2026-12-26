@@ -1,5 +1,6 @@
 #!/bin/sh
 # macOS + a paired USB Android on the same Wi-Fi, or ANDROID_SERIAL=emulator-....
+# TEST_MINIGUN=1 exercises M134 selection, hits and ammo on both peers.
 # Optional arguments are local test photos of a centered person and an empty desk.
 set -eu
 case $# in
@@ -35,7 +36,7 @@ if [ "$#" -eq 2 ]; then
 fi
 "$dir/host" "$dir/room.png" "$@" &
 host=$!
-set -- -e class "$app.CrossplayTest" -e photoExchange "$photos"
+set -- -e class "$app.CrossplayTest" -e photoExchange "$photos" -e minigun "${TEST_MINIGUN:-0}"
 while [ ! -s "$dir/room.png" ]; do kill -0 "$host"; sleep .1; done
 case "$ANDROID_SERIAL" in
     emulator-*)

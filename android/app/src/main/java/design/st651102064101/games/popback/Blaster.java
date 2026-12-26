@@ -28,7 +28,8 @@ final class Blaster implements TextureView.SurfaceTextureListener {
     private float aim;
     private int generation;
     final Sight.Gait gait=new Sight.Gait();
-    boolean paused;
+    boolean paused,sprint;
+    int inspect;
     private final float[] bots=new float[9];
     private boolean queued;
     private int slowFrames;
@@ -41,7 +42,7 @@ final class Blaster implements TextureView.SurfaceTextureListener {
     private Frame newest;
     record Frame(Game.Weapon weapon, int ammo, double now, double kick, double reload, float aim,
                  float width, float height, float[] bots, int pixelsX, int pixelsY,
-                 int generation, boolean walking, boolean aimed, boolean paused, boolean reduced) {}
+                 int generation, boolean walking, boolean aimed, boolean paused, boolean reduced, int inspect, boolean sprint) {}
 
     Blaster(Resources res) { resources=res; }
 
@@ -117,7 +118,7 @@ final class Blaster implements TextureView.SurfaceTextureListener {
         if (worker!=null && layer.isAvailable()) {
             checkFrameBudget(now);
             newest=new Frame(weapon,ammo,now,now-kick,now-reload,aim,w,h,bots.clone(),layer.getWidth(),layer.getHeight(),
-                    generation,walking,aimed,paused,!android.animation.ValueAnimator.areAnimatorsEnabled());
+                    generation,walking,aimed,paused,!android.animation.ValueAnimator.areAnimatorsEnabled(),inspect,sprint);
             if (!queued) {
                 queued=true;
                 worker.post(this::render);

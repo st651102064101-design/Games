@@ -2,6 +2,7 @@
 # macOS with SceneKit, Python 3 + SciPy, and ffmpeg. Uses no device or camera.
 set -eu
 dest=$1
+shift
 case "$dest" in /*) ;; *) dest="$PWD/$dest" ;; esac
 cd "$(dirname "$0")/../../android"
 dir=$(mktemp -d)
@@ -16,7 +17,7 @@ trap 'rm -rf "$dir"' EXIT
     cat ../scripts/armory/demo.swift
 } > "$dir/main.swift"
 swiftc -O -swift-version 5 "$dir/main.swift" -o "$dir/reel"
-"$dir/reel" "$dir"
+"$dir/reel" "$dir" "$@"
 "${PYTHON:-python3}" ../scripts/armory/mix.py "$dir"
 ffmpeg -loglevel error -y -framerate 30 -i "$dir/%04d.jpg" -i "$dir/reel.wav" \
     -i "$dir/chapters.ffmeta" -map 0:v:0 -map 1:a:0 -map_metadata 2 -map_chapters 2 \

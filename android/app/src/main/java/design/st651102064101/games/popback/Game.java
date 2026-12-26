@@ -51,7 +51,7 @@ final class Game {
         M60("M60", 5, 80, 46, 3.45, 114, "belt", "box", "belt", 1.72, 0.94),
         SAW("M249", 5, 75, 32, 3.10, 78, "saw", "box", "belt", 1.504, 0.72),
         RPD("RPD", 5, 60, 38, 2.95, 96, "rpd", "box", "rpd", 1.597, 0.83),
-        MINI("M134", 5, 99, 19, 3.90, 55, "mini", "box", "rotary", 1.603, 0.56),
+        MINI("M134 MINIGUN", 5, 99, 19, 3.90, 55, "mini", "box", "rotary", 1.590, 0.56),
         M203("M203", 6, 1, 144, 1.87, 1100, "m203", "tube", "tube", 1.041, 1.16),
         MGL("MGL", 6, 6, 118, 3.50, 565, "m32", "tube", "cylinder", 1.302, 1.27),
         RPG("RPG-7", 6, 1, 195, 2.90, 1490, "rocket", "tube", "rocket", 1.853, 1.56),
@@ -76,7 +76,7 @@ final class Game {
         }
         boolean rifle() { return group!=0 && !lob(); }
         boolean lob() { return group==7; }
-        boolean rigged() { return action.equals("rig"); }
+        boolean rigged() { return action.equals("rig") || this==MINI; }
         boolean scoped() { return group==4 || this==AUG; }
         int damage(Zone zone) { return zone==Zone.MISS ? 0 : group>=6 ? power : zone.damage*power/25; }
         Weapon next() { return values()[(ordinal()+1)%values().length]; }

@@ -214,6 +214,58 @@ struct Rules {
         print("PASS: motion library, grip contacts, bolt, wheel, slide, pause, aligned sights and full magazines")
     }
 
+    static func rotary() {
+        let weapon=Weapon.mini
+        precondition(weapon.rawValue==33 && weapon.capacity==99 && weapon.rigged)
+        precondition(weapon.intervalMS==55 && weapon.damage(.torso)==19 && weapon.damage(.miss)==0)
+        var drive=RotaryMotion()
+        var player=Player(weapon:weapon,ammo:weapon.capacity)
+        var t=0.0, transitions=[RotaryMotion.Clip]()
+        func step(_ delta:Double=0.055,walking:Bool=false,aimed:Bool=false,paused:Bool=false,
+                  reduced:Bool=false,shot:Bool=false,load:Bool=false,inspect:Int=0,sprint:Bool=false) {
+            t+=delta
+            if drive.advance(now:t,walking:walking,aimed:aimed,paused:paused,reduced:reduced,
+                             shot:shot,reload:load,inspect:inspect,sprint:sprint) { transitions.append(drive.clip) }
+            precondition((0...1).contains(drive.phase) && (0...1).contains(drive.blend))
+            precondition((0...1).contains(drive.aim) && (0..<(2*Double.pi)).contains(drive.spin))
+        }
+        step()
+        for _ in 0..<20 { step() }
+        step(walking:true)
+        step(walking:true,sprint:true)
+        step()
+        precondition(transitions == [.equip,.idle,.walk,.sprint,.idle])
+        step(inspect:1)
+        precondition(drive.clip == .inspect)
+        for _ in 0..<5 { step(aimed:true,inspect:1) }
+        precondition(drive.clip == .idle && drive.aim == 1)
+        transitions=[]
+        for count in (1...99).reversed() {
+            precondition(player.shoot(t+0.055) && player.ammo == count-1)
+            step(shot:true,load:count==1,inspect:1)
+        }
+        precondition(transitions == [.spinUp,.fire])
+        precondition(!player.shoot(t+0.15))
+        for _ in 0..<70 { step(inspect:1) }
+        precondition(drive.clip == .reload && drive.phase>0.96 && !player.shoot(t))
+        step(inspect:1)
+        player.advance(t)
+        precondition(drive.clip == .idle && player.ammo==99)
+        step(shot:true,inspect:1)
+        step(0.15,inspect:1)
+        precondition(drive.clip == .brake)
+        let spin=drive.spin
+        step(shot:true,inspect:1)
+        precondition(drive.clip == .spinUp && spin != drive.spin)
+        step(paused:true,inspect:1)
+        precondition(drive.clip == .idle && drive.spin==0)
+        step(reduced:true,shot:true,inspect:1)
+        precondition(drive.clip == .idle && drive.spin==0)
+        step(load:true,inspect:1)
+        precondition(drive.clip == .reload)
+        print("PASS: M134 burst, 99 shots, inspection, movement, aim, coast, pause and full reload")
+    }
+
     static func heldFire() {
         var press = TriggerPress()
         for gun in Weapon.allCases {
@@ -255,6 +307,7 @@ struct Rules {
         delayedHost()
         heldFire()
         weaponTracks()
+        rotary()
         tiltGesture()
         playControls()
         var gait=Gait()

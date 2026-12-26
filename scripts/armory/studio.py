@@ -9,7 +9,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 import bpy
 from mathutils import Vector, Matrix
 from geometry import PALETTE, Model, MOBILE, np
-from catalog import GUNS
+from catalog import GUNS, HERE
 
 
 def linear(rgb):
@@ -218,13 +218,31 @@ def portrait(model,dest,samples=16,gpu=None,res=(760,328)):
     sc=setup(samples,gpu,res)
     objects=assemble(model)
     if model.item["action"]!="rig": sc.view_settings.exposure=-.28
+    allv=np.vstack([batch[0] for batch in model.batches.values()])
+    frame_product(sc,allv,model.item,dest,res)
+
+
+def minigun(dest,samples=16,gpu=None,res=(760,328)):
+    sc=setup(samples,gpu,res)
+    bpy.ops.import_scene.gltf(filepath=str(HERE/'M134.glb'),import_scene_as_collection=False)
+    # Blender imports Y-up glTFs as Z-up. Restore the studio axes.
+    turn=Matrix.Rotation(-np.pi/2,4,'X')
+    for obj in sc.objects:
+        if obj.parent is None: obj.matrix_world=turn@obj.matrix_world
+    bpy.context.view_layer.update()
+    vertices=np.array([obj.matrix_world@v.co for obj in sc.objects if obj.type=='MESH'
+                       for v in obj.data.vertices])
+    frame_product(sc,vertices,GUNS[33],dest,res)
+
+
+def frame_product(sc,allv,item,dest,res):
     # Camera on viewer's left. Muzzle left, buttstock right, stock at a
     # slight angle so the viewer sees the top rail, front and left flank.
-    allv=np.vstack([batch[0] for batch in model.batches.values()])
     target=Vector((np.min(allv,axis=0)+np.max(allv,axis=0))*.5)
     direction=Vector((-1,.353,-.536)).normalized()
-    if model.item['group']=='0': direction=Vector((-1,.284,-.49)).normalized()
-    if model.item['group']=='7': direction=Vector((-1,.33,-.46)).normalized()
+    if item['group']=='0': direction=Vector((-1,.284,-.49)).normalized()
+    if item['group']=='7': direction=Vector((-1,.33,-.46)).normalized()
+    if item['swift']=='mini': direction=Vector((-1,.23,-.54)).normalized()
     lens=camera(target+direction*6,target,1)
     R=np.asarray(lens.rotation_euler.to_matrix())
     screen=(allv-np.asarray(target))@R
@@ -254,6 +272,9 @@ if __name__=='__main__':
     opts.directory.mkdir(exist_ok=True,parents=True)
     for ix in opts.ids:
         item=GUNS[ix]
+        if item['swift']=='mini':
+            minigun(opts.directory/f'{ix}.png',opts.samples,opts.gpu)
+            continue
         if ix<2:
             gun=Model(item)
             gun.rig(ix==1)
