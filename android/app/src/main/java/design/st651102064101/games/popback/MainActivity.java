@@ -504,7 +504,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         Game.Effect effect = state.effect;
         boolean shot = effect != null && effect.type().equals("fire");
         if (previous==null || previous.round!=state.round || state.paused) marks.clear();
-        if (shot && effect.mine()) marks.confirm(effect.zone()==Game.Zone.MISS && !hud.field.confirmStrike(receivedAt) && clearSurface(receivedAt),weapon,receivedAt);
+        if (shot && effect.mine()) marks.confirm(effect.zone()==Game.Zone.MISS && !hud.field.confirmStrike(receivedAt,state.inputSerial) && clearSurface(receivedAt),weapon,receivedAt);
         feedback(hurt,shot,refill || (effect != null && effect.mine() && !shot),effect != null && effect.mine());
     }
 
@@ -700,7 +700,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         }
         if(pickupReady()) {
             double now=Game.clock();
-            if(hud.game.active && grip.held(now) && hud.field.requestStrike(now)) {
+            if(hud.game.active && grip.held(now) && hud.field.requestStrike(now,hud.game.teams()?-1:room.nextInputSerial())) {
                 shots.clear();
                 room.send(hud.game,hud.game.teams()?Game.Action.TAG:Game.Action.FIRE,Game.Zone.MISS,-1);
             }

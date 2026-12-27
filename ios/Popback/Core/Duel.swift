@@ -421,6 +421,7 @@ struct Snapshot: Codable, Equatable {
     let time: Double
     let duel: Duel
     let event: Effect?
+    var inputSerial: Int? = nil
     var sourceWeapon: Weapon? = nil
     var sourceSeat: Int? = nil
     var targetSeat: Int? = nil
@@ -447,6 +448,20 @@ struct Referee {
     private var revision = 0
     // Only the host clock is authoritative. Neither phone has to aim back.
     private var heldUntil: [Side: Double] = [:]
+    // Only a recent lapse in the receiver's heartbeat can defer a verified shot.
+    // Never extend the active state or carry a shot across an explicit disarm.
+    private var waiting: (side:Side, move:Move, until:Double)?
+    mutating func cameraFire(_ move:Move, from side:Side, now:Double) -> Snapshot? {
+        if case .fire(let zone)=move, zone != .miss, waiting == nil,
+           !duel.drill, duel.phase == .live, !duel.paused, duel.bothAlive,
+           duel[side].refillAt == nil, duel[side].ammo>0,
+           let sender=heldUntil[side], sender>now,
+           let receiver=heldUntil[side.other], (0...0.12).contains(now-receiver) {
+            waiting=(side,move,min(sender,now+0.12))
+            return tick(now)
+        }
+        return apply(move,from:side,now:now)
+    }
 
     private var heldDeadline: Double {
         min(heldUntil[.host, default: 0], heldUntil[.guest, default: 0])
@@ -455,6 +470,7 @@ struct Referee {
     // Heartbeat expiry blocks new hits. Only an explicit flat or pause cancels a confirmed flight.
     private mutating func advance(_ now: Double) {
         duel.advance(now)
+        if !duel.bothAlive || duel.paused || duel.phase != .live { waiting=nil }
         checkPresence(now)
     }
 
@@ -471,6 +487,10 @@ struct Referee {
     mutating func tick(_ now: Double) -> Snapshot? {
         let before = duel
         advance(now)
+        if let shot=waiting, now>shot.until {
+            waiting=nil
+            if let state=apply(.fire(zone:.miss),from:shot.side,now:now) { return state }
+        }
         guard before != duel else { return nil }
         return snapshot(now: now)
     }
@@ -486,9 +506,15 @@ struct Referee {
     mutating func apply(_ move: Move, from side: Side, now: Double) -> Snapshot? {
         let before = duel
         advance(now)
+        if move == .flat || move == .pause || (side == waiting?.side && move != .held) { waiting=nil }
         if move == .held || move == .flat {
             heldUntil[side] = move == .held ? now + 0.5 : nil
             checkPresence(now)
+            if let shot=waiting, duel.active || now>shot.until {
+                waiting=nil
+                let action:Move = now<=shot.until ? shot.move : .fire(zone:.miss)
+                if let state=apply(action,from:shot.side,now:now) { return state }
+            }
         }
         if case .fire = move, duel.phase == .live, !duel.paused, !duel.drill,
            duel[side].refillAt == nil, !clocks[side,default:FireClock()].accept(duel[side].weapon,at:now) {
@@ -504,7 +530,9 @@ struct Referee {
     mutating func receive(_ input: Request, now: Double) -> Snapshot? {
         guard input.round == duel.round, input.serial > lastGuestSerial else { return nil }
         lastGuestSerial = input.serial
-        return apply(input.move, from: .guest, now: now)
+        var state=cameraFire(input.move, from: .guest, now: now)
+        state?.inputSerial=input.serial
+        return state
     }
 }
 

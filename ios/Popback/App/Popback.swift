@@ -831,20 +831,28 @@ struct CombatField {
     private(set) var hits=0
     private(set) var struck = -10.0
     private var requested = -10.0
-    mutating func requestStrike(_ now:Double) -> Bool {
-        guard hits<3, now-requested>0.65 else { return false }
+    private var strikeSerial:Int?
+    mutating func requestStrike(_ now:Double, serial:Int?=nil) -> Bool {
+        guard hits<3, now-requested>(strikeSerial == nil ? 0.65:8) else { return false }
+        strikeSerial=serial
         requested=now
         return true
     }
-    mutating func confirmStrike(_ now:Double) -> Bool {
-        guard (0...0.65).contains(now-requested) else { return false }
+    mutating func confirmStrike(_ now:Double, serial:Int?=nil) -> Bool {
+        let timeout:Double
+        if let expected=strikeSerial, let serial {
+            guard expected == serial else { return false }
+            timeout=8
+        } else { timeout=0.65 } // Legacy host or local fire.
+        guard (0...timeout).contains(now-requested) else { return false }
+        strikeSerial=nil
         requested = -10
         strike(now)
         return true
     }
     mutating func strike(_ now:Double) { hits=min(3,hits+1); struck=now }
     private var down=0.0
-    mutating func reset() { flights.removeAll(); hits=0; requested = -10; struck = -10; hurtEdge=nil; lastSwap = -10 }
+    mutating func reset() { flights.removeAll(); hits=0; strikeSerial=nil; requested = -10; struck = -10; hurtEdge=nil; lastSwap = -10 }
     mutating func lower(_ z:Double) { down += 0.35*(z-down) }
     func offset(_ age:Double) -> Double {
         max(-0.34,min(0.35,(0.38-down)*0.79))-0.48*pow(max(0,1-(age-8)/0.65),2)

@@ -53,6 +53,14 @@ final class SwapReplay {
         precondition(sent.isEmpty)
     }
     static func run() {
+        var delayed=CombatField()
+        precondition(delayed.requestStrike(1,serial:9))
+        precondition(!delayed.confirmStrike(1.1,serial:8))
+        precondition(!delayed.requestStrike(2,serial:10))
+        precondition(delayed.confirmStrike(3,serial:9))
+        precondition(!delayed.confirmStrike(3.01,serial:9) && delayed.hits==1)
+        delayed.reset()
+        precondition(!delayed.confirmStrike(3.02,serial:9))
         for i in 0..<100 {
             let r=SwapReplay()
             r.prepare(i%2==0 ? .guest:.host)

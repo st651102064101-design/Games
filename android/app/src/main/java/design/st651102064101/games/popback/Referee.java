@@ -30,10 +30,29 @@ final class Referee {
     private Game.Phase phase = Game.Phase.LOBBY;
     private double begin, pause;
     private JSONObject effect;
+    private record Pending(boolean host, Game.Zone zone, double until) {}
+    private Pending pending;
+
+    JSONObject cameraFire(boolean host,Game.Action move,Game.Zone zone,double now) throws JSONException {
+        Player me=host?a:b, other=host?b:a;
+        if(move==Game.Action.FIRE && zone!=Game.Zone.MISS && pending==null && playing() &&
+                me.ammo>0 && me.reload==0 && me.hp>0 && other.hp>0 && me.held>now &&
+                other.held>0 && now>=other.held && now-other.held<=.12) {
+            pending=new Pending(host,zone,Math.min(now+.12,me.held));
+            return tick(now);
+        }
+        return apply(host,move,zone,now);
+    }
+    private JSONObject finishPending(double now) throws JSONException {
+        Pending shot=pending;
+        pending=null;
+        return apply(shot.host,Game.Action.FIRE,now<=shot.until?shot.zone:Game.Zone.MISS,now);
+    }
 
     private boolean scanning() { return !a.verified || !b.verified; }
     private boolean playing() { return phase == Game.Phase.LIVE && !scanning() && !paused; }
     private void disarm() {
+        pending=null;
         a.held = b.held = 0;
         active = false;
         bolts.clear();
@@ -96,12 +115,14 @@ final class Referee {
         String name = move.keys().next();
         try {
             if (name.equals("equip")) return equip(false,move.getJSONObject(name).getInt("weapon"),now);
-            return apply(false,Game.Action.valueOf(name.toUpperCase(Locale.ROOT)),
+            JSONObject result=cameraFire(false,Game.Action.valueOf(name.toUpperCase(Locale.ROOT)),
                     Game.Zone.valueOf(move.getJSONObject(name).optString("zone","miss").toUpperCase(Locale.ROOT)),now);
+            return result==null?null:result.put("inputSerial",serial);
         } catch (IllegalArgumentException invalid) { throw new JSONException("Unknown move"); }
     }
 
     JSONObject equip(boolean host,int index,double now) throws JSONException {
+        if(pending!=null && pending.host==host) pending=null;
         Player p=host?a:b;
         if (phase==Game.Phase.LIVE) {
             boolean dirty=advance(now);
@@ -121,10 +142,18 @@ final class Referee {
         return snapshot(now);
     }
 
-    JSONObject tick(double now) throws JSONException { return advance(now) ? snapshot(now) : null; }
+    JSONObject tick(double now) throws JSONException {
+        boolean dirty=advance(now);
+        if(pending!=null && now>pending.until) {
+            JSONObject result=finishPending(now);
+            if(result!=null) return result;
+        }
+        return dirty?snapshot(now):null;
+    }
 
     JSONObject apply(boolean host, Game.Action move, Game.Zone zone, double now) throws JSONException {
         boolean dirty = advance(now);
+        if(move==Game.Action.FLAT || (pending!=null && pending.host==host && move!=Game.Action.HELD)) pending=null;
         Player me = host ? a : b, other = host ? b : a;
         if (move == Game.Action.VERIFIED && scanning() && host == !a.verified && !me.verified) {
             me.verified = true;
@@ -163,6 +192,10 @@ final class Referee {
                     dirty |= active != armed;
                     active = armed;
                     if (move == Game.Action.FLAT) bolts.clear();
+                    if(pending!=null && (active || now>pending.until)) {
+                        JSONObject result=finishPending(now);
+                        if(result!=null) return result;
+                    }
                 }
                 case RELOAD, FIRE -> {
                     boolean fire = move == Game.Action.FIRE;

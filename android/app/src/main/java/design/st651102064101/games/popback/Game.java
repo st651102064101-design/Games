@@ -105,7 +105,7 @@ final class Game {
         }
     }
     record Effect(String type, boolean mine, Zone zone) {}
-    final int revision, round, seat, connected;
+    final int revision, round, seat, connected, inputSerial;
     final Player[] roster;
     boolean teams() { return roster.length>2; }
     boolean enemy(int n) { return n>=0 && n<roster.length && (n%2!=seat%2) && roster[n].hp>0; }
@@ -123,6 +123,7 @@ final class Game {
     Game(JSONObject state, boolean host) throws JSONException {
         this.host = host;
         revision = state.getInt("revision");
+        inputSerial=state.optInt("inputSerial",-1);
         time = state.getDouble("time");
         JSONObject duel = state.getJSONObject("duel");
         drill = duel.optBoolean("drill",false);

@@ -26,19 +26,26 @@ final class CombatField {
     double lastSwap=-10, struck=-10;
     private double requested=-10;
     int hits;
-    boolean requestStrike(double now) {
-        if(hits>=3 || now-requested<=.65) return false;
+    private int strikeSerial=-1;
+    boolean requestStrike(double now) { return requestStrike(now,-1); }
+    boolean requestStrike(double now,int serial) {
+        if(hits>=3 || now-requested<=(strikeSerial<0?.65:8)) return false;
+        strikeSerial=serial;
         requested=now;
         return true;
     }
-    boolean confirmStrike(double now) {
-        if(now<requested || now-requested>.65) return false;
+    boolean confirmStrike(double now) { return confirmStrike(now,-1); }
+    boolean confirmStrike(double now,int serial) {
+        boolean tagged=serial>=0 && strikeSerial>=0;
+        if(tagged && serial!=strikeSerial) return false;
+        if(now<requested || now-requested>(tagged?8:.65)) return false;
+        strikeSerial=-1;
         requested=-10;
         strike(now);
         return true;
     }
     void strike(double now) { hits=Math.min(3,hits+1); struck=now; }
-    void reset() { flights.clear(); hits=0; requested=struck=-10; hurtX=Float.NaN; lastSwap=-10; }
+    void reset() { flights.clear(); hits=0; strikeSerial=-1; requested=struck=-10; hurtX=Float.NaN; lastSwap=-10; }
     void lower(double z) { down+=.35*(z-down); }
     double offset(double age) {
         return Math.max(-.34,Math.min(.35,(.38-down)*.79))-.48*Math.pow(Math.max(0,1-(age-8)/.65),2);

@@ -50,3 +50,5 @@ patch('App/Match.swift','    func fail(_ message: String) {','''    func fail(_ 
 # An isolated probe packet synchronizes the two captures before time expires.
 patch('App/Match.swift','        case (.host, .input(let request)):', '''        case (.host, .input(let request)):
             if request.serial == -1 { peerDone=true; return }''')
+
+patch('App/Match.swift','            if !isDrillCamera || zone != .miss {','            logTest("resolve zone=\\(zone) active=\\(game.active) grip=\\(grip.held(now)) lag=\\(now-lastAction)")\n            if !isDrillCamera || zone != .miss {')

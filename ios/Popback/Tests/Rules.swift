@@ -38,6 +38,20 @@ struct Rules {
             precondition(duel.duel[.host].hp == (raised ? 475:500))
             precondition(duel.duel[.guest].ammo == 16)
         }
+        for sender:Side in [.host,.guest] {
+            for mode in 0...3 {
+                var r=room()
+                _=r.apply(.held,from:sender,now:5.4)
+                _=r.cameraFire(shot,from:sender,now:5.52)
+                if mode==1 { _=r.apply(.flat,from:sender.other,now:5.53) }
+                if mode==2 { _=r.apply(.pause,from:sender,now:5.53) }
+                _=r.apply(.held,from:sender.other,now:mode==3 ? 5.7:5.56)
+                _=r.tick(6)
+                precondition(r.duel[sender.other].hp == (mode==0 ? 475:500))
+                precondition(r.duel[sender].ammo == (mode==0 || mode==3 ? 16:17))
+            }
+        }
+        print("PASS short receiver heartbeat gap, flat, pause and expiry on both seats")
         var delayed = room()
         _ = delayed.apply(shot,from:.guest,now:5.01)
         _ = delayed.apply(shot,from:.host,now:5.09)

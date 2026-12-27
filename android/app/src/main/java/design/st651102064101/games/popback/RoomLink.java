@@ -254,6 +254,7 @@ final class RoomLink implements AutoCloseable {
 
     private boolean searching, resolving;
     private int revision, serial;
+    int nextInputSerial() { return hosting()?-1:serial+1; }
     private static final String NOT_FOUND = "ไม่พบห้อง ลองต่อ Wi-Fi เดียวกันแล้วสร้างห้องใหม่";
 
     RoomLink(Context context, Room room, Listener listener) {
@@ -441,7 +442,7 @@ final class RoomLink implements AutoCloseable {
         }
         if (closed || recovering || output == null || game.revision != revision || move == null) return;
         if (hosting()) {
-            try { publish(move==Game.Action.EQUIP ? judge.equip(true,arg,Game.clock()) : judge.apply(true,move,zone,Game.clock())); }
+            try { publish(move==Game.Action.EQUIP ? judge.equip(true,arg,Game.clock()) : judge.cameraFire(true,move,zone,Game.clock())); }
             catch (JSONException e) { fail("สถานะห้องไม่ถูกต้อง"); }
         } else write(game.input(++serial,move,zone,arg));
     }

@@ -12,6 +12,23 @@ public class RefereeTest {
         return snapshot == null ? null : new Game(snapshot,host);
     }
 
+    @Test public void briefHeartbeatGap() throws Exception {
+        for(boolean sender:new boolean[]{true,false}) for(int mode=0;mode<4;mode++) {
+            Referee r=new Referee();
+            for(boolean h:new boolean[]{true,false}) r.apply(h,Game.Action.READY,Game.Zone.MISS,0);
+            for(boolean h:new boolean[]{true,false}) r.apply(h,Game.Action.HELD,Game.Zone.MISS,5);
+            r.apply(sender,Game.Action.HELD,Game.Zone.MISS,5.4);
+            r.cameraFire(sender,Game.Action.FIRE,Game.Zone.TORSO,5.52);
+            if(mode==1) r.apply(!sender,Game.Action.FLAT,Game.Zone.MISS,5.53);
+            if(mode==2) r.apply(sender,Game.Action.PAUSE,Game.Zone.MISS,5.53);
+            r.apply(!sender,Game.Action.HELD,Game.Zone.MISS,mode==3?5.7:5.56);
+            r.tick(6);
+            Game g=new Game(r.snapshot(6),sender);
+            assertEquals(mode==0?475:500,g.friend.hp());
+            assertEquals(mode==0 || mode==3?16:17,g.me.ammo());
+        }
+    }
+
     @Test public void simulatedHourOfM134() throws Exception {
         var r=new Referee();
         boolean[] seats={true,false};
@@ -89,6 +106,13 @@ public class RefereeTest {
         assertEquals(0,f.hits);
         assertTrue(f.requestStrike(5));
         assertFalse(f.confirmStrike(6));
+        f.reset();
+        assertTrue(f.requestStrike(7,11));
+        assertFalse(f.confirmStrike(7.1,10));
+        assertFalse(f.requestStrike(8,12));
+        assertTrue(f.confirmStrike(9,11));
+        assertFalse(f.confirmStrike(9.1,11));
+        assertEquals(1,f.hits);
     }
 
     @Test public void pickupAcrossTiltsAndSeats() throws Exception {

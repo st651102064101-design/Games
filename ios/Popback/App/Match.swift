@@ -772,7 +772,7 @@ final class Match: ObservableObject {
         }
         if case .reload(let shooter) = e, shooter != side { return }
         if case .fire(let who,let zone) = e, who == side {
-            let crate = zone == .miss && field.confirmStrike(clock)
+            let crate = zone == .miss && field.confirmStrike(clock,serial:state.inputSerial)
             marks.confirm(camera.renderView,miss:!crate && zone == .miss && clearSurface,weapon:weapon)
             field.record(weapon,at:clock,remote:false,hit:zone != .miss)
         }
@@ -819,7 +819,7 @@ final class Match: ObservableObject {
         if side == .host {
             if team != nil {
                 if team?.apply(action,from:0,at:clock) == true { teamUpdate() }
-            } else if let next = judge.apply(action, from: .host, now: clock) { publish(next) }
+            } else if let next = judge.cameraFire(action, from: .host, now: clock) { publish(next) }
         } else {
             serial += 1
             link.send(.input(Request(round: game.round, serial: serial, move: action)))
@@ -829,7 +829,7 @@ final class Match: ObservableObject {
     func trigger() {
         if pickupReady {
             let now=clock
-            if game.active && grip.held(now) && field.requestStrike(now) {
+            if game.active && grip.held(now) && field.requestStrike(now,serial:side == .guest && !teamRoom ? serial+1:nil) {
                 shots=ShotQueue()
                 submit(teamRoom ? .tag(zone:.miss,target:-1) : .fire(zone:.miss))
             }

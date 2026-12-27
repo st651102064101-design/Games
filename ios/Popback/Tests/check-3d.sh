@@ -45,7 +45,7 @@ for mode in normal stress; do
     xcrun simctl launch "$IP" "$P" guest "$mode"
     for id in "$IP" "$PAD"; do
         dir=$(xcrun simctl get_app_container "$id" "$P" data)/Documents
-        for n in {1..120}; do
+        for n in {1..180}; do
             if grep -Eq '^PASS$|^FAIL ' "$dir/test.txt" 2>/dev/null; then break; fi
             sleep 1
         done

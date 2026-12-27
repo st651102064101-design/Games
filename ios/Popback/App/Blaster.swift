@@ -19,7 +19,7 @@ struct Blaster: UIViewRepresentable {
 
     // Two simulators share a GPU. Leave time for the camera sample after a tap.
     #if targetEnvironment(simulator)
-    static let frameInterval=1.0/30
+    static let frameInterval=1.0/20
     #else
     static let frameInterval=1.0/60
     #endif
@@ -35,6 +35,7 @@ struct Blaster: UIViewRepresentable {
         private var lastFrame:Double?
         private var budgetPressure=0
         private var scaled=false
+        var nextPose = -Double.infinity
         // SwiftUI creates a new rig on each weapon change. Carry recent
         // pressure across swaps instead of repeatedly allocating MSAA buffers.
         private static var scaledUntil: Double = 0
@@ -42,8 +43,8 @@ struct Blaster: UIViewRepresentable {
             #if targetEnvironment(simulator)
             // Two full SceneKit scenes share the Mac GPU during local play.
             scaled = true
-            view.preferredFramesPerSecond = 30
-            view.contentScaleFactor = 1
+            view.preferredFramesPerSecond = 20
+            view.contentScaleFactor = 0.75
             view.antialiasingMode = .none
             #else
             scaled = GameClock.now < Self.scaledUntil
@@ -591,6 +592,10 @@ struct Blaster: UIViewRepresentable {
     }
     func updateUIView(_ view: SCNView, context: Context) {
         let rig = context.coordinator
+        // Sensor and network updates also invalidate SwiftUI outside the animation
+        // timeline. Coalesce redundant scene mutations without skipping fire events.
+        if !paused && stamp<=rig.lastEvent && time<rig.nextPose { return }
+        rig.nextPose=time+Blaster.frameInterval*0.8
         rig.checkFrameBudget(view,now:time,paused:paused)
         rig.showAmmo(ammo)
         var shot=false, reload=false
