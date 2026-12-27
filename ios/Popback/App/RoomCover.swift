@@ -60,14 +60,38 @@ final class RoomCover {
     }
 
     #if os(iOS) && !targetEnvironment(simulator)
+    private let stream = CoverStream()
+    private var estimate: CoverEstimate?
+
+    func reset() {
+        stream.reset()
+        estimate = nil
+        node.geometry = nil
+        stamp = -1
+    }
+
     static func fresh(_ frame: ARFrame?) -> Bool {
         guard let frame, case .normal = frame.camera.trackingState else { return false }
         return CACurrentMediaTime()-frame.timestamp < 0.18
     }
 
     func update(_ frame: ARFrame?) {
-        guard let frame, Self.fresh(frame), let map = frame.sceneDepth?.depthMap,
-              DepthMap.isFloat(map) else { node.geometry = nil; return }
+        guard let frame, Self.fresh(frame) else { reset(); return }
+        guard let map = frame.sceneDepth?.depthMap, DepthMap.isFloat(map) else {
+            guard let display = stream.read(frame) else {
+                node.geometry = nil
+                estimate = nil
+                return
+            }
+            let camera = display.camera
+            guard estimate?.camera.time != camera.time else { return }
+            estimate = display
+            node.simdTransform = camera.transform
+            rebuild(display.surfaces,width:CoverEstimate.w,height:CoverEstimate.h,row:CoverEstimate.w,
+                    intrinsics:camera.intrinsics,imageSize:camera.size)
+            return
+        }
+        estimate = nil
         guard frame.timestamp-stamp >= 0.032 else { return }
         stamp = frame.timestamp
         guard CVPixelBufferLockBaseAddress(map,.readOnly) == kCVReturnSuccess else { node.geometry=nil; return }
@@ -96,13 +120,25 @@ final class RoomCover {
         return min(room ?? person,person)
     }
 
-    static func blocksAim(_ frame: ARFrame, depth: Float) -> Bool {
+    private func active(_ frame: ARFrame) -> CoverEstimate? {
+        guard let estimate, frame.sceneDepth == nil,
+              estimate.camera.accepts(time:CACurrentMediaTime(),pose:frame.camera.transform) else { return nil }
+        return estimate
+    }
+
+    func blocksAim(_ frame: ARFrame, depth: Float) -> Bool {
+        let eye = frame.camera.transform.columns.3, back = frame.camera.transform.columns.2
+        let origin = SIMD3(eye.x,eye.y,eye.z)
+        if active(frame)?.blocked(origin:origin,target:origin-SIMD3(back.x,back.y,back.z)*depth) == true {
+            return true
+        }
         let k = frame.camera.intrinsics, size = frame.camera.imageResolution
-        guard let z = distance(frame,x:CGFloat(k[2].x)/size.width,y:CGFloat(k[2].y)/size.height) else { return false }
+        guard let z = Self.distance(frame,x:CGFloat(k[2].x)/size.width,y:CGFloat(k[2].y)/size.height) else { return false }
         return Float(z)+CoverDepth.bias < depth
     }
 
-    static func intercepted(_ frame: ARFrame, from: SIMD3<Float>, to: SIMD3<Float>) -> Bool {
+    func intercepted(_ frame: ARFrame, from: SIMD3<Float>, to: SIMD3<Float>) -> Bool {
+        if active(frame)?.intercepted(from:from,to:to) == true { return true }
         let inverse = frame.camera.transform.inverse
         let a = inverse * SIMD4<Float>(from,1), b = inverse * SIMD4<Float>(to,1)
         let k = frame.camera.intrinsics, size = frame.camera.imageResolution
@@ -115,7 +151,7 @@ final class RoomCover {
             let u = CGFloat(k[2].x-k[0].x*p.x/p.z)/size.width
             let v = CGFloat(k[2].y+k[1].y*p.y/p.z)/size.height
             guard (0...1).contains(u), (0...1).contains(v),
-                  let z = distance(frame,x:u,y:v) else { continue }
+                  let z = Self.distance(frame,x:u,y:v) else { continue }
             if CoverDepth.crossed(Float(z),from:-first.z,to:-last.z) { return true }
         }
         return false

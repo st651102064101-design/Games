@@ -24,6 +24,8 @@
 		60D28716FB53E398E23E0729 /* Popback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 357C2DC25C9A8E0A30AC43AD /* Popback.swift */; };
 		AD91AF04B810B9C4C0000002 /* Training.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91B2F0BCAC0640E50000002 /* Training.swift */; };
 		AD91AF04B810B9C44C0ABE11 /* RoomCover.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91B2F0BCAC0640E4C0ABE11 /* RoomCover.swift */; };
+		AD91AF04B810B9C44C0ABE12 /* MonocularCover.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91B2F0BCAC0640E4C0ABE12 /* MonocularCover.swift */; };
+		AD91AF04B810B9C44C0ABE13 /* DepthAnythingV2SmallF16.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = A91B2F0BCAC0640E4C0ABE13 /* DepthAnythingV2SmallF16.mlpackage */; };
 		AD91AF04B810B9C4C0000001 /* Welcome.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91B2F0BCAC0640E50000001 /* Welcome.swift */; };
 		64040D1CB56D3748C172C6B4 /* Room.swift in Sources */ = {isa = PBXBuildFile; fileRef = 889AAF7287C89CC8EDE9ADFE /* Room.swift */; };
 		8FC02EAE8F4EF7BDE0D5848F /* Blaster.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35040A9D0DE55B12D644480E /* Blaster.swift */; };
@@ -38,6 +40,7 @@
 		B5274AC6621C21332BAE8AF9 /* tag.wav in Resources */ = {isa = PBXBuildFile; fileRef = BB03222B147514CE2F56AF08 /* tag.wav */; };
 		AD91AF04B810B9C4C0000004 /* tutorial.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = A91B2F0BCAC0640E50000004 /* tutorial.mp4 */; };
 		AD91AF04B810B9C4C0000006 /* FieldKit.png in Resources */ = {isa = PBXBuildFile; fileRef = A91B2F0BCAC0640E50000006 /* FieldKit.png */; };
+		AD91AF04B810B9C44C0ABE14 /* DepthAnything-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = A91B2F0BCAC0640E4C0ABE14 /* DepthAnything-LICENSE.txt */; };
 		AD91AF04B810B9C4C0000007 /* Sidearm in Resources */ = {isa = PBXBuildFile; fileRef = A91B2F0BCAC0640E50000007 /* Sidearm */; };
 		E1A2ADD90AE8352726F15157 /* WeaponMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ACB85BBB11A6CD0151F0F59 /* WeaponMotion.swift */; };
 		E1A2ADD90AE8352726F15152 /* Duel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ACB85BBB11A6CD0151F0F56 /* Duel.swift */; };
@@ -55,6 +58,7 @@
 		357C2DC25C9A8E0A30AC43AD /* Popback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Popback.swift; sourceTree = "<group>"; };
 		A91B2F0BCAC0640E50000002 /* Training.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Training.swift; sourceTree = "<group>"; };
 		A91B2F0BCAC0640E4C0ABE11 /* RoomCover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomCover.swift; sourceTree = "<group>"; };
+		A91B2F0BCAC0640E4C0ABE12 /* MonocularCover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonocularCover.swift; sourceTree = "<group>"; };
 		A91B2F0BCAC0640E50000001 /* Welcome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Welcome.swift; sourceTree = "<group>"; };
 		61AEF7A9B439C597697FE18D /* Match.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Match.swift; sourceTree = "<group>"; };
 		6210861F41441333A64857D4 /* pulse.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = pulse.wav; sourceTree = "<group>"; };
@@ -64,6 +68,8 @@
 		BB03222B147514CE2F56AF08 /* tag.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = tag.wav; sourceTree = "<group>"; };
 		A91B2F0BCAC0640E50000004 /* tutorial.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = tutorial.mp4; sourceTree = "<group>"; };
 		A91B2F0BCAC0640E50000006 /* FieldKit.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = FieldKit.png; sourceTree = "<group>"; };
+		A91B2F0BCAC0640E4C0ABE14 /* DepthAnything-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = DepthAnything-LICENSE.txt; sourceTree = "<group>"; };
+		A91B2F0BCAC0640E4C0ABE13 /* DepthAnythingV2SmallF16.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = DepthAnythingV2SmallF16.mlpackage; sourceTree = "<group>"; };
 		A91B2F0BCAC0640E50000007 /* Sidearm */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Sidearm; sourceTree = "<group>"; };
 		7051691CA34AF195848FF49C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		723A17A36E89A6ED21B9E258 /* Camera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Camera.swift; sourceTree = "<group>"; };
@@ -107,6 +113,7 @@
 				357C2DC25C9A8E0A30AC43AD /* Popback.swift */,
 				A91B2F0BCAC0640E50000002 /* Training.swift */,
 				A91B2F0BCAC0640E4C0ABE11 /* RoomCover.swift */,
+				A91B2F0BCAC0640E4C0ABE12 /* MonocularCover.swift */,
 				A91B2F0BCAC0640E50000001 /* Welcome.swift */,
 			);
 			path = App;
@@ -136,6 +143,8 @@
 				BB03222B147514CE2F56AF08 /* tag.wav */,
 				A91B2F0BCAC0640E50000004 /* tutorial.mp4 */,
 				A91B2F0BCAC0640E50000006 /* FieldKit.png */,
+				A91B2F0BCAC0640E4C0ABE14 /* DepthAnything-LICENSE.txt */,
+				A91B2F0BCAC0640E4C0ABE13 /* DepthAnythingV2SmallF16.mlpackage */,
 				A91B2F0BCAC0640E50000007 /* Sidearm */,
 			);
 			path = Resources;
@@ -211,6 +220,7 @@
 				B5274AC6621C21332BAE8AF9 /* tag.wav in Resources */,
 				AD91AF04B810B9C4C0000004 /* tutorial.mp4 in Resources */,
 				AD91AF04B810B9C4C0000006 /* FieldKit.png in Resources */,
+				AD91AF04B810B9C44C0ABE14 /* DepthAnything-LICENSE.txt in Resources */,
 				AD91AF04B810B9C4C0000007 /* Sidearm in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -233,6 +243,8 @@
 				60D28716FB53E398E23E0729 /* Popback.swift in Sources */,
 				AD91AF04B810B9C4C0000002 /* Training.swift in Sources */,
 				AD91AF04B810B9C44C0ABE11 /* RoomCover.swift in Sources */,
+				AD91AF04B810B9C44C0ABE12 /* MonocularCover.swift in Sources */,
+				AD91AF04B810B9C44C0ABE13 /* DepthAnythingV2SmallF16.mlpackage in Sources */,
 				AD91AF04B810B9C4C0000001 /* Welcome.swift in Sources */,
 				64040D1CB56D3748C172C6B4 /* Room.swift in Sources */,
 				0FFDB630BC627324AB0A44A3 /* Target.swift in Sources */,

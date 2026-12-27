@@ -53,6 +53,7 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private let output = AVCaptureVideoDataOutput()
     #if !targetEnvironment(simulator)
     let world = ARSession()
+    private lazy var cover = CoverStream(owner:queue,refine:false)
     private let incoming = DispatchQueue(label:"popback.ar.frames",qos:.userInitiated)
     private let available = DispatchSemaphore(value:1)
     private let context = CIContext(options:[.cacheIntermediates:false])
@@ -85,6 +86,9 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         queue.async {
             self.frameScanID = id
             self.acceptAfter = start
+            #if !targetEnvironment(simulator)
+            self.cover.reset()
+            #endif
         }
     }
 
@@ -166,6 +170,7 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             #if !targetEnvironment(simulator)
             self.world.pause()
             self.world.delegate = nil
+            self.cover.reset()
             self.converted = nil
             #endif
             if self.session.isRunning { self.session.stopRunning() }
@@ -225,7 +230,7 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         process(pixels,now:now,captured:captured,room:nil,depth:nil)
     }
 
-    private func process(_ pixels: CVPixelBuffer, now: Double, captured: Double, room: RoomPose?, depth: CVPixelBuffer?) {
+    private func process(_ pixels: CVPixelBuffer, now: Double, captured: Double, room: RoomPose?, depth: CVPixelBuffer?, estimate: CoverEstimate? = nil) {
         guard mode != .aim || captured > acceptAfter else { return }
         guard CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_32BGRA || mode == .scan else {
             let id = frameScanID
@@ -261,7 +266,9 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             checkLight(pixels,now)
             var pose = room
             let id = frameScanID
-            let current = detector.detect(pixels,captured:captured,singlePlayer:singlePlayer)
+            var current = detector.detect(pixels,captured:captured,singlePlayer:singlePlayer)
+            if let estimate, CACurrentMediaTime()-estimate.camera.time <= 0.18,
+               estimate.coversPlayer(current) { current.zone = .miss }
             // Hysteresis avoids reallocating the input on every slow exposure.
             let age=GameClock.now-captured
             pressure=min(30,max(0,pressure+(age>0.145 ? 4 : age<0.085 ? -1 : 0)))
@@ -434,7 +441,14 @@ extension Lens: ARSessionDelegate {
                             yaw:atan2(-Double(back.x),Double(back.z)),
                             focal:Double(camera.intrinsics.columns.0.x)/Double(camera.imageResolution.width),
                             front:front,tracked:tracked)
-        process(image,now:now,captured:captured,room:pose,depth:depth)
+        let estimate: CoverEstimate?
+        if tracked && pressure < 24 && depth == nil {
+            estimate = cover.read(frame,playerFlip:flip)
+        } else {
+            cover.reset()
+            estimate = nil
+        }
+        process(image,now:now,captured:captured,room:pose,depth:depth,estimate:estimate)
     }
     func sessionWasInterrupted(_ session: ARSession) {
         queue.async { self.waitingForFrame = true }

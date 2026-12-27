@@ -35,6 +35,9 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     var onHit: (Int, CGPoint, Double) -> Void = { _,_,_ in }
     func pause(_ value: Bool, gesture:Bool=false) {
         if !gesture { tilt=TiltPause() }
+        #if !targetEnvironment(simulator)
+        if value { cover.reset() }
+        #endif
         paused = value
         clock.track(tracked && !paused, at:GameClock.now)
     }
@@ -102,9 +105,8 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
                 if ARWorldTrackingConfiguration.supportsFrameSemantics(combined) {
                     config.frameSemantics = combined
                 }
-                if config.frameSemantics.contains(.sceneDepth) {
-                    self.scene.rootNode.addChildNode(self.cover.node)
-                } else {
+                self.scene.rootNode.addChildNode(self.cover.node)
+                if !config.frameSemantics.contains(.sceneDepth) {
                     self.view.delegate = self.planes
                 }
                 self.view.session.delegate = self
@@ -139,6 +141,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         timer?.invalidate()
         timer = nil
         #if !targetEnvironment(simulator)
+        cover.reset()
         view.delegate = nil
         view.session.delegate = nil
         view.session.pause()
@@ -168,6 +171,9 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     private var center: CGPoint { CGPoint(x: view.bounds.midX, y: view.bounds.midY) }
 
     func replay() {
+        #if !targetEnvironment(simulator)
+        cover.reset()
+        #endif
         arena.removeFromParentNode()
         orb?.removeFromParentNode()
         marks.clear()
@@ -290,7 +296,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         #if !targetEnvironment(simulator)
         if hit != nil {
             guard let frame = view.session.currentFrame, RoomCover.fresh(frame),
-                  !RoomCover.blocksAim(frame,depth:nearest) else { return nil }
+                  !cover.blocksAim(frame,depth:nearest) else { return nil }
         }
         if hit != nil, let query = view.raycastQuery(from:center, allowing:.existingPlaneGeometry, alignment:.any),
            let surface = view.session.raycast(query).first {
@@ -330,7 +336,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         #if !targetEnvironment(simulator)
         if let orb, let due = round.impactAt, !intercepted, let exposure {
             let f = Float(max(0,min(1,1-(due-now)/TrainingRound.flight)))
-            intercepted = f >= planeHit || RoomCover.intercepted(exposure,from:orb.simdPosition,
+            intercepted = f >= planeHit || cover.intercepted(exposure,from:orb.simdPosition,
                                                 to:shotStart+(destination-shotStart)*f)
             orb.isHidden = intercepted
         }

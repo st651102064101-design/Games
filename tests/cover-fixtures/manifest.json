@@ -1,0 +1,74 @@
+[
+  {
+    "file": "Throw_Pillow.JPG",
+    "sha256": "12240665c35c1056d6a29e10516e44d03451eed779c15429ca7dfffd3af4f167",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/8f/Throw_Pillow.JPG/960px-Throw_Pillow.JPG",
+    "source": "https://commons.wikimedia.org/wiki/File:Throw_Pillow.JPG",
+    "author": "Scrumshus",
+    "license": "public-domain"
+  },
+  {
+    "file": "960px-Decorative_pillows_on_a_leather_sofa.jpg",
+    "sha256": "91587d481eb45d30eb34418e3349bb5769d57aa591839fcc231259043859b22f",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b1/Decorative_pillows_on_a_leather_sofa.jpg/960px-Decorative_pillows_on_a_leather_sofa.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Decorative_pillows_on_a_leather_sofa.jpg",
+    "author": "Aaaatu",
+    "license": "CC-BY-SA-4.0"
+  },
+  {
+    "file": "Pile_of_pillows.jpg",
+    "sha256": "fce60cce5dc3cca17413892c1e004e9d247344adf1306e0086073b716c5290ea",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/c/c2/Pile_of_pillows.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Pile_of_pillows.jpg",
+    "author": "Danpape",
+    "license": "CC-BY-SA-3.0"
+  },
+  {
+    "file": "Throw_pillows.jpg",
+    "sha256": "6bf8809ef791b6febcdb635d9c60aa7dd7dd05b096992de0a13bce84d62b58dc",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/a/a0/Throw_pillows.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Throw_pillows.jpg",
+    "author": "Ikhadeejatu",
+    "license": "CC-BY-SA-4.0"
+  },
+  {
+    "file": "Empty_room_in_apartment.jpg",
+    "sha256": "c51e1891ec21315ce17c21ef0703cb0547d969d8f6d76af8f0793d4e6ae3811a",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c0/Empty_room_in_apartment.jpg/960px-Empty_room_in_apartment.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Empty_room_in_apartment.jpg",
+    "author": "Aismallard",
+    "license": "CC-BY-SA-3.0"
+  },
+  {
+    "file": "Empty_apartment_room_with_extension_cord.jpg",
+    "sha256": "46eae175c145c769f1de46ac1ccd14d081806ac5bec16bddf5e9a1beccebce79",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/thumb/5/5a/Empty_apartment_room_with_extension_cord.jpg/960px-Empty_apartment_room_with_extension_cord.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Empty_apartment_room_with_extension_cord.jpg",
+    "author": "Aismallard",
+    "license": "CC-BY-SA-3.0"
+  },
+  {
+    "file": "fist.jpg",
+    "sha256": "43fa1cabf3f90d574accc9a56986e2ee48638ce59fc65af1846487f73bb2ef24",
+    "url": "https://storage.googleapis.com/mediapipe-assets/fist.jpg",
+    "source": "https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/tasks/testdata/vision/BUILD",
+    "author": "The MediaPipe Authors",
+    "license": "Apache-2.0 (test data package)"
+  },
+  {
+    "file": "pointing_up.jpg",
+    "sha256": "ecf8ca2611d08fa25948a4fc10710af9120e88243a54da6356bacea17ff3e36e",
+    "url": "https://storage.googleapis.com/mediapipe-assets/pointing_up.jpg",
+    "source": "https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/tasks/testdata/vision/BUILD",
+    "author": "The MediaPipe Authors",
+    "license": "Apache-2.0 (test data package)"
+  },
+  {
+    "file": "victory.jpg",
+    "sha256": "84cb8853e3df614e0cb5c93a25e3e2f38ea5e4f92fd428ee7d867ed3479d5764",
+    "url": "https://storage.googleapis.com/mediapipe-assets/victory.jpg",
+    "source": "https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/tasks/testdata/vision/BUILD",
+    "author": "The MediaPipe Authors",
+    "license": "Apache-2.0 (test data package)"
+  }
+]

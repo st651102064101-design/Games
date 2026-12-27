@@ -20,7 +20,7 @@ import java.nio.FloatBuffer;
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
-// Keep RGB camera pixels on the external texture. Practice receives optical depth and pose.
+// The background stays on the GPU. Only copy a local frame if no native depth is available.
 final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private static final float[] QUAD = {-1,-1,1,-1,-1,1,1,1};
     private static final int EXTERNAL = GLES11Ext.GL_TEXTURE_EXTERNAL_OES;
@@ -30,6 +30,7 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private final MainActivity owner;
     private final Lens duel;
     private final boolean depthMode;
+    private final CoverStream visualCover;
     private int cameraAngle = 90;
     private long exposure;
     private double lastLight=-1;
@@ -53,6 +54,7 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
     FloorView(MainActivity owner, Session session,Lens duel) {
         super(owner);
         this.duel = duel;
+        visualCover=duel==null ? new CoverStream(owner.getAssets()) : null;
         depthMode = session.isDepthModeSupported(Config.DepthMode.AUTOMATIC);
         try {
             var cameras=owner.getSystemService(android.hardware.camera2.CameraManager.class);
@@ -101,6 +103,7 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
             if (closed) return;
             if (anchor!=null) anchor.detach();
             anchor=null;
+            if(visualCover!=null) visualCover.reset();
             latest=null;
             post(() -> { if (!closed) ready.run(); });
         });
@@ -122,6 +125,7 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
     void close() {
         closed = true;
         onPause();
+        if(visualCover!=null) visualCover.close();
         if (anchor != null) anchor.detach();
         session.pause();
         session.close();
@@ -201,6 +205,10 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
             try (android.media.Image depth = acquireDepth(frame)) {
                 float surface=duel!=null ? Lens.depth(depth,.5,.5) : 0;
                 CoverDepth cover=null;
+                if (visualCover!=null && depth==null && !owner.dark) {
+                    cover=visualCover.practice(frame,(cameraAngle+360-rotation*90)%360,QUAD);
+                    if(cover!=null) surface=cover.metres(0,0);
+                } else if(visualCover!=null) visualCover.reset();
                 if (duel==null && depth!=null) {
                     var plane=depth.getPlanes()[0];
                     cover=CoverDepth.copy(depth.getWidth(),depth.getHeight(),plane.getBuffer(),

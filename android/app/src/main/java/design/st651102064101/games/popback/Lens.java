@@ -44,6 +44,7 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
     private Preview preview;
     private Camera camera;
     private Sight.Detector detector;
+    private final CoverStream cover;
     private double retryAfter;
     private volatile int analysisEdge=480;
     private int pressure;
@@ -99,7 +100,7 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
 
     // Copy the planes in bulk on the render thread before ARCore closes the image.
     // Only one image is in flight. The worker alone reads the buffers until processing clears.
-    private static final class PlaneCopy {
+    static final class PlaneCopy {
         byte[] data = new byte[0];
         int row, pixel;
         void copy(android.media.Image.Plane plane) {
@@ -117,25 +118,29 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
         return Math.max(1,(Math.max(width,height)+479)/480);
     }
 
+    static int colorAt(PlaneCopy[] yuv,int b,int a) {
+        PlaneCopy y=yuv[0], u=yuv[1], v=yuv[2];
+        int l=298*((y.data[a*y.row+b*y.pixel]&255)-16)+128;
+        int cb=(u.data[(a/2)*u.row+(b/2)*u.pixel]&255)-128;
+        int cr=(v.data[(a/2)*v.row+(b/2)*v.pixel]&255)-128;
+        int r=Math.min(255,Math.max(0,(l+409*cr)>>8));
+        int g=Math.min(255,Math.max(0,(l-100*cb-208*cr)>>8));
+        int blue=Math.min(255,Math.max(0,(l+516*cb)>>8));
+        return 0xff000000|(r<<16)|(g<<8)|blue;
+    }
+
     private Bitmap rgb(int w,int h,int step,int rotation) {
         int width=rotation%180==0 ? w:h, height=rotation%180==0 ? h:w;
         if (colors==null || colors.length!=w*h) colors=new int[w*h];
-        PlaneCopy y=yuv[0], u=yuv[1], v=yuv[2];
         for (int row=0;row<h;row++) for (int col=0;col<w;col++) {
             int a=row*step, b=col*step;
-            int l=298*((y.data[a*y.row+b*y.pixel]&255)-16)+128;
-            int cb=(u.data[(a/2)*u.row+(b/2)*u.pixel]&255)-128;
-            int cr=(v.data[(a/2)*v.row+(b/2)*v.pixel]&255)-128;
-            int r=Math.min(255,Math.max(0,(l+409*cr)>>8));
-            int g=Math.min(255,Math.max(0,(l-100*cb-208*cr)>>8));
-            int blue=Math.min(255,Math.max(0,(l+516*cb)>>8));
             int out=switch (rotation) {
                 case 90 -> col*h+h-row-1;
                 case 180 -> w*h-1-row*w-col;
                 case 270 -> (w-col-1)*h+row;
                 default -> row*w+col;
             };
-            colors[out]=0xff000000|(r<<16)|(g<<8)|blue;
+            colors[out]=colorAt(yuv,b,a);
         }
         return Bitmap.createBitmap(colors,width,height,Bitmap.Config.ARGB_8888);
     }
@@ -149,6 +154,7 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
         int id = ++generation;
         double start = Game.clock();
         worker.execute(() -> {
+            cover.reset();
             active = id;
             acceptAfter = start;
         });
@@ -156,6 +162,7 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
 
     Lens(ComponentActivity owner, PreviewView view, Listener listener) {
         this.owner = owner;
+        cover=new CoverStream(owner.getAssets());
         this.view = view;
         this.listener = listener;
         displays = owner.getSystemService(DisplayManager.class);
@@ -252,7 +259,13 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
                 Bitmap cameraFrame=rgb(w,h,step,rotation);
                 checkLight(cameraFrame,captured);
                 Sight sight;
-                try { sight=detect(cameraFrame,captured,false,id); }
+                try {
+                    boolean infer=dw==0 && pose.tracked();
+                    int[] signature=infer ? cover.capture(cameraFrame,captured) : null;
+                    Sight result=detect(cameraFrame,captured,false,id);
+                    sight=infer ? cover.check(signature,result) : result;
+                    if(!infer) cover.reset();
+                }
                 finally { if (!cameraFrame.isRecycled()) cameraFrame.recycle(); }
                 if (sight==null) return;
                 double torso=0;
@@ -309,7 +322,11 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
                             frame.getWidth()/step,frame.getHeight()/step,true);
                     checkLight(input,captured);
                     Sight sight;
-                    try { sight=detect(input,captured,drill,id); }
+                    try {
+                        int[] signature=drill ? null : cover.capture(input,captured);
+                        Sight result=detect(input,captured,drill,id);
+                        sight=drill ? result : cover.check(signature,result);
+                    }
                     finally { if (input!=frame && !input.isRecycled()) input.recycle(); }
                     if (sight==null) return;
                     main.post(() -> { if (!closed && generation == id) listener.sample(sight); });
@@ -342,7 +359,7 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
         if (camera != null) camera.getCameraInfo().getCameraState().removeObservers(owner);
         if (analysis != null) analysis.clearAnalyzer();
         if (provider != null && analysis != null) provider.unbind(preview, analysis);
-        worker.execute(() -> { if (detector != null) detector.close(); });
+        worker.execute(() -> { cover.close(); if (detector != null) detector.close(); });
         worker.shutdown();
     }
 }

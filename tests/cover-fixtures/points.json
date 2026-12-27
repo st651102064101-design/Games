@@ -1,0 +1,11 @@
+{
+  "Throw_Pillow.JPG": {"cover": [[0.5, 0.5], [0.25, 0.65], [0.8, 0.36]], "clear": [[0.18, 0.15], [0.91, 0.08]]},
+  "960px-Decorative_pillows_on_a_leather_sofa.jpg": {"cover": [[0.55, 0.47], [0.34, 0.46]], "clear": [[0.85, 0.15], [0.16, 0.2]]},
+  "Pile_of_pillows.jpg": {"cover": [[0.5, 0.5], [0.265, 0.5], [0.4, 0.2], [0.32, 0.915]], "clear": [[0.818, 0.216]]},
+  "Throw_pillows.jpg": {"cover": [[0.25, 0.5], [0.65, 0.4]], "clear": [[0.19, 0.17], [0.87, 0.07]]},
+  "Empty_room_in_apartment.jpg": {"cover": [], "clear": [[0.68, 0.38], [0.68, 0.57], [0.8, 0.5]]},
+  "Empty_apartment_room_with_extension_cord.jpg": {"cover": [], "clear": [[0.68, 0.38], [0.68, 0.57], [0.55, 0.5]]},
+  "fist.jpg": {"cover": [[0.5, 0.5]], "clear": [[0.12, 0.5]]},
+  "pointing_up.jpg": {"cover": [[0.43, 0.59], [0.475, 0.3]], "clear": [[0.65, 0.3]]},
+  "victory.jpg": {"cover": [[0.5, 0.56], [0.433, 0.255], [0.58, 0.255]], "clear": [[0.5, 0.255], [0.1, 0.52]]}
+}
