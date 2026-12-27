@@ -331,7 +331,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         if elapsed >= 1 {
             let fps = Double(updates)/elapsed
             let heat = ProcessInfo.processInfo.thermalState
-            if heat == .critical || heat == .serious || (elapsed < 2 && fps < 22) {
+            if heat != .nominal || (elapsed < 2 && fps < 22) {
                 view.preferredFramesPerSecond = 30
             } else if fps > 28 && heat == .nominal {
                 view.preferredFramesPerSecond = 60

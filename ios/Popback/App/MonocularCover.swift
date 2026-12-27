@@ -170,7 +170,7 @@ final class MonocularCover {
     private var previous: CoverEstimate?
     private var streamID = -1
     // Stabilize matching pixels only. Never carry an old silhouette into clear space.
-    private func stabilize(_ raw: CoverEstimate, stream: Int) -> CoverEstimate {
+    private func stabilize(_ raw: CoverEstimate, stream: Int, unscaled: Bool) -> CoverEstimate {
         defer { previous = raw; streamID = stream }
         let c = raw.camera
         guard streamID == stream, let old = previous, old.camera.time < c.time,
@@ -181,7 +181,32 @@ final class MonocularCover {
             abs(z[j]-old.surfaces[j]) < min(0.12,z[j]*0.1) {
             z[j] += (old.surfaces[j]-z[j])*0.3
         }
+        // A broad plane may occupy the entire local window. Require a coherent
+        // approach across exposures or a receding surface next to a depth edge.
+        // Never override measured depths or extend a mask across a depth jump.
+        if unscaled {
+            let w = CoverEstimate.w, d = raw.disparity
+            for j in z.indices where z[j] == 0 && d[j] >= 0.24 && j%w >= 16 &&
+                j%w < w-16 && j >= 3*w && j < d.count-3*w {
+                let v = d[j], prior = old.disparity[j]
+                guard abs(v-prior) < 0.16, prior >= 0.15,
+                      abs(d[j-3]-v)<0.06, abs(d[j+3]-v)<0.06,
+                      abs(d[j-3*w]-v)<0.06, abs(d[j+3*w]-v)<0.06 else { continue }
+                let rising = v-prior > 0.065 && d[j-3]-old.disparity[j-3] > 0.055 &&
+                    d[j+3]-old.disparity[j+3] > 0.055
+                let receding = prior >= v && v >= 0.38 && d[j] - min(d[j-15],d[j+15]) > 0.07
+                if rising || receding { z[j] = max(0.45,1.85-1.35*v) }
+            }
+        }
         return CoverEstimate(camera:c,surfaces:z,disparity:raw.disparity,appearance:raw.appearance)
+    }
+
+    static func interval(_ heat: ProcessInfo.ThermalState) -> Double {
+        switch heat {
+        case .nominal: return 0.10
+        case .fair: return 0.115
+        default: return 0.18
+        }
     }
 
     static let modelName = "DepthAnythingV2SmallF16"
@@ -216,8 +241,9 @@ final class MonocularCover {
                 pairs.append(SIMD2(values[CoverEstimate.index(uv)],-1/p.z))
             }
         }
-        let surfaces = Self.surfaces(values,labels:labels,scale:CoverScale.fit(pairs))
-        return stabilize(CoverEstimate(camera:camera,surfaces:surfaces,disparity:values,appearance:CoverAppearance(pixels)),stream:stream)
+        let scale = CoverScale.fit(pairs)
+        let surfaces = Self.surfaces(values,labels:labels,scale:scale)
+        return stabilize(CoverEstimate(camera:camera,surfaces:surfaces,disparity:values,appearance:CoverAppearance(pixels)),stream:stream,unscaled:scale == nil)
     }
 
     private static func hasContrast(_ pixels: CVPixelBuffer) -> Bool {
@@ -363,9 +389,10 @@ final class CoverStream {
         if !pending && camera.time >= next {
             pending = true
             let token = generation
-            let hot = ProcessInfo.processInfo.thermalState == .serious
+            let heat = ProcessInfo.processInfo.thermalState
+            let hot = heat == .serious
             let detailed = refine && !hot && camera.time >= coarseUntil
-            next = camera.time + (hot ? 0.18 : 0.10)
+            next = camera.time + MonocularCover.interval(heat)
             let pixels = frame.capturedImage
             let points = refine ? Array((frame.rawFeaturePoints?.points ?? []).prefix(500)) : []
             worker.async { [self] in

@@ -40,3 +40,17 @@ ANDROID_SERIAL=emulator-5554 bash tests/cover-fixtures/motion/priority1.sh /tmp/
 The runner returns nonzero for any scored motion error. The [new frame log](priority1.csv) contains 160 frames per platform. Both pipelines got 40/40 hand and 40/40 pillow composite frames correct. In the recorded room the Apple model on Mac got 12/17 near and 60/60 clear. Android on the emulator got 12/17 near and 59/60 clear. Both missed some transitions. The replay assumes a fixed camera pose for temporal filtering. These clips were used for tuning and are not independent validation.
 
 The 80 practice rounds advance a simulated clock by an hour. This checks state transitions and automatic reload, without testing real-time heating, battery, or camera throughput. Four-seat testing runs local clients. The 100 reconnects use the Swift host on Mac and the Android client, with forced socket loss and a virtual match clock. The emulator connects directly to the host port.
+
+## Near-surface regression and endurance
+
+The [iPhone 17 Pro Max](near/phone.txt), [iPad Air 5](near/segment.txt) and [Android 15 arm64 emulator](near/hourAndroid.txt) each scored 17/17 near, 60/60 clear, 40/40 hand and 40/40 pillow. Three ambiguous depth frames remain excluded. These are tuning clips, with fixed camera transforms, replayed through local AI. They cannot establish general accuracy or live LiDAR equivalence.
+
+The endurance workload renders the M134 while decoding and analyzing RGB fixtures. Each log includes per-frame classifications for the first pass, then periodic throughput and OS thermal states. It does not exercise live camera acquisition, matchmaking or network latency. Processing gaps measure entire replay steps including pacing. An interrupted iPad run reached serious heat before the rendering changes. The recorded post-change segment reached 2,452 seconds before interruption, so iPad endurance remains unverified. Only the final uninterrupted segments are included. The physical iPhone completed 3,600 seconds at peak fair. Android completed 3,600 seconds on an emulator, which cannot validate device temperatures.
+
+Run Android with HEAT_SECONDS=3600 and ANDROID_SERIAL set for replay-motion.sh. Build an iOS probe with DEVELOPMENT_TEAM set using build-heat-replay.sh and the fixture directory plus a new output directory outside the source tree. The probe uses the app's bundle ID. Install the probe on a test device, launch, retrieve Documents/occlusion-test.log and reinstall the regular Release build. Keep this fixture build out of distribution.
+
+The acceptance check requires 3,600 uninterrupted seconds, at least eight analyzed frames per second on average, no missing depth maps, no processing gap over three seconds, no serious heat, and progress reports at most 20 seconds apart. Temperatures are OS states, not degrees.
+
+```sh
+python3 tests/cover-fixtures/motion/check-heat.py tests/cover-fixtures/motion/near/{phone,hourAndroid}.txt
+```

@@ -52,6 +52,28 @@ final class MonocularCover implements AutoCloseable {
         for(int i=0;i<N;i++) {
             int a=z.getShort(i*2), b=prior.getShort(i*2);
             float d=current.disparity[i];
+            // A narrow disparity range magnifies noise. Discard isolated
+            // weak edges, then check coherent foreground on the current plane.
+            if(!current.metric && current.range<.5f && a>0 && d<.6f && b==0) {
+                z.putShort(i*2,(short)0);
+                continue;
+            }
+            if(a==0 && !current.metric && !old.metric && b>0 && current.range<.2f && old.range<.33f && old.gaps[i]<2 &&
+                    d>.22f && Math.abs(old.disparity[i]-d)<.06f) {
+                current.gaps[i]=(byte)(old.gaps[i]+1);
+                z.putShort(i*2,(short)Math.round(1850-1350*d));
+            }
+            if(a==0 && !old.metric && !current.metric && i>=W*3 && i<N-W*3 &&
+                    i%W>=15 && i%W<W-15 && d>.22f &&
+                    Math.abs(d-current.disparity[i-3])<.07f && Math.abs(d-current.disparity[i+3])<.07f) {
+                boolean entering=current.range<.33f && old.range>.5f && d-old.disparity[i]>.15f;
+                boolean edge=b>0 && old.gaps[i]<8 && d>.30f && old.disparity[i]>=d &&
+                        old.disparity[i]-d<.14f && d-Math.min(current.disparity[i-15],current.disparity[i+15])>.08f;
+                if(entering || edge) {
+                    current.gaps[i]=(byte)(old.gaps[i]+1);
+                    z.putShort(i*2,(short)Math.round(1850-1350*d));
+                }
+            }
             if(a==0 && b>0 && !old.metric && !current.metric && old.gaps[i]<4 &&
                     d>.42f && Math.abs(d-old.disparity[i])<.10f &&
                     i>=W && i<N-W && i%W!=0 && i%W!=W-1 &&
@@ -67,7 +89,7 @@ final class MonocularCover implements AutoCloseable {
         return current;
     }
 
-    record Estimate(CoverDepth depth,float[] disparity,byte[] gaps,boolean metric) {
+    record Estimate(CoverDepth depth,float[] disparity,byte[] gaps,boolean metric,float range) {
         // A person's silhouette alone is NOT cover. Veto only when a distinct
         // layer covers the sight and both flanks agree on the torso behind it.
         boolean coversPlayer(float x,float y,float span,float aspect) {
@@ -129,7 +151,7 @@ final class MonocularCover implements AutoCloseable {
         Arrays.sort(sorted);
         float far=sorted[N/20], delta=sorted[N*19/20]-far;
         if(!Float.isFinite(sorted[N-1]) || !Float.isFinite(sorted[0]) ||
-                delta<Math.max(.15f,.25f*far)) return null;
+                far<=0 || delta<Math.max(.15f,.13f*far)) return null;
         for(int i=0;i<N;i++) d[i]=Math.min(1.2f,Math.max(0,(d[i]-far)/delta));
         Scale scale=Scale.fit(d,features);
         // Count actual near-side depth steps around each pixel in O(N).
@@ -159,6 +181,6 @@ final class MonocularCover implements AutoCloseable {
             float z=scale==null ? Math.max(.45f,1.85f-1.35f*d[i]) : 1/(scale.slope*d[i]+scale.offset);
             if(z>.1f && z<=10) mm.putShort(i*2,(short)Math.round(z*1000));
         }
-        return new Estimate(new CoverDepth(W,H,mm,uv),d,new byte[N],scale!=null);
+        return new Estimate(new CoverDepth(W,H,mm,uv),d,new byte[N],scale!=null,delta/far);
     }
 }

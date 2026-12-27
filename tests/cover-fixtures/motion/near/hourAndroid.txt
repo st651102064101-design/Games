@@ -1,0 +1,401 @@
+HEAT ms=0 frames=0 thermal=0 peak=0 maxGapMs=0 noMap=0
+FRAME 0 0 0 236 1
+FRAME 1 0 0 186 1
+FRAME 2 0 0 109 1
+FRAME 3 0 0 78 1
+FRAME 4 0 0 62 1
+FRAME 5 0 0 94 1
+FRAME 6 0 0 99 1
+FRAME 7 0 0 75 1
+FRAME 8 1 1 81 1
+FRAME 9 1 1 74 1
+FRAME 10 1 1 90 1
+FRAME 11 1 1 63 1
+FRAME 12 1 1 42 1
+FRAME 13 1 1 45 1
+FRAME 14 1 1 42 1
+FRAME 15 0 0 42 1
+FRAME 16 0 0 43 1
+FRAME 17 0 0 43 1
+FRAME 18 0 0 44 1
+FRAME 19 0 0 43 1
+FRAME 20 0 0 44 1
+FRAME 21 0 0 43 1
+FRAME 22 0 0 44 1
+FRAME 23 0 0 43 1
+FRAME 24 0 0 42 1
+FRAME 25 1 1 61 1
+FRAME 26 1 1 57 1
+FRAME 27 1 1 43 1
+FRAME 28 1 1 43 1
+FRAME 29 1 1 44 1
+FRAME 30 0 0 44 1
+FRAME 31 0 0 43 1
+FRAME 32 0 0 45 1
+FRAME 33 0 0 43 1
+FRAME 34 0 0 43 1
+FRAME 35 0 0 43 1
+FRAME 36 0 0 44 1
+FRAME 37 0 0 45 1
+FRAME 38 0 0 44 1
+FRAME 39 0 0 54 1
+FRAME 40 0 0 45 1
+FRAME 41 0 0 45 1
+FRAME 42 0 0 43 1
+FRAME 43 0 0 43 1
+FRAME 44 0 0 44 1
+FRAME 45 0 0 44 1
+FRAME 46 0 0 43 1
+FRAME 47 1 1 45 1
+FRAME 48 1 1 45 1
+FRAME 49 1 1 45 1
+FRAME 50 1 1 43 1
+FRAME 51 1 1 43 1
+FRAME 52 1 1 43 1
+FRAME 53 1 1 43 1
+FRAME 54 1 1 45 1
+FRAME 55 1 1 43 1
+FRAME 56 0 0 46 1
+FRAME 57 0 0 44 1
+FRAME 58 0 0 45 1
+FRAME 59 0 0 45 1
+FRAME 60 0 0 43 1
+FRAME 61 0 0 44 1
+FRAME 62 0 0 50 1
+FRAME 63 0 0 48 1
+FRAME 64 1 1 49 1
+FRAME 65 1 1 52 1
+FRAME 66 1 1 48 1
+FRAME 67 1 1 43 1
+FRAME 68 1 1 50 1
+FRAME 69 1 1 44 1
+FRAME 70 1 1 45 1
+FRAME 71 0 0 58 1
+FRAME 72 0 0 44 1
+FRAME 73 0 0 43 1
+FRAME 74 0 0 46 1
+FRAME 75 0 0 43 1
+FRAME 76 0 0 53 1
+FRAME 77 0 0 43 1
+FRAME 78 0 0 43 1
+FRAME 79 0 0 44 1
+FRAME 80 0 0 43 1
+FRAME 81 0 0 44 1
+FRAME 82 0 0 43 1
+FRAME 83 0 0 42 1
+FRAME 84 0 0 42 1
+FRAME 85 0 0 45 1
+FRAME 86 0 0 45 1
+FRAME 87 0 0 44 1
+FRAME 88 0 0 45 1
+FRAME 89 0 0 44 1
+FRAME 90 0 0 44 1
+FRAME 91 0 0 43 1
+FRAME 92 0 0 44 1
+FRAME 93 0 0 45 1
+FRAME 94 0 0 45 1
+FRAME 95 0 0 43 1
+FRAME 96 0 0 42 1
+FRAME 97 0 0 44 1
+FRAME 98 0 0 45 1
+FRAME 99 0 0 47 1
+FRAME 100 0 0 43 1
+FRAME 101 0 0 44 1
+FRAME 102 0 0 44 1
+FRAME 103 0 0 43 1
+FRAME 104 0 0 43 1
+FRAME 105 0 0 44 1
+FRAME 106 0 0 45 1
+FRAME 107 0 0 43 1
+FRAME 108 0 0 44 1
+FRAME 109 0 0 43 1
+FRAME 110 0 0 44 1
+FRAME 111 0 0 43 1
+FRAME 112 0 0 43 1
+FRAME 113 0 0 44 1
+FRAME 114 0 0 44 1
+FRAME 115 0 0 44 1
+FRAME 116 0 0 44 1
+FRAME 117 0 0 42 1
+FRAME 118 1 1 44 1
+FRAME 119 1 1 46 1
+FRAME 120 1 1 44 1
+FRAME 121 1 1 46 1
+FRAME 122 1 1 45 1
+FRAME 123 1 1 45 1
+FRAME 124 1 1 50 1
+FRAME 125 1 1 61 1
+FRAME 126 1 1 45 1
+FRAME 127 1 1 45 1
+FRAME 128 1 1 46 1
+FRAME 129 1 1 44 1
+FRAME 130 1 1 54 1
+FRAME 131 1 1 47 1
+FRAME 132 1 1 53 1
+FRAME 133 1 1 44 1
+FRAME 134 1 1 46 1
+FRAME 135 0 0 45 1
+FRAME 136 0 0 44 1
+FRAME 137 0 0 45 1
+FRAME 138 0 0 44 1
+FRAME 139 0 0 43 1
+FRAME 140 0 0 43 1
+FRAME 141 0 0 43 1
+FRAME 142 0 0 44 1
+FRAME 143 0 0 44 1
+FRAME 144 0 0 42 1
+HEAT ms=15095 frames=145 thermal=0 peak=0 maxGapMs=306 noMap=0
+FRAME 145 0 0 45 1
+FRAME 146 0 0 43 1
+FRAME 147 0 0 46 1
+FRAME 148 0 0 45 1
+FRAME 149 0 0 45 1
+FRAME 150 0 0 45 1
+FRAME 151 0 0 56 1
+FRAME 152 0 0 44 1
+FRAME 153 0 0 47 1
+FRAME 154 0 0 46 1
+FRAME 155 0 0 48 1
+FRAME 156 0 0 44 1
+FRAME 157 0 0 44 1
+FRAME 158 0 0 85 1
+FRAME 159 0 0 72 1
+HEAT ms=30130 frames=286 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=45167 frames=435 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=60202 frames=584 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=75234 frames=733 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=90266 frames=882 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=105297 frames=1031 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=120331 frames=1180 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=135431 frames=1329 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=150489 frames=1478 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=165489 frames=1624 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=180571 frames=1772 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=195621 frames=1920 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=210675 frames=2068 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=225707 frames=2210 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=240753 frames=2359 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=255794 frames=2508 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=270813 frames=2657 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=285832 frames=2806 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=300872 frames=2955 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=315880 frames=3104 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=330900 frames=3253 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=345913 frames=3402 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=360967 frames=3549 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=376042 frames=3697 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=391121 frames=3845 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=406221 frames=3993 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=421315 frames=4141 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=436337 frames=4289 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=451346 frames=4437 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=466377 frames=4585 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=481445 frames=4733 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=496452 frames=4881 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=511551 frames=5030 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=526578 frames=5178 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=541634 frames=5326 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=556649 frames=5474 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=571674 frames=5622 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=586704 frames=5770 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=601711 frames=5918 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=616736 frames=6066 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=631759 frames=6214 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=646786 frames=6362 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=661820 frames=6510 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=676905 frames=6659 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=691960 frames=6807 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=706978 frames=6955 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=721985 frames=7103 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=737005 frames=7251 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=752034 frames=7399 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=767056 frames=7547 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=782063 frames=7695 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=797094 frames=7843 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=812100 frames=7991 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=827123 frames=8139 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=842174 frames=8287 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=857198 frames=8435 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=872287 frames=8584 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=887304 frames=8732 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=902335 frames=8880 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=917351 frames=9028 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=932365 frames=9176 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=947373 frames=9324 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=962402 frames=9472 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=977501 frames=9621 thermal=0 peak=0 maxGapMs=497 noMap=0
+HEAT ms=992548 frames=9760 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1007573 frames=9909 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1022585 frames=10058 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1037600 frames=10207 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1052612 frames=10356 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1067622 frames=10505 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1082648 frames=10654 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1097673 frames=10803 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1112687 frames=10952 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1127770 frames=11100 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1142832 frames=11248 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1157906 frames=11396 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1172986 frames=11544 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1188057 frames=11692 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1203122 frames=11840 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1218193 frames=11988 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1233236 frames=12136 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1248319 frames=12284 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1263363 frames=12432 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1278418 frames=12580 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1293479 frames=12728 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1308536 frames=12876 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1323577 frames=13024 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1338668 frames=13172 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1353677 frames=13320 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1368700 frames=13468 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1383715 frames=13616 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1398716 frames=13764 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1413727 frames=13912 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1428734 frames=14060 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1443824 frames=14209 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1458845 frames=14357 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1473866 frames=14505 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1488949 frames=14654 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1503953 frames=14802 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1518955 frames=14950 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1533972 frames=15098 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1549067 frames=15247 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1564072 frames=15395 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1579079 frames=15543 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1594161 frames=15692 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1609246 frames=15841 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1624272 frames=15989 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1639368 frames=16138 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1654372 frames=16286 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1669463 frames=16435 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1684545 frames=16584 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1699572 frames=16732 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1714671 frames=16881 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1729770 frames=17030 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1744862 frames=17179 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1759867 frames=17327 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1774867 frames=17475 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1789877 frames=17623 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1804904 frames=17771 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1819917 frames=17919 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1834928 frames=18067 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1850017 frames=18216 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1865018 frames=18364 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1880026 frames=18512 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1895047 frames=18660 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1910077 frames=18808 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1925105 frames=18956 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1940111 frames=19104 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1955135 frames=19252 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1970148 frames=19400 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=1985200 frames=19548 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2000221 frames=19696 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2015256 frames=19844 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2030315 frames=19992 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2045330 frames=20140 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2060355 frames=20288 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2075438 frames=20437 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2090538 frames=20586 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2105538 frames=20734 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2120637 frames=20883 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2135725 frames=21032 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2150762 frames=21174 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2165772 frames=21322 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2180857 frames=21471 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2195905 frames=21620 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2210995 frames=21769 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2226064 frames=21918 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2241148 frames=22067 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2256216 frames=22216 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2271272 frames=22365 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2286295 frames=22513 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2301317 frames=22661 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2316335 frames=22809 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2331368 frames=22957 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2346372 frames=23105 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2361395 frames=23253 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2376482 frames=23402 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2391528 frames=23550 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2406565 frames=23698 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2421595 frames=23846 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2436595 frames=23994 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2451611 frames=24142 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2466620 frames=24290 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2481641 frames=24438 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2496671 frames=24586 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2511678 frames=24734 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2526711 frames=24882 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2541767 frames=25030 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2556773 frames=25178 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2571795 frames=25326 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2586833 frames=25474 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2601864 frames=25622 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2616872 frames=25770 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2631891 frames=25918 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2646917 frames=26066 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2661932 frames=26214 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2676948 frames=26362 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2691980 frames=26510 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2707007 frames=26658 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2722013 frames=26806 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2737054 frames=26954 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2752085 frames=27102 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2767112 frames=27250 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2782141 frames=27398 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2797165 frames=27546 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2812173 frames=27694 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2827202 frames=27842 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2842207 frames=27990 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2857222 frames=28138 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2872224 frames=28286 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2887326 frames=28435 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2902423 frames=28584 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2917446 frames=28732 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2932455 frames=28880 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2947477 frames=29028 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2962508 frames=29176 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2977512 frames=29324 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=2992607 frames=29473 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=3007631 frames=29621 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=3022674 frames=29769 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=3037697 frames=29917 thermal=0 peak=0 maxGapMs=608 noMap=0
+HEAT ms=3052791 frames=30059 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3067811 frames=30208 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3082830 frames=30357 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3097845 frames=30506 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3112871 frames=30655 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3127884 frames=30804 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3142911 frames=30953 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3157933 frames=31102 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3172962 frames=31246 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3187977 frames=31388 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3203012 frames=31537 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3218030 frames=31686 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3233053 frames=31835 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3248077 frames=31984 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3263104 frames=32133 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3278111 frames=32282 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3293132 frames=32431 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3308180 frames=32579 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3323214 frames=32727 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3338235 frames=32875 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3353265 frames=33023 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3368364 frames=33172 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3383373 frames=33320 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3398378 frames=33468 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3413478 frames=33617 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3428509 frames=33765 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3443515 frames=33913 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3458549 frames=34061 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3473577 frames=34209 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3488603 frames=34357 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3503676 frames=34505 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3518685 frames=34653 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3533694 frames=34801 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3548703 frames=34949 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3563738 frames=35097 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3578787 frames=35245 thermal=0 peak=0 maxGapMs=791 noMap=0
+HEAT ms=3593802 frames=35393 thermal=0 peak=0 maxGapMs=791 noMap=0
+COMPLETE ms=3600003 frames=35454 peak=0 maxGapMs=791 noMap=0

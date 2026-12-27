@@ -47,7 +47,11 @@ struct Blaster: UIViewRepresentable {
             view.contentScaleFactor = 0.75
             view.antialiasingMode = .none
             #else
-            scaled = GameClock.now < Self.scaledUntil
+            // The transparent full-screen layer is expensive on tablet GPUs.
+            // Limit its fill rate independently from tracking and input.
+            scaled = GameClock.now < Self.scaledUntil || UIDevice.current.userInterfaceIdiom == .pad ||
+                ProcessInfo.processInfo.thermalState != .nominal
+            view.preferredFramesPerSecond = scaled ? 30 : 60
             view.antialiasingMode = scaled ? .none : .multisampling2X
             if scaled { view.contentScaleFactor=max(1,view.contentScaleFactor*0.65) }
             #endif
@@ -61,7 +65,7 @@ struct Blaster: UIViewRepresentable {
             guard !paused, let previous=lastFrame, now>previous else { return }
             let dt=now-previous
             budgetPressure=max(0,budgetPressure+(dt>0.12 ? 3 : dt>0.042 ? 1 : -1))
-            guard budgetPressure>=8 else { return }
+            guard budgetPressure>=8 || ProcessInfo.processInfo.thermalState != .nominal else { return }
             Self.scaledUntil = GameClock.now + 60
             configureQuality(view)
         }
@@ -595,7 +599,7 @@ struct Blaster: UIViewRepresentable {
         // Sensor and network updates also invalidate SwiftUI outside the animation
         // timeline. Coalesce redundant scene mutations without skipping fire events.
         if !paused && stamp<=rig.lastEvent && time<rig.nextPose { return }
-        rig.nextPose=time+Blaster.frameInterval*0.8
+        rig.nextPose=time+0.8/Double(max(view.preferredFramesPerSecond,1))
         rig.checkFrameBudget(view,now:time,paused:paused)
         rig.showAmmo(ammo)
         var shot=false, reload=false
