@@ -212,6 +212,7 @@ struct Sight: Equatable {
     // slightly, but a different silhouette or a large pan cannot confirm a shot.
     func confirmed(by next: Sight, team: Bool) -> HitZone {
         guard zone != .miss, next.zone != .miss, verified, next.verified, !crowded, !next.crowded,
+              team || (!multiple && !next.multiple),
               let a = shoulder, let b = next.shoulder, span > 0, next.span > 0,
               aspect > 0, abs(aspect-next.aspect) < 0.025,
               !team || (color >= 0 && color == next.color),

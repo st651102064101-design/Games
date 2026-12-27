@@ -36,7 +36,11 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
     private final PreviewView view;
     private final Listener listener;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService worker = Executors.newSingleThreadExecutor(task ->
+        new Thread(() -> {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_FOREGROUND);
+            task.run();
+        },"PopbackSight"));
     private final DisplayManager displays;
     private final Scanner scanner = new Scanner();
     private ProcessCameraProvider provider;
@@ -162,7 +166,7 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
 
     Lens(ComponentActivity owner, PreviewView view, Listener listener) {
         this.owner = owner;
-        cover=new CoverStream(owner.getAssets());
+        cover=new CoverStream(owner);
         this.view = view;
         this.listener = listener;
         displays = owner.getSystemService(DisplayManager.class);

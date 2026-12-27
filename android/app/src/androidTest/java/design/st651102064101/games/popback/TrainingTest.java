@@ -13,6 +13,20 @@ import static org.junit.Assert.*;
 import static org.junit.Assume.assumeTrue;
 
 public class TrainingTest {
+    @Test public void simulatedHour() {
+        for(int n=0;n<80;n++) {
+            var round=new TrainingRound(Game.Weapon.MINI);
+            int shots=0;
+            for(int f=0;f<1350;f++) {
+                if(round.fire(-1)) shots++;
+                assertTrue(round.ammo>=0 && round.ammo<=round.weapon.capacity);
+                round.advance(1.0/30,true);
+            }
+            round.advance(.000001,true); // floating point accumulation
+            assertTrue(shots>round.weapon.capacity && round.finished() && round.hp>0);
+        }
+    }
+
     @Test public void automaticOriginUsesCameraAndNoFloorHit() {
         float[] eye={1,2,3};
         assertNull(FloorView.origin(eye,new float[]{0,1,0}));

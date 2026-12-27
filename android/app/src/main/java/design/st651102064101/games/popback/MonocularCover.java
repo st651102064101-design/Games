@@ -44,7 +44,30 @@ final class MonocularCover implements AutoCloseable {
         return surfaces(output,uv,features);
     }
 
-    record Estimate(CoverDepth depth,float[] disparity) {
+    // Use current depth only. A stationary near surface can lose its edge as it fills the view.
+    static Estimate stabilize(Estimate current,Estimate old) {
+        if(current==null || old==null) return current;
+        var z=current.depth.mm();
+        var prior=old.depth.mm();
+        for(int i=0;i<N;i++) {
+            int a=z.getShort(i*2), b=prior.getShort(i*2);
+            float d=current.disparity[i];
+            if(a==0 && b>0 && !old.metric && !current.metric && old.gaps[i]<4 &&
+                    d>.42f && Math.abs(d-old.disparity[i])<.10f &&
+                    i>=W && i<N-W && i%W!=0 && i%W!=W-1 &&
+                    Math.min(Math.min(current.disparity[i-1],current.disparity[i+1]),
+                        Math.min(current.disparity[i-W],current.disparity[i+W]))>.4f) {
+                current.gaps[i]=(byte)(old.gaps[i]+1);
+                z.putShort(i*2,(short)Math.round(1850-1350*d));
+            }
+            if(a>0 && b>0 && Math.abs(a-b)<Math.min(120,a*.1f) &&
+                    Math.abs(current.disparity[i]-old.disparity[i])<.06f)
+                z.putShort(i*2,(short)Math.round(a+(b-a)*.3f));
+        }
+        return current;
+    }
+
+    record Estimate(CoverDepth depth,float[] disparity,byte[] gaps,boolean metric) {
         // A person's silhouette alone is NOT cover. Veto only when a distinct
         // layer covers the sight and both flanks agree on the torso behind it.
         boolean coversPlayer(float x,float y,float span,float aspect) {
@@ -124,7 +147,7 @@ final class MonocularCover implements AutoCloseable {
         }
         ByteBuffer mm=ByteBuffer.allocateDirect(2*N).order(ByteOrder.LITTLE_ENDIAN);
         for(int i=0;i<N;i++) {
-            if(d[i]<.4f) continue;
+            if(d[i]<.36f) continue;
             int x=i%W, y=i/W;
             // The interior of a large, very near object can be well away from its edge.
             int radius=d[i]>.7f ? H/2 : H/4;
@@ -136,6 +159,6 @@ final class MonocularCover implements AutoCloseable {
             float z=scale==null ? Math.max(.45f,1.85f-1.35f*d[i]) : 1/(scale.slope*d[i]+scale.offset);
             if(z>.1f && z<=10) mm.putShort(i*2,(short)Math.round(z*1000));
         }
-        return new Estimate(new CoverDepth(W,H,mm,uv),d);
+        return new Estimate(new CoverDepth(W,H,mm,uv),d,new byte[N],scale!=null);
     }
 }

@@ -167,6 +167,23 @@ struct CoverScale {
 }
 
 final class MonocularCover {
+    private var previous: CoverEstimate?
+    private var streamID = -1
+    // Stabilize matching pixels only. Never carry an old silhouette into clear space.
+    private func stabilize(_ raw: CoverEstimate, stream: Int) -> CoverEstimate {
+        defer { previous = raw; streamID = stream }
+        let c = raw.camera
+        guard streamID == stream, let old = previous, old.camera.time < c.time,
+              old.camera.matchesPlayer(time:c.time,pose:c.transform,inverted:c.flipped) else { return raw }
+        var z = raw.surfaces
+        for j in z.indices where z[j] > 0 && old.surfaces[j] > 0 &&
+            abs(raw.disparity[j]-old.disparity[j]) < 0.06 &&
+            abs(z[j]-old.surfaces[j]) < min(0.12,z[j]*0.1) {
+            z[j] += (old.surfaces[j]-z[j])*0.3
+        }
+        return CoverEstimate(camera:c,surfaces:z,disparity:raw.disparity,appearance:raw.appearance)
+    }
+
     static let modelName = "DepthAnythingV2SmallF16"
     private let depth: VNCoreMLRequest
     init(url: URL) throws {
@@ -176,7 +193,7 @@ final class MonocularCover {
     }
 
     func predict(_ pixels: CVPixelBuffer, camera: CoverCamera, features: [SIMD3<Float>] = [],
-                 refine: Bool = true) throws -> CoverEstimate? {
+                 refine: Bool = true, stream: Int = 0) throws -> CoverEstimate? {
         // The network normalises each image. On a blank or covered lens even
         // small sensor noise can otherwise appear as a full-range depth step.
         if !Self.hasContrast(pixels) { return nil }
@@ -200,7 +217,7 @@ final class MonocularCover {
             }
         }
         let surfaces = Self.surfaces(values,labels:labels,scale:CoverScale.fit(pairs))
-        return CoverEstimate(camera:camera,surfaces:surfaces,disparity:values,appearance:CoverAppearance(pixels))
+        return stabilize(CoverEstimate(camera:camera,surfaces:surfaces,disparity:values,appearance:CoverAppearance(pixels)),stream:stream)
     }
 
     private static func hasContrast(_ pixels: CVPixelBuffer) -> Bool {
@@ -354,7 +371,7 @@ final class CoverStream {
             worker.async { [self] in
                 let prediction: CoverEstimate? = autoreleasepool {
                     guard CACurrentMediaTime()-camera.time < 0.18 else { return nil }
-                    return try? model?.predict(pixels,camera:camera,features:points,refine:detailed)
+                    return try? model?.predict(pixels,camera:camera,features:points,refine:detailed,stream:token)
                 }
                 owner.async { [self] in
                     pending = false

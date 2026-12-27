@@ -174,16 +174,20 @@ public class CrossplayTest implements RoomLink.Listener {
                 assertEquals(hp,game.friend.hp());
                 assertEquals(488,game.me.hp());
                 if (hp==436) {
-                    interruptRoom();
-                    assertEquals(436,game.friend.hp());
-                    assertEquals(488,game.me.hp());
-                    assertEquals(11,game.me.ammo());
-                    assertEquals(16,game.friend.ammo());
-                    act(Game.Action.RESUME,Game.Zone.MISS);
-                    assertFalse(game.paused);
-                    assertFalse(game.active);
-                    act(Game.Action.HELD,Game.Zone.MISS);
-                    assertTrue(game.active);
+                    int attempts=Integer.parseInt(InstrumentationRegistry.getArguments().getString("reconnects","1"));
+                    assertTrue(attempts>=1 && attempts<=100);
+                    for (int attempt=0;attempt<attempts;attempt++) {
+                        interruptRoom();
+                        assertEquals(436,game.friend.hp());
+                        assertEquals(488,game.me.hp());
+                        assertEquals(11,game.me.ammo());
+                        assertEquals(16,game.friend.ammo());
+                        act(Game.Action.RESUME,Game.Zone.MISS);
+                        assertFalse(game.paused);
+                        assertFalse(game.active);
+                        act(Game.Action.HELD,Game.Zone.MISS);
+                        assertTrue(game.active);
+                    }
                 }
             }
             assertEquals(Game.Phase.FINISHED,game.phase);

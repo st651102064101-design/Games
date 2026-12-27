@@ -28,7 +28,26 @@ final class CoverStream implements AutoCloseable {
     private record Result(int generation,double at,int rotation,float[] eye,float[] quaternion,
                           int[] signature,Estimate estimate) {}
 
-    CoverStream(AssetManager assets) { this.assets=assets; }
+    private final android.os.PowerManager power;
+    private int frames;
+    private double window,interval=.11;
+    CoverStream(android.content.Context context) {
+        assets=context.getAssets();
+        power=context.getSystemService(android.os.PowerManager.class);
+    }
+
+    private void budget(double now) {
+        frames++;
+        double elapsed=now-window;
+        if(elapsed<1) return;
+        boolean hot=android.os.Build.VERSION.SDK_INT>=29 && power!=null &&
+            power.getCurrentThermalStatus()>=android.os.PowerManager.THERMAL_STATUS_SEVERE;
+        double fps=frames/elapsed;
+        if(hot || (elapsed<2 && fps<20)) interval=.18;
+        else if(fps>25 || elapsed>=2) interval=.11;
+        window=now;
+        frames=0;
+    }
 
     static MonocularCover open(AssetManager assets) throws Exception {
         try(var file=assets.openFd("cover.onnx"); var stream=file.createInputStream()) {
@@ -48,13 +67,17 @@ final class CoverStream implements AutoCloseable {
                           float[] uv,float[] features,Runnable prepare) {
         int token=generation;
         busy=true;
-        next=at+.11;
+        next=at+interval;
         worker.execute(() -> {
             try {
                 if(model==null) model=open(assets);
                 if(Game.clock()-at>.22) return;
                 prepare.run();
                 var estimate=model.predict(rgb,uv,features);
+                var old=result;
+                if(eye!=null && old!=null && old.eye!=null && old.generation==token &&
+                        old.rotation==rotation && aligned(at-old.at,eye,quaternion,old.eye,old.quaternion))
+                    stabilize(estimate,old.estimate);
                 result=estimate==null ? null : new Result(token,at,rotation,eye,quaternion,signature,estimate);
             } catch(Exception | LinkageError unavailable) {
                 failed=true;
@@ -73,6 +96,7 @@ final class CoverStream implements AutoCloseable {
             return null;
         }
         double now=Game.clock();
+        budget(now);
         double age=Math.max(0,(System.nanoTime()-frame.getTimestamp())/1e9);
         // Some camera clocks use elapsedRealtime throughout suspend. Check both.
         if(age>.22 && Math.abs(now-frame.getTimestamp()/1e9)<.22) age=now-frame.getTimestamp()/1e9;

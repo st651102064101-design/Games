@@ -222,7 +222,7 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
         let now = GameClock.now
         let thermal = ProcessInfo.processInfo.thermalState
-        let interval = (mode == .scan || thermal == .serious || thermal == .critical) ? 0.075 : 0.049
+        let interval = (mode == .scan || thermal == .serious || thermal == .critical) ? 0.075 : 0.030
         guard mode != .idle, now - lastFrame >= interval,
               let pixels = CMSampleBufferGetImageBuffer(sample) else { return }
         let pts = CMSampleBufferGetPresentationTimeStamp(sample).seconds
@@ -410,7 +410,7 @@ extension Lens: ARSessionDelegate {
         guard mode == .aim else { return }
         let now = GameClock.now
         let thermal = ProcessInfo.processInfo.thermalState
-        guard now-lastFrame >= ((thermal == .critical || thermal == .serious) ? 0.075 : 0.049) else { return }
+        guard now-lastFrame >= ((thermal == .critical || thermal == .serious) ? 0.075 : 0.030) else { return }
         let captured = now - max(0,CACurrentMediaTime()-frame.timestamp)
         // Keep one downsampled BGRA buffer. No ARFrames are retained by the UI or network.
         flip = ExposureOrientation.inverted(upY:frame.camera.transform.columns.1.y,fallback:interfaceFlipped)

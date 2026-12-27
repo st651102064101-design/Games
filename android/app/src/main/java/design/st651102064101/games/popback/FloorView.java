@@ -54,7 +54,7 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
     FloorView(MainActivity owner, Session session,Lens duel) {
         super(owner);
         this.duel = duel;
-        visualCover=duel==null ? new CoverStream(owner.getAssets()) : null;
+        visualCover=duel==null ? new CoverStream(owner) : null;
         depthMode = session.isDepthModeSupported(Config.DepthMode.AUTOMATIC);
         try {
             var cameras=owner.getSystemService(android.hardware.camera2.CameraManager.class);

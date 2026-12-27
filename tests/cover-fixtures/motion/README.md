@@ -28,3 +28,15 @@ Frames 80–159 use Record3D frames 160–239, selected for a near/far transitio
 | Android 15 arm64 emulator | 40/40 | 39/40 | 6/17 | 59/60 |
 
 See [frame decisions](results.csv). These short clips do not validate sensor parity. The clear frames dominate the room clip, so evaluate near and clear separately.
+
+## Priority 1 replay
+
+Use a dedicated emulator with the Android fullscreen introduction already dismissed. Provide the two local test images (centered player and empty desk). Keep paths absolute. All installs are sequential so a reinstall cannot terminate an active test.
+
+```sh
+ANDROID_SERIAL=emulator-5554 bash tests/cover-fixtures/motion/priority1.sh /tmp/motion-data /tmp/popback-cover-data /tmp/person.jpg /tmp/desk.jpg
+```
+
+The runner returns nonzero for any scored motion error. The [new frame log](priority1.csv) contains 160 frames per platform. Both pipelines got 40/40 hand and 40/40 pillow composite frames correct. In the recorded room the Apple model on Mac got 12/17 near and 60/60 clear. Android on the emulator got 12/17 near and 59/60 clear. Both missed some transitions. The replay assumes a fixed camera pose for temporal filtering. These clips were used for tuning and are not independent validation.
+
+The 80 practice rounds advance a simulated clock by an hour. This checks state transitions and automatic reload, without testing real-time heating, battery, or camera throughput. Four-seat testing runs local clients. The 100 reconnects use the Swift host on Mac and the Android client, with forced socket loss and a virtual match clock. The emulator connects directly to the host port.

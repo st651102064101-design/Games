@@ -51,6 +51,13 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     private var orb: SCNNode?
     private var lastLight = -1.0
     private var arena = SCNNode()
+    #if !targetEnvironment(simulator)
+    private var roomAnchor: ARAnchor?
+    private func releaseAnchor() {
+        if let roomAnchor { view.session.remove(anchor:roomAnchor) }
+        roomAnchor = nil
+    }
+    #endif
     private var sentries: [SCNNode] = []
     private var timer: Timer?
     private var start = 0.0
@@ -142,6 +149,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         timer = nil
         #if !targetEnvironment(simulator)
         cover.reset()
+        releaseAnchor()
         view.delegate = nil
         view.session.delegate = nil
         view.session.pause()
@@ -173,6 +181,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     func replay() {
         #if !targetEnvironment(simulator)
         cover.reset()
+        releaseAnchor()
         #endif
         arena.removeFromParentNode()
         orb?.removeFromParentNode()
@@ -196,6 +205,12 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         arena.simdPosition = origin
         arena.eulerAngles.y = atan2(delta.x, delta.z)
         scene.rootNode.addChildNode(arena)
+        #if !targetEnvironment(simulator)
+        releaseAnchor()
+        let anchor = ARAnchor(name:"practice",transform:arena.simdTransform)
+        roomAnchor = anchor
+        view.session.add(anchor:anchor)
+        #endif
         sentries = (0..<3).map { i in
             let bot = makeDrone(i)
             arena.addChildNode(bot)
@@ -307,7 +322,23 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         return hit
     }
 
+    private var budgetWindow = 0.0
+    private var updates = 0
     private func update() {
+        let wall = GameClock.now
+        updates += 1
+        let elapsed = wall-budgetWindow
+        if elapsed >= 1 {
+            let fps = Double(updates)/elapsed
+            let heat = ProcessInfo.processInfo.thermalState
+            if heat == .critical || heat == .serious || (elapsed < 2 && fps < 22) {
+                view.preferredFramesPerSecond = 30
+            } else if fps > 28 && heat == .nominal {
+                view.preferredFramesPerSecond = 60
+            }
+            budgetWindow = wall
+            updates = 0
+        }
         #if !targetEnvironment(simulator)
         // ARKit can have no light estimate precisely when the lens is covered.
         // Read a sparse grid from the luma plane without retaining the AR frame.
@@ -321,6 +352,11 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         let exposure = view.session.currentFrame
         if phase == .playing && !paused { cover.update(exposure) }
         let normal = RoomCover.fresh(exposure)
+        // Apply ARKit's room corrections without following the current camera.
+        if normal, let roomAnchor,
+           let anchor = exposure?.anchors.first(where: { $0.identifier == roomAnchor.identifier }) {
+            arena.simdTransform = anchor.transform
+        }
         if tracked != normal { tracked = normal }
         #endif
         if phase == .preparing { place(); return }

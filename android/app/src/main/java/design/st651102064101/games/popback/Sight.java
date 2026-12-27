@@ -199,7 +199,7 @@ record Sight(Game.Zone zone, PointF label, float aspect, boolean verified, boole
     Game.Zone confirmed(Sight next,boolean team) {
         if(shirt!=null && next.shirt!=null && shirt.differs(next.shirt.shirt)) return Game.Zone.MISS;
         if (zone==Game.Zone.MISS || next.zone==Game.Zone.MISS || !verified || !next.verified ||
-                crowded || next.crowded || shoulder==null || next.shoulder==null ||
+                crowded || next.crowded || (!team && (multiple || next.multiple)) || shoulder==null || next.shoulder==null ||
                 !(span>0 && next.span>0 && aspect>0 && Math.abs(aspect-next.aspect)<.025) ||
                 (team && (color<0 || color!=next.color)) ||
                 (color>=0 && next.color>=0 && color!=next.color)) return Game.Zone.MISS;

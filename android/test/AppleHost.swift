@@ -159,7 +159,8 @@ struct AppleHost {
             }
         }
         host.host(room)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 48) { print("Host timed out"); exit(1) }
+        let reconnects = Int(ProcessInfo.processInfo.environment["RECONNECTS"] ?? "1") ?? 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(48+3*min(100,max(0,reconnects-1)))) { print("Host timed out"); exit(1) }
         dispatchMain()
     }
 }

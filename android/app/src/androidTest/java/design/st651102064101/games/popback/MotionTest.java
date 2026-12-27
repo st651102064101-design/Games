@@ -19,6 +19,7 @@ public class MotionTest {
         int[] rgb=new int[N];
         try(var model=CoverStream.open(context.getAssets());
             var writer=Files.newBufferedWriter(new File(dir,"result.txt").toPath())) {
+            MonocularCover.Estimate previous=null;
             for(int i=0;i<count;i++) {
                 var file=new File(dir,String.format(java.util.Locale.ROOT,"%04d.png",i));
                 var image=BitmapFactory.decodeFile(file.toString());
@@ -28,6 +29,7 @@ public class MotionTest {
                 image.recycle();
                 long t=System.nanoTime();
                 var result=model.predict(rgb,new float[]{0,1,1,1,0,0,1,0},null);
+                previous=MonocularCover.stabilize(result,previous);
                 long ms=(System.nanoTime()-t)/1000000;
                 boolean hidden=result!=null && result.depth().hides(0,0,2);
                 boolean hit=result!=null && result.depth().intercepted(new float[]{0,0,0,2},new float[]{0,0,0,0});

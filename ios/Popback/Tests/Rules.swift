@@ -466,6 +466,20 @@ struct Rules {
     }
 
     static func main() throws {
+        // One hour of simulated play at 30 updates per second.
+        for n in 0..<80 {
+            let start = Double(n)*45
+            var round = TrainingRound(start:start,weapon:.mini)
+            var shots = 0
+            for f in 0..<1350 {
+                let now = start + Double(f)/30
+                _ = round.tick(now,dodged:true)
+                if round.fire(at:nil,now:now) != nil { shots += 1 }
+                precondition((0...Weapon.mini.capacity).contains(round.ammo))
+            }
+            precondition(shots > Weapon.mini.capacity && round.finished(start+45) && round.hp > 0)
+        }
+        print("PASS: simulated hour, 80 rounds and automatic reloads")
         coverTests()
         interruptedCountdown()
         regression()
@@ -843,7 +857,9 @@ struct Rules {
         crowded.crowded = true
         var near = frame(3.1)
         near.span *= 2
-        for bad in [changed,crowded,near,frame(3.1,.miss),Sight(capturedAt:3.1),frame(3.32)] {
+        var multiple = frame(3.1)
+        multiple.multiple = true
+        for bad in [changed,crowded,multiple,near,frame(3.1,.miss),Sight(capturedAt:3.1),frame(3.32)] {
             shots.tap(frame(3.01),at:3.05)
             precondition(shots.resolve(bad,active:true,now:bad.capturedAt+0.06) == [.miss])
         }
