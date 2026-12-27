@@ -721,6 +721,31 @@ struct RoomSpace {
         let full = angle * 180 / Double.pi
         return full - 360*(full/360).rounded()
     }
+    // The chest centre can itself be covered. Only replace it when both
+    // sides agree on a farther surface, never on a lone background pixel.
+    static func chestDepth(shoulder: CGPoint, span: CGFloat, aspect: CGFloat,
+                           read: (CGFloat, CGFloat) -> Double?) -> Double? {
+        let mid = read(shoulder.x, shoulder.y+span*aspect*0.18)
+        guard span >= 0.055, aspect > 0 else { return mid }
+        var sums = [Double]()
+        for side: CGFloat in [-0.27,0.27] {
+            var depths = [Double]()
+            for dy: CGFloat in [0.08,0.22,0.36] {
+                let x = shoulder.x+side*span, y = shoulder.y+dy*span*aspect
+                if (0...1).contains(x), (0...1).contains(y), let z=read(x,y), z>0.4, z<12 {
+                    depths.append(z)
+                }
+            }
+            guard depths.count==3 else { return mid }
+            let z=depths.sorted()[1]
+            guard depths.allSatisfy({abs($0-z) <= max(0.12,z*0.09)}) else { return mid }
+            sums.append(z)
+        }
+        guard abs(sums[0]-sums[1]) <= max(0.16,min(sums[0],sums[1])*0.12) else { return mid }
+        let torso=(sums[0]+sums[1])/2
+        return mid == nil || blocked(front:mid,torso:torso) ? torso : mid
+    }
+
     static func blocked(front: Double?, torso: Double?) -> Bool {
         guard let front, let torso, torso > 0.4, front > 0 else { return false }
         return front + max(0.32,torso*0.16) < torso

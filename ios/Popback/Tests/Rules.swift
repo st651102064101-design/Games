@@ -426,7 +426,47 @@ struct Rules {
         }
         print("PASS: all weapon cooldowns, sensor gaps and 1000 synthetic target changes")
     }
+    static func coverTests() {
+        for span:CGFloat in [0.08,0.16,0.32] {
+            let shoulder=CGPoint(x:0.5,y:0.5-span*1.6*0.18)
+            func reference(_ left: Double?, _ middle: Double?, _ right: Double?) -> Double? {
+                RoomSpace.chestDepth(shoulder:shoulder,span:span,aspect:1.6) { x,_ in
+                    x<0.49 ? left : x>0.51 ? right : middle
+                }
+            }
+            precondition(RoomSpace.blocked(front:0.5,torso:reference(2,0.5,2.1)))
+            precondition(!RoomSpace.blocked(front:2,torso:reference(2,2,2.1)))
+            precondition(reference(3,0.5,0.5)==0.5 && reference(nil,0.5,2)==0.5)
+            precondition(reference(2,nil,2)==2)
+        }
+        print("PASS: chest cover, clear chest and inconsistent side depths")
+        precondition(CoverDepth.triangle(0.51,0.5,0.49))
+        precondition(!CoverDepth.triangle(0.51,0.5,3))
+        precondition(!CoverDepth.triangle(0,0.5,0.5))
+        for fps in [15,30,60,120] {
+            for z:Float in [0,0.5,3] {
+                var round = TrainingRound(start:0)
+                var stopped = false
+                var previous:Float = 2
+                for i in 0...4*fps {
+                    let now = Double(i)/Double(fps)
+                    if let due = round.impactAt {
+                        let next = Float(max(0,(due-now)*2/TrainingRound.flight))
+                        stopped = stopped || CoverDepth.crossed(z,from:previous,to:next)
+                        previous = next
+                    }
+                    _ = round.tick(now,dodged:stopped)
+                }
+                precondition(round.hp == (z == 0.5 ? 500 : 480))
+            }
+        }
+        precondition(!CoverDepth.crossed(0.5,from:1,to:0.8))
+        precondition(!CoverDepth.crossed(0,from:0.6,to:0.4))
+        print("PASS: cover edges, missing depth, retreating cover and incoming hits at 15-120 Hz")
+    }
+
     static func main() throws {
+        coverTests()
         interruptedCountdown()
         regression()
         sustainedFire()

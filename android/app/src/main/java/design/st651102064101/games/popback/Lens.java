@@ -257,21 +257,8 @@ final class Lens implements AutoCloseable, DisplayManager.DisplayListener {
                 if (sight==null) return;
                 double torso=0;
                 if (sight.shoulder()!=null && dw>0) {
-                    double x=sight.shoulder().x, y=sight.shoulder().y+sight.span()*sight.aspect()*.18;
-                    int ix=(int)(dw*switch(rotation) {case 90-> y; case 180->1-x; case 270->1-y; default->x;});
-                    int iy=(int)(dh*switch(rotation) {case 90-> 1-x; case 180->1-y; case 270->x; default->y;});
-                    if (ix>0 && ix<dw-1 && iy>0 && iy<dh-1) {
-                        int[] values=new int[9];
-                        int count=0;
-                        for (int v0=iy-1; v0<=iy+1; v0++) for (int u0=ix-1; u0<=ix+1; u0++) {
-                            int z=mm[v0*dw+u0]&65535;
-                            if (z>50 && z<12000) values[count++]=z;
-                        }
-                        if (count>=5) {
-                            java.util.Arrays.sort(values,0,count);
-                            torso=values[count/2]*.001;
-                        }
-                    }
+                    torso=CoverDepth.chest(mm,dw,dh,rotation,sight.shoulder().x,sight.shoulder().y,
+                            sight.span(),sight.aspect());
                 }
                 var geometry=new RoomSpace.Frame(pose.x(),pose.y(),pose.z(),pose.yaw(),pose.focal(),
                         pose.north(),pose.front(),torso,pose.tracked());

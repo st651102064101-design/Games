@@ -274,7 +274,9 @@ final class Lens: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             }
             #if !targetEnvironment(simulator)
             if let point = current.shoulder, let depth {
-                pose?.torso = DepthMap.read(depth,x:point.x,y:point.y+current.span*current.aspect*0.18,flip:flip)
+                pose?.torso = RoomSpace.chestDepth(shoulder:point,span:current.span,aspect:current.aspect) { x,y in
+                    DepthMap.read(depth,x:x,y:y,flip:flip)
+                }
             }
             #endif
             let geometry = pose
@@ -361,9 +363,14 @@ private final class WorldFeed: ARSCNView {
 }
 
 enum DepthMap {
+    static func isFloat(_ map: CVPixelBuffer) -> Bool {
+        let format = CVPixelBufferGetPixelFormatType(map)
+        return format == kCVPixelFormatType_DepthFloat32 || format == kCVPixelFormatType_OneComponent32Float
+    }
+
     // Reject holes and isolated edge pixels. Depth is measured along the camera axis.
     static func read(_ map: CVPixelBuffer?, x: CGFloat = 0.5, y: CGFloat = 0.5, flip: Bool = false) -> Double? {
-        guard let map, CVPixelBufferGetPixelFormatType(map) == kCVPixelFormatType_DepthFloat32,
+        guard let map, isFloat(map),
               CVPixelBufferLockBaseAddress(map,.readOnly) == kCVReturnSuccess else { return nil }
         defer { CVPixelBufferUnlockBaseAddress(map,.readOnly) }
         guard let bytes = CVPixelBufferGetBaseAddress(map)?.assumingMemoryBound(to:Float.self) else { return nil }

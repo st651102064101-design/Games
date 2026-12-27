@@ -44,6 +44,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     private let motion = CMMotionManager()
     private var shotStart = SIMD3<Float>.zero
     private var destination = SIMD3<Float>.zero
+    private var intercepted = false
     private var orb: SCNNode?
     private var lastLight = -1.0
     private var arena = SCNNode()
@@ -57,6 +58,9 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     #if targetEnvironment(simulator)
     let view: SCNView = SCNView()
     #else
+    private let cover = RoomCover()
+    private let planes = PlaneCover()
+    private var planeHit = Float.infinity
     let view = ARSCNView(frame: .zero)
     #endif
 
@@ -94,6 +98,15 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
                 if ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) {
                     config.frameSemantics.insert(.sceneDepth)
                 }
+                let combined = config.frameSemantics.union(.personSegmentationWithDepth)
+                if ARWorldTrackingConfiguration.supportsFrameSemantics(combined) {
+                    config.frameSemantics = combined
+                }
+                if config.frameSemantics.contains(.sceneDepth) {
+                    self.scene.rootNode.addChildNode(self.cover.node)
+                } else {
+                    self.view.delegate = self.planes
+                }
                 self.view.session.delegate = self
                 self.view.session.run(config, options: [.resetTracking, .removeExistingAnchors])
             }
@@ -126,6 +139,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         timer?.invalidate()
         timer = nil
         #if !targetEnvironment(simulator)
+        view.delegate = nil
         view.session.delegate = nil
         view.session.pause()
         #endif
@@ -274,12 +288,14 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         }
         if direction != arrow { direction = arrow }
         #if !targetEnvironment(simulator)
-        if hit != nil, let z = DepthMap.read(view.session.currentFrame?.sceneDepth?.depthMap),
-           z + 0.12 < Double(nearest) { return nil }
+        if hit != nil {
+            guard let frame = view.session.currentFrame, RoomCover.fresh(frame),
+                  !RoomCover.blocksAim(frame,depth:nearest) else { return nil }
+        }
         if hit != nil, let query = view.raycastQuery(from:center, allowing:.existingPlaneGeometry, alignment:.any),
            let surface = view.session.raycast(query).first {
             let p = surface.worldTransform.columns.3
-            if simd_distance(eye, SIMD3(p.x,p.y,p.z)) + 0.12 < nearest { return nil }
+            if simd_distance(eye, SIMD3(p.x,p.y,p.z)) + CoverDepth.bias < nearest { return nil }
         }
         #endif
         return hit
@@ -296,9 +312,9 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
                 if dark != light.dark { dark=light.dark }
             }
         }
-        let normal: Bool
-        if let frame=view.session.currentFrame, CACurrentMediaTime()-frame.timestamp<0.3,
-           case .normal = frame.camera.trackingState { normal = true } else { normal = false }
+        let exposure = view.session.currentFrame
+        if phase == .playing && !paused { cover.update(exposure) }
+        let normal = RoomCover.fresh(exposure)
         if tracked != normal { tracked = normal }
         #endif
         if phase == .preparing { place(); return }
@@ -311,12 +327,21 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         let now = time
         guard now >= start else { return }
         let eye = view.pointOfView?.simdWorldPosition ?? destination
-        let dodged = simd_distance(eye, destination) > 0.35
+        #if !targetEnvironment(simulator)
+        if let orb, let due = round.impactAt, !intercepted, let exposure {
+            let f = Float(max(0,min(1,1-(due-now)/TrainingRound.flight)))
+            intercepted = f >= planeHit || RoomCover.intercepted(exposure,from:orb.simdPosition,
+                                                to:shotStart+(destination-shotStart)*f)
+            orb.isHidden = intercepted
+        }
+        #endif
+        let dodged = intercepted || simd_distance(eye, destination) > 0.35
         if let e = round.tick(now, dodged:dodged) { hurtAt = now; feedback(e) }
         if field.hits == 3 && round.loadout.reserve == nil { swap() }
         move(now)
         if let due = round.impactAt, let attacker = round.attacking {
             if orb == nil {
+                intercepted = false
                 let ball = SCNNode(geometry:SCNSphere(radius:0.027))
                 ball.geometry?.firstMaterial?.lightingModel = .constant
                 ball.geometry?.firstMaterial?.diffuse.contents = UIColor.systemOrange
@@ -324,6 +349,9 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
                 shotStart = (muzzle ?? sentries[attacker]).simdWorldPosition
                 feedback(.fire(.guest,.miss))
                 destination = eye
+                #if !targetEnvironment(simulator)
+                planeHit = RoomCover.planeFraction(view.session,from:shotStart,to:destination)
+                #endif
                 scene.rootNode.addChildNode(ball)
                 orb = ball
             }

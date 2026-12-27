@@ -16,7 +16,9 @@ final class Practice {
     private final MainActivity owner;
     private final Blaster blaster;
     private float[] start, end;
-    private float yaw,hitX,hitY;
+    private boolean intercepted;
+    private final float[] previous=new float[4];
+    private float yaw,hitX,hitY,targetDepth;
     private int target = -1;
     private double last, hurt = -10, flash = -10;
     final CombatField field=new CombatField();
@@ -70,6 +72,7 @@ final class Practice {
         overlay.clear();
         yaw = (float)Math.atan2(s.eye()[0]-s.base()[0],s.eye()[2]-s.base()[2]);
         start = end = null;
+        intercepted=false;
         last = s.at();
         target = -1;
     }
@@ -84,6 +87,12 @@ final class Practice {
                 owner.feedback(false,true,round.ammo==0,true);
             }
             return;
+        }
+        // A foreground object can enter between the last HUD draw and touch-down.
+        if (!reload && target>=0) {
+            FloorView.Sample latest=samples.get();
+            if(latest==null || !latest.tracked() || Game.clock()-latest.at()>.28) return;
+            if(latest.obstacle()+CoverDepth.BIAS<targetDepth) target=-1;
         }
         int before=target<0 ? 0:round.health[target];
         if (reload ? !round.reload() : !round.fire(target)) return;
@@ -127,15 +136,15 @@ final class Practice {
         c.drawCircle(x,y,r,paint);
     }
 
-    private void drone(Canvas c,float x,float y,float scale,int index,float heading,float elevation) {
+    private void drone(Canvas c,float x,float y,float scale,int index,float heading,float elevation,boolean covered) {
         c.save();
         c.translate(x,y);
         c.scale(scale,scale);
-        if (round.boss()) {
+        if (!covered && round.boss()) {
             ring(c,0,0,54,2,0x99ff623a);
             ring(c,0,0,58,1,0x77ff924c);
         }
-        if (round.attacking == index) ring(c,0,0,64,3,Hud.ORANGE);
+        if (!covered && round.attacking == index) ring(c,0,0,64,3,Hud.ORANGE);
         blaster.drone(index,x,y,scale,heading,elevation);
         c.restore();
     }
@@ -173,7 +182,15 @@ final class Practice {
         int before = round.hp;
         if (tracked && !paused) {
             if(field.hits==3 && round.reserve==null) exchange();
-            round.advance(Math.min(.1,Math.max(0,now-last)),end != null && distance(end,s.eye()) > .35f);
+            double dt=Math.min(.1,Math.max(0,now-last));
+            if (start!=null && round.impact>0 && !intercepted && s.cover()!=null) {
+                Matrix.multiplyMV(previous,0,s.matrix(),0,projectile,0);
+                float f=(float)Math.min(1,1-(round.impact-round.elapsed-dt)/TrainingRound.FLIGHT);
+                for(int j=0;j<3;j++) projectile[j]=start[j]+(end[j]-start[j])*f;
+                Matrix.multiplyMV(projected,0,s.matrix(),0,projectile,0);
+                intercepted=s.cover().intercepted(previous,projected);
+            }
+            round.advance(dt,intercepted || (end!=null && distance(end,s.eye())>.35f));
         }
         if (counting()) {
             last = now;
@@ -188,6 +205,7 @@ final class Practice {
             // Focal length in logical screen units from the vertical projection row.
             float focal = (float)Math.sqrt(s.matrix()[1]*s.matrix()[1]+s.matrix()[5]*s.matrix()[5]+
                     s.matrix()[9]*s.matrix()[9])*y;
+            blaster.cover=s.cover();
             float nearest = Float.POSITIVE_INFINITY;
             boolean visible = false;
             for (int i=0;i<3;i++) {
@@ -199,10 +217,10 @@ final class Practice {
                 float dx = zoom*x*projected[0]/depth, dy = -zoom*y*projected[1]/depth;
                 float scale = zoom*focal/depth;
                 if (Math.abs(dx) < x && Math.abs(dy) < y) visible = true;
-                if (depth < nearest && depth < s.obstacle()+.12f && Math.hypot(dx,dy) <= .155f*scale*round.size()) {
+                if (depth < nearest && depth <= s.obstacle()+CoverDepth.BIAS && Math.hypot(dx,dy) <= .155f*scale*round.size()) {
                     target = i;
                     hitX = (x+dx/zoom)/w; hitY = (y+dy/zoom)/h;
-                    nearest = depth;
+                    nearest = targetDepth = depth;
                 }
                 float[] p=bots[i];
                 float ex=s.eye()[0]-p[0], ey=s.eye()[1]-p[1], ez=s.eye()[2]-p[2];
@@ -210,7 +228,9 @@ final class Practice {
                 float speed=(round.wave-1)*.22f+.86f+i*.12f+Math.min(.55f,t/75);
                 float heading=yaw-(float)Math.atan2(ex,ez)+.43f+.44f*(float)Math.sin(t*speed+i-1);
                 float elevation=(float)Math.atan2(ey,Math.hypot(ex,ez));
-                drone(c,x+dx,y+dy,scale*.0047f*round.size(),i,heading,elevation);
+                blaster.droneRange(i,depth,zoom);
+                boolean covered=s.cover()!=null && s.cover().hides(projected[0]/depth,projected[1]/depth,depth);
+                drone(c,x+dx,y+dy,scale*.0047f*round.size(),i,heading,elevation,covered);
             }
             if (!visible && !round.intermission() && !round.finished()) label(c,"หันกลับไปทางเป้า",x,h-50,16,Color.WHITE);
             if (round.impact > 0) {
@@ -226,14 +246,17 @@ final class Practice {
                 for (int j=0;j<3;j++) projectile[j] = start[j]+(end[j]-start[j])*f;
                 projectile[3]=1;
                 Matrix.multiplyMV(projected,0,s.matrix(),0,projectile,0);
-                if (projected[3] > .075f) {
+                // Hide while behind cover, but stop the projectile permanently
+                // only when its path actually reaches that surface.
+                if (!intercepted && projected[3] > .075f && (s.cover()==null ||
+                        !s.cover().hides(projected[0]/projected[3],projected[1]/projected[3],projected[3]))) {
                     float px=x+zoom*x*projected[0]/projected[3], py=y-zoom*y*projected[1]/projected[3];
                     float r=Math.min(64,.027f*zoom*focal/projected[3]);
                     fill(0x77ff5800); c.drawCircle(px,py,1.6f*r,paint);
                     fill(Hud.ORANGE); c.drawCircle(px,py,r,paint);
                     fill(Color.WHITE); c.drawCircle(px,py,.58f*r,paint);
                 }
-            } else start=end=null;
+            } else { start=end=null; intercepted=false; }
         }
         last = now;
         blaster.paused=paused;

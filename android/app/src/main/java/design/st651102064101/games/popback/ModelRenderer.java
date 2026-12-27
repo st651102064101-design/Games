@@ -92,15 +92,30 @@ final class ModelRenderer {
             }
         }
         """;
+    private final int coverTexture, rangeLocation, originLocation, uLocation, vLocation, viewportLocation;
+    private CoverDepth uploaded;
     private static final String FRAGMENT="""
         precision mediump float;
         uniform sampler2D fieldKit;
+        uniform sampler2D roomDepth;
+        uniform highp vec3 viewportZoom;
+        uniform highp vec2 originUV,axisU,axisV;
+        uniform highp float rangeM;
+        uniform highp float depthBias;
         uniform float glow;
         varying mediump vec3 N,V,C,L;
         varying highp vec2 texCoord;
         varying mediump float surface;
         uniform mediump int kind;
         void main() {
+            if(rangeM>0.0) {
+                highp vec2 pos=(gl_FragCoord.xy/viewportZoom.xy-0.5)/viewportZoom.z+0.5;
+                highp vec2 st=originUV+pos.x*axisU+pos.y*axisV;
+                highp vec2 mm=texture2D(roomDepth,st).ra;
+                highp float z=dot(floor(mm*255.0+0.5),vec2(0.001,0.256));
+                if(all(greaterThanEqual(st,vec2(0.0))) && all(lessThanEqual(st,vec2(1.0)))
+                        && z>0.05 && z+depthBias<rangeM) discard;
+            }
             vec3 n=normalize(N), v=normalize(V);
             vec3 l=normalize(vec3(-0.52,0.82,0.32));
             vec3 rim=normalize(vec3(0.63,0.37,-0.75));
@@ -192,6 +207,26 @@ final class ModelRenderer {
         if (ok[0]==0) throw new IllegalStateException(glGetProgramInfoLog(program));
         glUseProgram(program);
         for (int i=0;i<inputs.length;i++) glEnableVertexAttribArray(i);
+        rangeLocation=glGetUniformLocation(program,"rangeM");
+        originLocation=glGetUniformLocation(program,"originUV");
+        uLocation=glGetUniformLocation(program,"axisU");
+        vLocation=glGetUniformLocation(program,"axisV");
+        viewportLocation=glGetUniformLocation(program,"viewportZoom");
+        glUniform1f(glGetUniformLocation(program,"depthBias"),CoverDepth.BIAS);
+        glUniform1i(glGetUniformLocation(program,"roomDepth"),6);
+        int[] names=new int[1];
+        glGenTextures(1,names,0);
+        coverTexture=names[0];
+        glActiveTexture(GL_TEXTURE6);
+        glBindTexture(GL_TEXTURE_2D,coverTexture);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+        // Keep the sampler complete even in previews and non-depth sessions.
+        glTexImage2D(GL_TEXTURE_2D,0,GL_LUMINANCE_ALPHA,1,1,0,GL_LUMINANCE_ALPHA,
+                     GL_UNSIGNED_BYTE,ByteBuffer.allocateDirect(2));
+        glActiveTexture(GL_TEXTURE0);
         uProjection=glGetUniformLocation(program,"projection");
         uModel=glGetUniformLocation(program,"model");
         uJoint=glGetUniformLocation(program,"joint");
@@ -287,7 +322,34 @@ final class ModelRenderer {
         float half=.0195093f, width=half*f.width()/f.height();
         Matrix.frustumM(projection,0,-width,width,-half,half,.04f,30);
         glUniformMatrix4fv(uProjection,1,false,projection,0);
-        for (int i=0;i<9;i+=3) if (f.bots()[i+2]>0) aircraft(f,i);
+        CoverDepth cover=f.cover();
+        if(cover!=null && f.bots()[18]>0) {
+            if(uploaded!=cover) {
+                glActiveTexture(GL_TEXTURE6);
+                glBindTexture(GL_TEXTURE_2D,coverTexture);
+                glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+                if(uploaded==null || uploaded.width()!=cover.width() || uploaded.height()!=cover.height()) {
+                    glTexImage2D(GL_TEXTURE_2D,0,GL_LUMINANCE_ALPHA,cover.width(),cover.height(),0,
+                                 GL_LUMINANCE_ALPHA,GL_UNSIGNED_BYTE,cover.mm());
+                } else {
+                    glTexSubImage2D(GL_TEXTURE_2D,0,0,0,cover.width(),cover.height(),
+                                    GL_LUMINANCE_ALPHA,GL_UNSIGNED_BYTE,cover.mm());
+                }
+                glPixelStorei(GL_UNPACK_ALIGNMENT,4);
+                glActiveTexture(GL_TEXTURE0);
+                float[] uv=cover.uv();
+                glUniform2f(originLocation,uv[0],uv[1]);
+                glUniform2f(uLocation,uv[2]-uv[0],uv[3]-uv[1]);
+                glUniform2f(vLocation,uv[4]-uv[0],uv[5]-uv[1]);
+                uploaded=cover;
+            }
+            glUniform3f(viewportLocation,f.pixelsX(),f.pixelsY(),f.bots()[18]);
+        }
+        for (int i=0;i<9;i+=3) if (f.bots()[i+2]>0) {
+            glUniform1f(rangeLocation,cover==null ? 0 : f.bots()[15+i/3]);
+            aircraft(f,i);
+        }
+        glUniform1f(rangeLocation,0);
         glClear(GL_DEPTH_BUFFER_BIT);
         Game.Weapon item=f.weapon();
         boolean rifle=item.rifle(), lob=item.lob();

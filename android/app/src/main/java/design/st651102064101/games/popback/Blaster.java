@@ -30,7 +30,8 @@ final class Blaster implements TextureView.SurfaceTextureListener {
     final Sight.Gait gait=new Sight.Gait();
     boolean paused,sprint;
     int inspect;
-    private final float[] bots=new float[15];
+    private final float[] bots=new float[19];
+    CoverDepth cover;
     private boolean queued;
     private int slowFrames;
     private double lastDraw;
@@ -43,7 +44,7 @@ final class Blaster implements TextureView.SurfaceTextureListener {
     };
     private Frame newest;
     record Frame(Game.Weapon weapon, int ammo, double now, double kick, double reload, float aim,
-                 float width, float height, float[] bots, int pixelsX, int pixelsY,
+                 float width, float height, float[] bots, CoverDepth cover, int pixelsX, int pixelsY,
                  int generation, boolean walking, boolean aimed, boolean paused, boolean reduced, int inspect, boolean sprint) {}
 
     Blaster(Resources res) { resources=res; }
@@ -102,6 +103,11 @@ final class Blaster implements TextureView.SurfaceTextureListener {
         if (charging && !weapon.lob()) reload=now;
     }
 
+    void droneRange(int index,float depth,float zoom) {
+        bots[15+index]=depth;
+        bots[18]=zoom;
+    }
+
     void drone(int index, float x, float y, float scale) {
         drone(index,x,y,scale,.43f,0);
     }
@@ -125,13 +131,14 @@ final class Blaster implements TextureView.SurfaceTextureListener {
         last=now;
         if (worker!=null && layer.isAvailable()) {
             checkFrameBudget(now);
-            newest=new Frame(weapon,ammo,now,now-kick,now-reload,aim,w,h,bots.clone(),layer.getWidth(),layer.getHeight(),
+            newest=new Frame(weapon,ammo,now,now-kick,now-reload,aim,w,h,bots.clone(),cover,layer.getWidth(),layer.getHeight(),
                     generation,walking,aimed,paused,!android.animation.ValueAnimator.areAnimatorsEnabled(),inspect,sprint);
             if (!queued) {
                 queued=true;
                 worker.post(this::render);
             }
         }
+        cover=null;
         java.util.Arrays.fill(bots,0);
     }
 

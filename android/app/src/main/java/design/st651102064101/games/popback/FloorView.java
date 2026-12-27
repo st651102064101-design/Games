@@ -20,7 +20,7 @@ import java.nio.FloatBuffer;
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
-// Keep camera pixels on the external texture. Only poses and projection data go to the HUD.
+// Keep RGB camera pixels on the external texture. Practice receives optical depth and pose.
 final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private static final float[] QUAD = {-1,-1,1,-1,-1,1,1,1};
     private static final int EXTERNAL = GLES11Ext.GL_TEXTURE_EXTERNAL_OES;
@@ -41,7 +41,12 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
     volatile float zoom = 1;
     private int zoomUniform;
     record Sample(double at, boolean tracked, float[] eye, float[] matrix, float[] base,
-                  boolean anchored, float obstacle, SurfaceMarks.Surface surface) {}
+                  boolean anchored, float obstacle, SurfaceMarks.Surface surface,CoverDepth cover) {
+        Sample(double at,boolean tracked,float[] eye,float[] matrix,float[] base,boolean anchored,
+               float obstacle,SurfaceMarks.Surface surface) {
+            this(at,tracked,eye,matrix,base,anchored,obstacle,surface,null);
+        }
+    }
 
     FloorView(MainActivity owner, Session session) { this(owner,session,null); }
 
@@ -194,8 +199,17 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
             if (exposure==frame.getTimestamp() || (duel!=null && !duel.available())) return;
             exposure=frame.getTimestamp();
             try (android.media.Image depth = acquireDepth(frame)) {
-                float surface=Lens.depth(depth,.5,.5);
-                latest = sample(frame,surface);
+                float surface=duel!=null ? Lens.depth(depth,.5,.5) : 0;
+                CoverDepth cover=null;
+                if (duel==null && depth!=null) {
+                    var plane=depth.getPlanes()[0];
+                    cover=CoverDepth.copy(depth.getWidth(),depth.getHeight(),plane.getBuffer(),
+                            plane.getRowStride(),plane.getPixelStride(),tex);
+                    // Same nearest texel under the reticle as the fragment shader, even
+                    // with a cropped or rotated camera preview.
+                    surface=cover.metres(0,0);
+                }
+                latest = sample(frame,surface,cover);
                 if (duel != null) {
                     try (android.media.Image image=frame.acquireCameraImage()) {
                         Camera camera=frame.getCamera();
@@ -236,7 +250,7 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
         return new float[]{eye[0]-2*back[0],eye[1]-2*back[1]-.95f,eye[2]-2*back[2]};
     }
 
-    private Sample sample(Frame frame,float surface) {
+    private Sample sample(Frame frame,float surface,CoverDepth cover) {
         Camera camera = frame.getCamera();
         float[] eye = camera.getPose().getTranslation();
         float[] view = new float[16], projection = new float[16], matrix = new float[16];
@@ -277,6 +291,6 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
             }
             obstacle=Math.min(surface,obstacle);
         }
-        return new Sample(Game.clock(),tracked,eye,matrix,base,anchor!=null,obstacle,mark);
+        return new Sample(Game.clock(),tracked,eye,matrix,base,anchor!=null,obstacle,mark,cover);
     }
 }

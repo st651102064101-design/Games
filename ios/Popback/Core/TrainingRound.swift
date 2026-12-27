@@ -121,3 +121,16 @@ struct TrainingRound {
         return .fire(.host, .torso)
     }
 }
+
+// Optical-axis distances in metres. Reject missing depth and jumps between
+// foreground and background rather than stretching a triangle across the gap.
+enum CoverDepth {
+    static let bias: Float = 0.04
+    static func triangle(_ a: Float, _ b: Float, _ c: Float) -> Bool {
+        let near = min(a,b,c)
+        return near > 0.05 && max(a,b,c)-near < max(0.09,near*0.09)
+    }
+    static func crossed(_ surface: Float, from: Float, to: Float) -> Bool {
+        surface > 0.05 && surface <= max(from,to) + 0.025 && surface >= min(from,to) - 0.025
+    }
+}
