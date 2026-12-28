@@ -340,6 +340,16 @@ final class Sidearm {
         ModelRenderer.rotate(world,root[3],root[4],root[5]);
     }
 
+    private void applyBank(float angle) {
+        // Prepend a camera-space Z rotation, including the model translation.
+        float c=(float)Math.cos(angle), s=(float)Math.sin(angle);
+        for(int col=0;col<16;col+=4) {
+            float x=world[col], y=world[col+1];
+            world[col]=c*x-s*y;
+            world[col+1]=s*x+c*y;
+        }
+    }
+
     // The display is mounted to the moving slide. The flash follows the barrel.
     private void transform(float[] out,int j) {
         int i=8*j;
@@ -355,6 +365,7 @@ final class Sidearm {
 
     void draw(Blaster.Frame f,float[] projection,float[] panel) {
         update(f);
+        applyBank(f.bank());
         glUseProgram(program);
         glUniformMatrix4fv(uProjection,1,false,projection,0);
         glUniformMatrix4fv(uModel,1,false,world,0);

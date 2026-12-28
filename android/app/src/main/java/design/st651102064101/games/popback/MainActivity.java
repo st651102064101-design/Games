@@ -681,6 +681,15 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         boolean fresh=(android.os.SystemClock.elapsedRealtimeNanos()-event.timestamp)<250_000_000L;
         hud.blaster.gait.sample(x,y,z,stamp,fresh && hud.canPause());
         if (fresh) {
+            // Android reports upward acceleration. Convert it to downward/right
+            // and upward components in the current landscape orientation.
+            int rotation=getWindowManager().getDefaultDisplay().getRotation();
+            switch (rotation) {
+                case android.view.Surface.ROTATION_90 -> hud.blaster.sampleBank(-y,-x,stamp);
+                case android.view.Surface.ROTATION_180 -> hud.blaster.sampleBank(x,-y,stamp);
+                case android.view.Surface.ROTATION_270 -> hud.blaster.sampleBank(y,x,stamp);
+                default -> hud.blaster.sampleBank(-x,y,stamp);
+            }
             if(hud.practice!=null) hud.practice.field.lower(z);
             else hud.field.lower(z);
             boolean paused=hud.practice!=null ? hud.practice.paused : hud.game!=null && hud.game.paused;

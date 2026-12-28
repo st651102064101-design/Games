@@ -297,6 +297,7 @@ final class Match: ObservableObject {
     private var grip = Grip()
     private var tilt = TiltPause()
     var gait = Gait()
+    var weaponBankAngle = WeaponBankAngle()
     private let compass = CompassAccess()
     private var history=TargetHistory()
     private var space = RoomSpace()
@@ -409,6 +410,9 @@ final class Match: ObservableObject {
                 self.grip.sample(x:a.x,y:a.y,z:a.z,at:self.clock-age)
                 self.updateGrip()
                 guard age<0.25 else { return }
+                // In landscape the long axis is screen-up. Its gravity sign
+                // selects the handset orientation without a display rotation callback.
+                self.weaponBankAngle.sample(landscapeX:a.x,y:a.y,at:data.timestamp)
                 let active=self.game.phase == .live && self.game.scanning == nil && self.game.bothAlive &&
                     !self.recovering && self.cameraReady && self.link.online && UIApplication.shared.applicationState == .active
                 guard !self.isDrillCamera else { return }
@@ -604,6 +608,7 @@ final class Match: ObservableObject {
         timer?.invalidate()
         timer = nil
         motion.stopAccelerometerUpdates()
+        weaponBankAngle = WeaponBankAngle()
         motion.stopDeviceMotionUpdates()
         history=TargetHistory()
         space = RoomSpace()

@@ -277,7 +277,7 @@ private struct Arena: View {
                     Blaster(ammo:me.ammo,event:match.effect,stamp:match.effectTime,side:match.side,
                             reducedMotion:reduced,carbine:match.weapon.long,aiming:match.aiming || game.paused,
                             weapon:match.weapon,walking:match.gait.moving(ProcessInfo.processInfo.systemUptime),
-                            paused:game.paused,time:tick.date.timeIntervalSinceReferenceDate).id(match.weapon)
+                            paused:game.paused,deviceRoll:match.weaponBankAngle.roll(at:ProcessInfo.processInfo.systemUptime),time:tick.date.timeIntervalSinceReferenceDate).id(match.weapon)
                 }.ignoresSafeArea().allowsHitTesting(false)
                 TimelineView(.animation(minimumInterval:1.0/30)) { _ in
                     if game.phase == .countdown {

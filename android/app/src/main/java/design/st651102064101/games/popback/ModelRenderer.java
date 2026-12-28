@@ -387,6 +387,7 @@ final class ModelRenderer {
         float[] p=motion.values;
         float aim=motion.sight,hip=1-aim;
         Matrix.setIdentityM(model,0);
+        Matrix.rotateM(model,0,(float)Math.toDegrees(f.bank()),0,0,1);
         if (lob) {
             Matrix.translateM(model,0,.29f,-.24f,-1.41f);
             rotate(model,0,.18f,-.22f);

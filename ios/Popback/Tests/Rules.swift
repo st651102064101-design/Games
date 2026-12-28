@@ -200,6 +200,21 @@ struct Rules {
         precondition(Weapon.shotgun.ammoBand(1)==0 && Weapon.compact.ammoBand(7)==3)
         print("PASS: ammo colours scale with magazine capacity")
         let size=CGSize(width:720,height:360)
+        var bank = WeaponBankAngle()
+        for i in 0..<14 { bank.sample(right:0.5,up:0.866,at:Double(i)*0.05) }
+        precondition(bank.roll(at:0.65) < -0.35)
+        for i in 14..<28 { bank.sample(right:-0.5,up:0.866,at:Double(i)*0.05) }
+        precondition(bank.roll(at:1.35) > 0.35)
+        for i in 28..<42 { bank.sample(right:0.04,up:0.1,at:Double(i)*0.05) }
+        precondition(abs(bank.roll(at:2.05)) < 0.01 && bank.roll(at:3) == 0)
+        var landscapeLeft = WeaponBankAngle(), landscapeRight = WeaponBankAngle()
+        for i in 0..<14 {
+            let time = Double(i)*0.05
+            landscapeLeft.sample(landscapeX:0.866,y:0.5,at:time)
+            landscapeRight.sample(landscapeX:-0.866,y:-0.5,at:time)
+        }
+        precondition(landscapeLeft.roll(at:0.65) < -0.35)
+        precondition(landscapeLeft.roll(at:0.65) == landscapeRight.roll(at:0.65))
         let hud=ControlLayout()
         for key in ControlLayout.Key.allCases {
             let home=hud.center(key,in:size)

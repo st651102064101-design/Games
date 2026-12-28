@@ -45,9 +45,25 @@ final class Blaster implements TextureView.SurfaceTextureListener {
         if (reducedResolution && (r-l!=oldR-oldL || b-t!=oldB-oldT)) fitSurface(r-l,b-t);
     };
     private Frame newest;
+    private double bank = 0, bankSample = Double.NEGATIVE_INFINITY;
+
+    void sampleBank(double right,double up,double stamp) {
+        if (stamp <= bankSample || !Double.isFinite(right) || !Double.isFinite(up)) return;
+        double dt=Math.min(.1,stamp-bankSample);
+        bankSample=stamp;
+        double strength=Math.max(0,Math.min(1,(Math.hypot(right,up)-.22)/.33));
+        double lean=Math.max(-.48,Math.min(.48,-Math.atan2(right,Math.max(.12,up))*.75));
+        bank+=(lean*strength-bank)*(1-Math.exp(-dt*13));
+    }
+
+    float bankAt(double stamp) {
+        return stamp-bankSample<.28 ? (float)bank : 0;
+    }
     record Frame(Game.Weapon weapon, int ammo, double now, double kick, double reload, float aim,
                  float width, float height, float[] bots, CoverDepth cover, int pixelsX, int pixelsY,
-                 int generation, boolean walking, boolean aimed, boolean paused, boolean reduced, int inspect, boolean sprint) {}
+                 int generation, boolean walking, boolean aimed, boolean paused, boolean reduced, int inspect, boolean sprint, float deviceRoll) {
+        float bank() { return paused || reduced ? 0 : deviceRoll*(aimed ? .55f : 1); }
+    }
 
     Blaster(Resources res) { resources=res; }
 
@@ -134,7 +150,8 @@ final class Blaster implements TextureView.SurfaceTextureListener {
         if (worker!=null && layer.isAvailable()) {
             checkFrameBudget(now);
             newest=new Frame(weapon,ammo,now,now-kick,now-reload,aim,w,h,bots.clone(),cover,layer.getWidth(),layer.getHeight(),
-                    generation,walking,aimed,paused,!android.animation.ValueAnimator.areAnimatorsEnabled(),inspect,sprint);
+                    generation,walking,aimed,paused,!android.animation.ValueAnimator.areAnimatorsEnabled(),inspect,sprint,
+                    bankAt(android.os.SystemClock.elapsedRealtimeNanos()/1e9));
             if (!queued) {
                 queued=true;
                 worker.post(this::render);

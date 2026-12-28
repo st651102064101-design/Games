@@ -49,6 +49,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     private var running = false
     private var tilt = TiltPause()
     var gait = Gait()
+    var weaponBankAngle = WeaponBankAngle()
     private let motion = CMMotionManager()
     private var shotStart = SIMD3<Float>.zero
     private var destination = SIMD3<Float>.zero
@@ -138,6 +139,9 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
             self.field.lower(-a.z)
             let active=self.phase == .playing && self.time>=self.start && UIApplication.shared.applicationState == .active
             guard ProcessInfo.processInfo.systemUptime-data.timestamp<0.25 else { return }
+            // In landscape the long axis is screen-up. Its gravity sign
+            // selects the handset orientation without a display rotation callback.
+            self.weaponBankAngle.sample(landscapeX:a.x,y:a.y,at:data.timestamp)
             let live=active && !self.paused
             self.gait.sample(x:a.x,y:a.y,z:a.z,at:data.timestamp,live:live)
             if self.tilt.lift(x:a.x,y:a.y,z:a.z,at:data.timestamp,paused:self.paused,enabled:active) {
@@ -155,6 +159,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         silence()
         running = false
         motion.stopAccelerometerUpdates()
+        weaponBankAngle = WeaponBankAngle()
         tilt = TiltPause()
         timer?.invalidate()
         timer = nil
@@ -565,7 +570,7 @@ struct Training: View {
                     Blaster(ammo:deck.round.ammo,event:deck.lastEffect,stamp:deck.stamp,side:.host,
                             reducedMotion:reduced,carbine:match.weapon.long,aiming:match.aiming || deck.paused,
                             weapon:match.weapon,walking:deck.gait.moving(ProcessInfo.processInfo.systemUptime),
-                            paused:deck.paused,time:tick.date.timeIntervalSinceReferenceDate).id(match.weapon)
+                            paused:deck.paused,deviceRoll:deck.weaponBankAngle.roll(at:ProcessInfo.processInfo.systemUptime),time:tick.date.timeIntervalSinceReferenceDate).id(match.weapon)
                 }.ignoresSafeArea().allowsHitTesting(false)
                 // The wave badge and controls share one full camera viewport.
                 // TimelineView otherwise stacks the two flexible views vertically.

@@ -15,6 +15,7 @@ struct Blaster: UIViewRepresentable {
     var inspect=0
     var sprint=false
     var paused=false
+    var deviceRoll: Float = 0
     var time:Double=0
 
     // Two simulators share a GPU. Leave time for the camera sample after a tap.
@@ -30,6 +31,7 @@ struct Blaster: UIViewRepresentable {
         let scene = SCNScene()
         let camera = SCNNode()
         let rack = SCNNode()
+        let bank = SCNNode()
         var lastEvent: Double = 0
         #if canImport(UIKit)
         private var lastFrame:Double?
@@ -201,12 +203,13 @@ struct Blaster: UIViewRepresentable {
             camera.camera?.projectionDirection = .vertical
             camera.camera?.zNear = 0.04
             base.addChildNode(camera)
-            base.addChildNode(rack)
+            base.addChildNode(bank)
+            bank.addChildNode(rack)
             if weapon.rigged {
                 let pistol=Sidearm(compact:weapon == .compact,rotary:weapon == .mini)
                 sidearm=pistol
                 segments=pistol.segments
-                base.addChildNode(pistol.root)
+                bank.addChildNode(pistol.root)
             } else {
                 makeLongGunOrGrenade(carbine,kitOnly:kitOnly)
             }
@@ -616,6 +619,10 @@ struct Blaster: UIViewRepresentable {
         SCNTransaction.begin()
         SCNTransaction.disableActions=true
         rig.scene.isPaused=paused
+        // Rotate about the optical axis. The rig, muzzle and ammo counter bank
+        // together, while the camera and projectiles already in flight stay put.
+        let strength: Float = aiming ? 0.55 : 1
+        rig.bank.simdEulerAngles.z = paused || reducedMotion ? 0 : deviceRoll*strength
         if let pistol=rig.sidearm {
             pistol.update(now:time,walking:walking,aimed:aiming,paused:paused,
                           reduced:reducedMotion,shot:shot,reload:reload,duration:weapon.reload,inspect:inspect,sprint:sprint)

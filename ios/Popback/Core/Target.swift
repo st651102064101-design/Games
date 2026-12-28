@@ -805,3 +805,28 @@ struct RoomSpace {
         return own
     }
 }
+
+// Screen-space gravity counterforce. Ignore roll when the screen is nearly flat.
+struct WeaponBankAngle {
+    private var angle: Double = 0
+    private var landscapeSign = -1.0
+    private var time = -Double.infinity
+    mutating func sample(landscapeX x: Double, y: Double, at now: Double) {
+        if abs(x) > 0.3 { landscapeSign = x > 0 ? 1 : -1 }
+        sample(right:landscapeSign*y,up:landscapeSign*x,at:now)
+    }
+
+    mutating func sample(right: Double, up: Double, at now: Double) {
+        guard now > time, right.isFinite, up.isFinite else { return }
+        let dt = min(0.1,now-time)
+        time = now
+        let strength = max(0,min(1,(hypot(right,up)-0.22)/0.33))
+        let lean = max(-0.48,min(0.48,-atan2(right,max(0.12,up))*0.75))
+        angle += (lean*strength-angle)*(1-exp(-dt*13))
+    }
+
+    func roll(at now: Double) -> Float {
+        guard now-time < 0.28 else { return 0 }
+        return Float(angle)
+    }
+}

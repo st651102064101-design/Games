@@ -13,6 +13,18 @@ import static org.junit.Assert.*;
 import static org.junit.Assume.assumeTrue;
 
 public class TrainingTest {
+    @Test public void weaponFollowsScreenRoll() {
+        var context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        var blaster=new Blaster(context.getResources());
+        for (int i=0;i<14;i++) blaster.sampleBank(.5,.866,i*.05);
+        assertTrue(blaster.bankAt(.65)<-.35f);
+        for (int i=14;i<28;i++) blaster.sampleBank(-.5,.866,i*.05);
+        assertTrue(blaster.bankAt(1.35)>.35f);
+        for (int i=28;i<42;i++) blaster.sampleBank(.04,.1,i*.05);
+        assertEquals(0,blaster.bankAt(2.05),.01f);
+        assertEquals(0,blaster.bankAt(3),0);
+    }
+
     @Test public void directionalFlight() {
         assertTrue(MainActivity.channel(1,-90,false) > 10*MainActivity.channel(1,-90,true));
         assertTrue(MainActivity.channel(1,90,true) > 10*MainActivity.channel(1,90,false));
