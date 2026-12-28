@@ -17,7 +17,9 @@ struct PracticeClock {
 
 // A drone can be shot down during approach. Once fired, its projectile is independent.
 struct TrainingRound {
-    static let length = 45.0
+    static let length = 180.0
+    static let bossWave = 5
+    static let slots = 6
     static let flight = 0.65
     private var player = Player()
     private(set) var score = 0
@@ -34,18 +36,20 @@ struct TrainingRound {
     private(set) var attacking: Int?
     private(set) var launchAt = 0.0
     private(set) var impactAt: Double?
-    private(set) var health = [50,50,50]
+    private(set) var health = [50,50,50,0,0,0]
+    private(set) var heading: Float
     private var cursor = 0
     private(set) var wave = 1
     private var nextWave: Double?
-    var boss: Bool { wave == 3 }
+    var boss: Bool { wave == Self.bossWave }
     var cleared: Bool { boss && health[1] == 0 }
-    var maxHealth: Int { boss ? 200 : (wave == 2 ? 75 : 50) }
+    var maxHealth: Int { boss ? 325 : 50 + (wave-1)*15 }
     var size: Float { boss ? 1.65 : 1 }
-    var windup: Double { boss ? 0.82 : (wave == 2 ? 0.97 : 1.1) }
+    var windup: Double { boss ? 0.82 : 1.1 - Double(wave-1)*0.08 }
     var intermission: Bool { nextWave != nil }
 
-    init(start: Double, weapon: Weapon = .pistol) {
+    init(start: Double, weapon: Weapon = .pistol, heading: Float = .random(in: -0.2...0.2)) {
+        self.heading = heading
         player = Player(weapon:weapon,ammo:weapon.capacity)
         self.start = start
         until = start + Self.length
@@ -61,6 +65,18 @@ struct TrainingRound {
         return Float(x*x*(3-2*x))
     }
 
+    // Orbit around the starting position in room coordinates. Turning only changes the camera.
+    func offset(_ i: Int, elapsed: Float, approach: Float) -> SIMD3<Float> {
+        let lane = Float(i - 1)
+        let angle = heading + lane * 2 * .pi / Float(wave + 2)
+        let swing = 0.12 * sin(elapsed * 0.85 + lane)
+        let radius = (boss ? 3.15 : 2.5 + 0.16 * Float(i % 3)) +
+            0.28 * sin(elapsed * 0.74 + lane) - 0.70 * approach
+        return SIMD3(sin(angle+swing)*radius,
+                     0.24*sin(lane) + 0.15*sin(elapsed*1.3+lane),
+                     -cos(angle+swing)*radius)
+    }
+
     mutating func tick(_ t: Double, dodged: Bool = false) -> Effect? {
         guard t >= start, !finished(t) else { return nil }
         player.advance(t)
@@ -68,7 +84,8 @@ struct TrainingRound {
         if let due = nextWave, t >= due, impactAt == nil {
             nextWave = nil
             wave += 1
-            health = boss ? [0,maxHealth,0] : [maxHealth,maxHealth,maxHealth]
+            heading = .random(in: 0..<(2 * .pi))
+            health = (0..<Self.slots).map { (boss ? $0 == 1 : $0 < wave + 2) ? maxHealth : 0 }
             nextAttack = t + 1
             cursor = 1
         }
@@ -132,5 +149,17 @@ enum CoverDepth {
     }
     static func crossed(_ surface: Float, from: Float, to: Float) -> Bool {
         surface > 0.05 && surface <= max(from,to) + 0.025 && surface >= min(from,to) - 0.025
+    }
+}
+
+// Heading in camera-relative degrees. A rear source is quieter; pan is
+// projected onto both headphone channels without moving the local weapon.
+enum ShotDirection {
+    static func screen(_ x: Double) -> Double { max(-65,min(65,(x-0.5)*130)) }
+    static func pan(_ bearing: Double?) -> Float {
+        Float(max(-0.92,min(0.92,1.28*sin((bearing ?? 0) * .pi / 180))))
+    }
+    static func gain(_ bearing: Double?) -> Float {
+        Float(1 - 0.4*max(0,-cos((bearing ?? 0) * .pi / 180)))
     }
 }

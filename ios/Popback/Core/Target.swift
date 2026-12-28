@@ -479,8 +479,8 @@ struct ControlLayout {
     }
     func center(_ key:Key, in size:CGSize, drag:CGSize = .zero) -> CGPoint {
         let x: CGFloat
-        switch key { case .aim: x=81; case .reload: x=155; case .fire: x=size.width-88 }
-        let home=CGPoint(x:x,y:size.height-min(155,max(98,size.height*0.30)))
+        switch key { case .aim: x=81; case .reload: x=size.width-88; case .fire: x=size.width-88 }
+        let home=CGPoint(x:x,y:size.height-min(155,max(98,size.height*0.30)) - (key == .reload ? 79 : 0))
         let r=key.radius
         return CGPoint(x:max(r+6,min(size.width-r-6,home.x+drag.width)),
                        y:max(r+61,min(size.height-r-6,home.y+drag.height)))
@@ -491,9 +491,9 @@ struct ControlLayout {
 
 enum DroneOrigin {
     static func position(eye:SIMD3<Float>,forward:SIMD3<Float>) -> SIMD3<Float>? {
-        // Drones orbit 95 cm above the local origin, 2 m ahead of the eye.
+        // Anchor the flight ring at the eye position when the round begins.
         guard hypot(forward.x,forward.z)>0.35 else { return nil }
-        return eye + forward*2 - SIMD3<Float>(0,0.95,0)
+        return eye
     }
 }
 

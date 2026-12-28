@@ -444,7 +444,7 @@ final class Hud extends FrameLayout {
         float thumbY=h-Math.min(155,Math.max(98,h*.30f));
         place(fire, w-94, thumbY, 88, 88, 22);
         place(aim, 86, thumbY, 76, 76, 20);
-        place(refill, 163, thumbY, 52, 52, 24);
+        place(refill, w-94, Math.max(87,thumbY-79), 52, 52, 24);
         style(close, "×", GLASS, WHITE, true);
     }
 

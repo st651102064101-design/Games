@@ -255,7 +255,7 @@ final class FloorView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     static float[] origin(float[] eye,float[] back) {
         if(Math.hypot(back[0],back[2])<=.35) return null;
-        return new float[]{eye[0]-2*back[0],eye[1]-2*back[1]-.95f,eye[2]-2*back[2]};
+        return eye.clone();
     }
 
     private Sample sample(Frame frame,float surface,CoverDepth cover) {

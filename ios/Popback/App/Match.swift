@@ -39,16 +39,16 @@ private final class WeaponAudio {
     // A muted game must never start an audio session just to stop it.
     func prepare() { queue.async { [weak self] in _ = self?.bank } }
 
-    func play(_ gun:Weapon, reloading:Bool = false, volume:Float,remote:Bool=false,preview:Bool=false) {
+    func play(_ gun:Weapon, reloading:Bool = false, volume:Float,remote:Bool=false,preview:Bool=false,bearing:Double?=nil) {
         queue.async { [weak self] in
-            self?.bank.play(gun,reloading:reloading,volume:volume,remote:remote,preview:preview)
+            self?.bank.play(gun,reloading:reloading,volume:volume,remote:remote,preview:preview,bearing:bearing)
         }
     }
 
     func release() { queue.async { [weak self] in self?.loaded?.release() } }
 
-    func impact(received:Bool) {
-        queue.async { [weak self] in self?.bank.impact(received:received) }
+    func impact(received:Bool,bearing:Double?=nil) {
+        queue.async { [weak self] in self?.bank.impact(received:received,bearing:bearing) }
     }
 
     func rotors(_ cues: [RotorMix?], takeoff: Bool) {
@@ -81,6 +81,7 @@ private final class WeaponBank {
     private var deadlines=[DispatchWorkItem?](repeating:nil,count:2)
     private var looping=[false,false]
     private var level:[Float]=[0,0]
+    private var motorBearing: [Double?] = [nil,nil]
     private var clips = [String:AVAudioPCMBuffer]()
     private var variant = [String:Int]()
     private var cursor = 0
@@ -134,9 +135,9 @@ private final class WeaponBank {
         engine.pause()
     }
 
-    func impact(received:Bool) {
+    func impact(received:Bool,bearing:Double?=nil) {
         schedule(received ? "hurt" : "tag", voice:voices[Self.shotCount + (received ? 2 : 1)],
-                 volume:received ? 0.93 : 0.65)
+                 volume:received ? 0.93 : 0.65,bearing:bearing)
     }
 
     func release(_ i:Int=0) {
@@ -149,21 +150,26 @@ private final class WeaponBank {
         if sustained {
             let voice=voices[Self.shotCount+3+i]
             voice.stop()
-            schedule("brake",voice:voice,volume:level[i])
+            schedule("brake",voice:voice,volume:level[i],bearing:motorBearing[i])
         }
     }
 
-    private func spin(_ i:Int,_ volume:Float,_ preview:Bool) {
+    private func spin(_ i:Int,_ volume:Float,_ preview:Bool,_ bearing:Double?) {
         let voice=voices[Self.shotCount+3+i]
         level[i]=volume
+        motorBearing[i] = bearing
+        if deadlines[i] != nil {
+            voice.pan = ShotDirection.pan(bearing)
+            voice.volume = volume * ShotDirection.gain(bearing)
+        }
         if deadlines[i] == nil {
-            schedule("spin",voice:voice,volume:volume)
+            schedule("spin",voice:voice,volume:volume,bearing:bearing)
             if preview, let loop=clips["burst"] {
                 voice.scheduleBuffer(loop,at:nil,options:.loops)
                 looping[i]=true
             }
         } else if !looping[i] {
-            schedule("burst",voice:voice,volume:volume,loop:true)
+            schedule("burst",voice:voice,volume:volume,loop:true,bearing:bearing)
             looping[i]=true
         }
         deadlines[i]?.cancel()
@@ -172,29 +178,30 @@ private final class WeaponBank {
         queue.asyncAfter(deadline:.now()+(preview ? 0.87:0.13),execute:job)
     }
 
-    func play(_ gun:Weapon, reloading:Bool, volume:Float,remote:Bool,preview:Bool) {
+    func play(_ gun:Weapon, reloading:Bool, volume:Float,remote:Bool,preview:Bool,bearing:Double?) {
         if gun.lob && reloading { return }
         let i=remote ? 1:0
         if gun == .mini && !reloading && clips["burst"] != nil {
-            spin(i,volume,preview)
+            spin(i,volume,preview,bearing)
             return
         }
         release(i)
         let n = variant[gun.report, default:0]
         let name = reloading ? "load_"+gun.handling : gun.report+String(n)
-        schedule(name, voice:voices[reloading ? Self.shotCount : cursor], volume:volume)
+        schedule(name, voice:voices[reloading ? Self.shotCount : cursor], volume:volume,bearing:bearing)
         if !reloading {
             variant[gun.report] = 1-n
             cursor = (cursor+1) % Self.shotCount
         }
     }
 
-    private func schedule(_ name:String, voice:AVAudioPlayerNode, volume:Float,loop:Bool=false) {
+    private func schedule(_ name:String, voice:AVAudioPlayerNode, volume:Float,loop:Bool=false,bearing:Double?=nil) {
         guard let samples = clips[name] else { return }
         if !engine.isRunning {
             do { try engine.start() } catch { return }
         }
-        voice.volume = volume
+        voice.pan = ShotDirection.pan(bearing)
+        voice.volume = volume * ShotDirection.gain(bearing)
         voice.scheduleBuffer(samples, at:nil, options:loop ? [.interrupts,.loops]:.interrupts)
         if !voice.isPlaying { voice.play() }
     }
@@ -543,7 +550,7 @@ final class Match: ObservableObject {
     func confirmed(_ loss: Int, point: CGPoint = CGPoint(x:0.5,y:0.5), now: Double) {
         numbers.removeAll { now - $0.at > 0.85 }
         numbers.append(DamageNumber(loss:loss,point:point,at:now,lane:numbers.count%3))
-        if sound { arsenal.impact(received:false) }
+        if sound { arsenal.impact(received:false,bearing:ShotDirection.screen(Double(point.x))) }
     }
 
     func host() { multiplayer(host:true) }
@@ -758,7 +765,7 @@ final class Match: ObservableObject {
             lastHit = [HitZone.head,.torso,.arm,.leg].first { $0.damage == damage }
             hurtTime = clock
             field.damaged(at:clock,bearing:teamRoom || game.drill ? nil:space.bearing(clock))
-            feedback(.impact(side))
+            feedback(.impact(side),bearing: remoteBearing(state.sourceSeat))
         }
         // The last shot must reach the motor before the automatic reload stops it.
         let autoReload = state.duel[side].ammo == 0 && game[side].ammo > 0 && !state.duel[side].weapon.lob
@@ -794,7 +801,7 @@ final class Match: ObservableObject {
                 field.record(state.sourceWeapon ?? game[shooter].weapon,at:clock,remote:true,point:origin,zoom:zoom,
                              hit:state.targetSeat.map { $0 == game.seat } ?? (e != .fire(shooter,.miss)))
             }
-            feedback(e,source:state.sourceWeapon)
+            feedback(e,source:state.sourceWeapon,bearing:remoteBearing(state.sourceSeat))
             return
         }
         if case .reload(let shooter) = e, shooter != side { return }
@@ -833,7 +840,15 @@ final class Match: ObservableObject {
         if sound { arsenal.destroyed(i) }
     }
 
-    func feedback(_ e: Effect,source:Weapon? = nil) {
+    private func remoteBearing(_ seat: Int?) -> Double? {
+        guard !game.drill else { return nil }
+        if !teamRoom, let angle = space.bearing(clock) { return angle }
+        guard sight.fresh(clock), !sight.crowded, (!teamRoom || seat == sight.color),
+              let center = sight.shoulder else { return nil }
+        return ShotDirection.screen(Double(center.x))
+    }
+
+    func feedback(_ e: Effect,source:Weapon? = nil,bearing:Double? = nil) {
         let kind: UIImpactFeedbackGenerator.FeedbackStyle
         switch e {
         case .reload(let who):
@@ -842,11 +857,11 @@ final class Match: ObservableObject {
         case .fire(let who, _):
             if sound {
                 let gun:Weapon = who == side ? weapon : (solo ? .m16 : source ?? game[who].weapon)
-                arsenal.play(gun,volume: who == side ? 0.72:0.34,remote:who != side)
+                arsenal.play(gun,volume: who == side ? 0.72:0.34,remote:who != side,bearing:who == side ? nil : bearing)
             }
             kind = who == side ? .medium : .light
         case .impact(let victim):
-            if sound { arsenal.impact(received:true) }
+            if sound { arsenal.impact(received:true,bearing:bearing) }
             kind = victim == side ? .heavy : .light
         }
         UIImpactFeedbackGenerator(style: kind).impactOccurred()

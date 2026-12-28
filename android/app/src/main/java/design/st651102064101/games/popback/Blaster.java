@@ -30,7 +30,9 @@ final class Blaster implements TextureView.SurfaceTextureListener {
     final Sight.Gait gait=new Sight.Gait();
     boolean paused,sprint;
     int inspect;
-    private final float[] bots=new float[19];
+    static final int DRONE_ANGLES = TrainingRound.SLOTS*3, DRONE_DEPTH = TrainingRound.SLOTS*5;
+    static final int DRONE_ZOOM = TrainingRound.SLOTS*6;
+    private final float[] bots=new float[DRONE_ZOOM+1];
     CoverDepth cover;
     private boolean queued;
     private int slowFrames;
@@ -104,8 +106,8 @@ final class Blaster implements TextureView.SurfaceTextureListener {
     }
 
     void droneRange(int index,float depth,float zoom) {
-        bots[15+index]=depth;
-        bots[18]=zoom;
+        bots[DRONE_DEPTH+index]=depth;
+        bots[DRONE_ZOOM]=zoom;
     }
 
     void drone(int index, float x, float y, float scale) {
@@ -113,8 +115,8 @@ final class Blaster implements TextureView.SurfaceTextureListener {
     }
 
     void drone(int index,float x,float y,float scale,float heading,float elevation) {
-        bots[9+2*index]=heading;
-        bots[10+2*index]=elevation;
+        bots[DRONE_ANGLES+2*index]=heading;
+        bots[DRONE_ANGLES+2*index+1]=elevation;
         bots[3*index]=x;
         bots[3*index+1]=y;
         bots[3*index+2]=scale;

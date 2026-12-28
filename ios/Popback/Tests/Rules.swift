@@ -191,9 +191,9 @@ struct Rules {
         print("PASS: raising the phone resumes a local tilt, never a manual or interrupted pause")
         let eye=SIMD3<Float>(1,2,3)
         precondition(DroneOrigin.position(eye:eye,forward:SIMD3(0,-1,0))==nil)
-        precondition(DroneOrigin.position(eye:eye,forward:SIMD3(0,0,-1))==SIMD3(1,1.05,1))
-        precondition(DroneOrigin.position(eye:eye,forward:SIMD3(1,0,0))==SIMD3(3,1.05,3))
-        print("PASS: spawn in front of the camera without a floor plane")
+        precondition(DroneOrigin.position(eye:eye,forward:SIMD3(0,0,-1))==eye)
+        precondition(DroneOrigin.position(eye:eye,forward:SIMD3(1,0,0))==eye)
+        print("PASS: spawn centred on the starting position without a floor plane")
         let amounts = [17,9,8,6,5,3,2,1,0]
         precondition(amounts.map(Weapon.pistol.ammoBand)==[3,3,2,2,1,1,0,0,0])
         precondition([30,15,9,4,0].map(Weapon.m16.ammoBand)==[3,2,1,0,0])
@@ -203,11 +203,11 @@ struct Rules {
         let hud=ControlLayout()
         for key in ControlLayout.Key.allCases {
             let home=hud.center(key,in:size)
-            precondition(home.y==252)
+            precondition(home.y == (key == .reload ? 173 : 252))
             let moved=hud.center(key,in:size,drag:CGSize(width:-900,height:-500))
             precondition(moved.x==key.radius+6 && moved.y==key.radius+61)
             precondition(hud.center(key,in:size)==home)
-            precondition(hud.center(key,in:CGSize(width:1440,height:720)).y==565)
+            precondition(hud.center(key,in:CGSize(width:1440,height:720)).y == (key == .reload ? 486 : 565))
         }
         print("PASS: transient thumb controls, header limits and resizing")
     }
@@ -467,17 +467,17 @@ struct Rules {
 
     static func main() throws {
         // One hour of simulated play at 30 updates per second.
-        for n in 0..<80 {
+        for n in 0..<20 {
             let start = Double(n)*45
             var round = TrainingRound(start:start,weapon:.mini)
             var shots = 0
-            for f in 0..<1350 {
+            for f in 0..<Int(TrainingRound.length*30) {
                 let now = start + Double(f)/30
                 _ = round.tick(now,dodged:true)
                 if round.fire(at:nil,now:now) != nil { shots += 1 }
                 precondition((0...Weapon.mini.capacity).contains(round.ammo))
             }
-            precondition(shots > Weapon.mini.capacity && round.finished(start+45) && round.hp > 0)
+            precondition(shots > Weapon.mini.capacity && round.finished(start+TrainingRound.length) && round.hp > 0)
         }
         print("PASS: simulated hour, 80 rounds and automatic reloads")
         coverTests()
@@ -534,24 +534,37 @@ struct Rules {
         precondition(clock.reading(9.4) == 4.2)
         clock.track(true, at: 10.2)
         precondition(abs(clock.reading(10.6) - 4.6) < 0.001)
+        precondition(ShotDirection.pan(-90) < -0.9 && ShotDirection.pan(90) > 0.9)
+        precondition(ShotDirection.gain(180) < ShotDirection.gain(0))
+        precondition(ShotDirection.pan(nil) == 0)
         var waves = TrainingRound(start:0)
         var stamp = 0.0
-        for (wave,count) in [2,3,8].enumerated() {
-            precondition(waves.wave == wave+1)
-            let targets = wave == 2 ? [1] : [0,1,2]
+        for (level,expected) in [3,4,5,6,1].enumerated() {
+            precondition(waves.wave == level+1)
+            let targets = waves.health.indices.filter { waves.health[$0] > 0 }
+            precondition(targets.count == expected)
+            if !waves.boss {
+                let offsets = targets.map { waves.offset($0,elapsed:0,approach:0) }
+                precondition(offsets.contains { $0.z > 0 } && offsets.contains { $0.z < 0 })
+                precondition(offsets.contains { $0.x > 0 } && offsets.contains { $0.x < 0 })
+            }
             for id in targets {
-                for _ in 0..<count {
+                while waves.health[id] > 0 {
                     stamp += waves.ammo == 0 ? Weapon.pistol.reload + 0.01 : 0.05
-                    _ = waves.tick(stamp)
+                    _ = waves.tick(stamp,dodged:true)
                     precondition(waves.fire(at:id,now:stamp) == .fire(.host,.torso))
                 }
             }
-            if wave < 2 { precondition(waves.intermission) }
-            stamp += 1.35
-            _ = waves.tick(stamp)
+            if !waves.boss {
+                precondition(waves.intermission)
+                stamp += 1.35
+                _ = waves.tick(stamp,dodged:true)
+                stamp += 0.05
+                _ = waves.tick(stamp,dodged:true)
+            }
         }
-        precondition(waves.cleared && waves.score == 7 && waves.finished(stamp))
-        print("PASS: two drone waves, boss and early victory")
+        precondition(waves.cleared && waves.score == 19 && waves.finished(stamp))
+        print("PASS: 360-degree spawn, four escalating waves and boss victory")
         let peer = RoomPoint(x:0,y:0,z:0,range:300,yaw:0,north:185)
         var decoder = PacketBuffer()
         var data = try JSONEncoder().encode(Packet.position(peer))
@@ -634,7 +647,7 @@ struct Rules {
         _ = practice.tick(8)
         _ = practice.tick(9.2)
         precondition(practice.tick(10,dodged:true) == nil && practice.hp == 480)
-        precondition(practice.finished(45) && practice.fire(at:1,now:45) == nil)
+        precondition(practice.finished(TrainingRound.length) && practice.fire(at:1,now:TrainingRound.length) == nil)
         print("PASS: drone flight, pre-launch destruction, live projectiles, dodge, reload and timeout")
 
         var game = Referee()

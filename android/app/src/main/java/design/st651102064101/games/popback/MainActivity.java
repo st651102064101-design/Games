@@ -170,21 +170,24 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     private final Motor[] motors={new Motor(),new Motor()};
     private final class Motor {
         private int attack,stream,brake;
-        private float volume;
+        private float left, right;
         private boolean live;
         private final Runnable stop=this::release;
         private final Runnable begin=()->{
             if (!live || stream!=0) return;
             int sample=cues.getOrDefault("burst",0);
-            if (sample!=0) stream=audio.play(sample,volume,volume,2,-1,1);
+            if (sample!=0) stream=audio.play(sample,left,right,2,-1,1);
         };
 
-        void shot(float level,boolean preview) {
-            volume=level;
+        void shot(float level,boolean preview,double bearing) {
+            left=channel(level,bearing,false);
+            right=channel(level,bearing,true);
+            if (stream!=0) audio.setVolume(stream,left,right);
+            if (attack!=0) audio.setVolume(attack,left,right);
             if (!live) {
                 if (brake!=0) audio.stop(brake);
                 live=true;
-                attack=audio.play(cues.getOrDefault("spin",0),level,level,2,0,1);
+                attack=audio.play(cues.getOrDefault("spin",0),left,right,2,0,1);
                 if (preview) motorTimer.postDelayed(begin,92);
             } else if (stream==0) begin.run();
             motorTimer.removeCallbacks(stop);
@@ -198,7 +201,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
             if (stream==0) return;
             audio.stop(stream);
             stream=0;
-            brake=audio.play(cues.getOrDefault("brake",0),volume,volume,2,0,1);
+            brake=audio.play(cues.getOrDefault("brake",0),left,right,2,0,1);
         }
 
         void silence() {
@@ -215,18 +218,18 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     void listen(Game.Weapon item) {
         if (muted) return;
         motors[0].silence();
-        if (item==Game.Weapon.MINI) motors[0].shot(.62f,true);
+        if (item==Game.Weapon.MINI) motors[0].shot(.62f,true,Double.NaN);
         else playWeapon(item,false,.62f);
     }
     void playWeapon(Game.Weapon item,boolean reload,float volume) {
-        playWeapon(item,reload,volume,false);
+        playWeapon(item,reload,volume,false,Double.NaN);
     }
 
-    private void playWeapon(Game.Weapon item,boolean reload,float volume,boolean remote) {
+    private void playWeapon(Game.Weapon item,boolean reload,float volume,boolean remote,double bearing) {
         if (muted || (item.lob() && reload)) return;
         Motor motor=motors[remote ? 1:0];
         if (item==Game.Weapon.MINI && !reload && cues.containsKey("burst")) {
-            motor.shot(volume,false);
+            motor.shot(volume,false,bearing);
             return;
         }
         motor.release();
@@ -240,7 +243,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         if (sample==0) return;
         int slot=reload ? playing.length-1 : voice;
         if (playing[slot]!=0) audio.stop(playing[slot]);
-        playing[slot]=audio.play(sample,volume,volume,reload?2:1,0,1);
+        playing[slot]=audio.play(sample,channel(volume,bearing,false),channel(volume,bearing,true),reload?2:1,0,1);
         if (!reload) voice=(voice+1)%(playing.length-1);
     }
 
@@ -290,7 +293,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         setContentView(layout);
         AudioAttributes effect = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
-        audio = new SoundPool.Builder().setMaxStreams(22).setAudioAttributes(effect).build();
+        audio = new SoundPool.Builder().setMaxStreams(28).setAudioAttributes(effect).build();
         for (String key:new String[]{"liftoff","spindown","rotor0","rotor1","rotor2"}) loadCue(key);
         drones = new DroneAudio(audio,cues);
         for (String key:new String[]{"spin","burst","brake"}) loadCue(key,"Minigun");
@@ -528,11 +531,13 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         boolean shot = effect != null && effect.type().equals("fire");
         if (previous==null || previous.round!=state.round || state.paused) marks.clear();
         if (shot && effect.mine()) marks.confirm(effect.zone()==Game.Zone.MISS && !hud.field.confirmStrike(receivedAt,state.inputSerial) && clearSurface(receivedAt),weapon,receivedAt);
-        feedback(hurt,shot,refill || (effect != null && effect.mine() && !shot),effect != null && effect.mine());
+        feedback(hurt,shot,refill || (effect != null && effect.mine() && !shot),effect != null && effect.mine(),remoteBearing(state));
     }
 
-    void confirmed() {
-        if (!muted) audio.play(tag,.78f,.78f,3,0,1);
+    void confirmed() { confirmed(Double.NaN); }
+
+    void confirmed(double bearing) {
+        if (!muted) audio.play(tag,channel(.78f,bearing,false),channel(.78f,bearing,true),3,0,1);
     }
 
     void zoom(float factor) {
@@ -569,14 +574,38 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         }
     }
 
-    void droneFire() { playWeapon(Game.Weapon.M16,false,.34f,true); }
+    private double remoteBearing(Game state) {
+        if (state.drill) return Double.NaN;
+        double now=Game.clock();
+        double bearing=state.teams() ? Double.NaN : space.bearing(now);
+        if (Double.isFinite(bearing)) return bearing;
+        Sight sight=hud.sight;
+        if (!sight.fresh(now) || sight.crowded() || sight.shoulder()==null ||
+                (state.teams() && (state.sourceSeat<0 || state.sourceSeat!=sight.color()))) return Double.NaN;
+        return Math.max(-65,Math.min(65,(sight.shoulder().x-.5)*130));
+    }
+
+    static float channel(float volume,double bearing,boolean right) {
+        if (!Double.isFinite(bearing)) return volume;
+        double radians=Math.toRadians(bearing);
+        double pan=Math.max(-.92,Math.min(.92,1.28*Math.sin(radians)));
+        double gain=1-.4*Math.max(0,-Math.cos(radians));
+        double angle=(1+pan)*Math.PI/4;
+        return (float)(volume*gain*(right ? Math.sin(angle) : Math.cos(angle)));
+    }
+
+    void droneFire(double bearing) { playWeapon(Game.Weapon.M16,false,.34f,true,bearing); }
 
     void feedback(boolean hurt, boolean shot, boolean chargeNeeded, boolean mine) {
+        feedback(hurt,shot,chargeNeeded,mine,Double.NaN);
+    }
+
+    void feedback(boolean hurt, boolean shot, boolean chargeNeeded, boolean mine, double bearing) {
         if (!muted) {
-            if (hurt) audio.play(hurtSound,.93f,.93f,4,0,1);
+            if (hurt) audio.play(hurtSound,channel(.93f,bearing,false),channel(.93f,bearing,true),4,0,1);
             if (shot) {
                 Game.Weapon gun=mine || hud.game==null ? weapon : hud.game.sourceWeapon;
-                playWeapon(gun,false,mine ? .72f : .34f,!mine);
+                playWeapon(gun,false,mine ? .72f : .34f,!mine,mine ? Double.NaN : bearing);
             }
             if (chargeNeeded) playWeapon(weapon,true,.76f);
         }

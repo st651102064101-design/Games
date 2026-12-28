@@ -12,16 +12,16 @@ struct RotorMix {
         gain = (boss ? 0.39 : 0.235) * reach * (1 - 0.32 * rear)
             * (covered ? 0.34 : 1) * (1 + 0.35 * approach)
         pan = min(0.9, max(-0.9, 1.45 * p.x / distance))
-        rate = (boss ? 0.72 : 0.97 + 0.032 * Float(index - 1)) * (1 + 0.13 * approach)
+        rate = (boss ? 0.72 : 0.97 + 0.032 * Float(index % 3 - 1)) * (1 + 0.13 * approach)
     }
 }
 
 // Installed before the shared engine is prepared. Only the audio queue touches these nodes.
 final class DroneAudio {
-    private let players = (0..<3).map { _ in AVAudioPlayerNode() }
-    private let motors = (0..<3).map { _ in AVAudioUnitVarispeed() }
+    private let players = (0..<6).map { _ in AVAudioPlayerNode() }
+    private let motors = (0..<6).map { _ in AVAudioUnitVarispeed() }
     private let rise = AVAudioPlayerNode()
-    private let tails = (0..<3).map { _ in AVAudioPlayerNode() }
+    private let tails = (0..<6).map { _ in AVAudioPlayerNode() }
 
     init(engine: AVAudioEngine, format: AVAudioFormat) {
         engine.attach(rise)
@@ -65,12 +65,12 @@ final class DroneAudio {
         }
         for i in players.indices {
             let player = players[i]
-            guard let cue = cues[i] else {
+            guard cues.indices.contains(i), let cue = cues[i] else {
                 if player.isPlaying { player.stop() }
                 continue
             }
             if !player.isPlaying {
-                guard let clip = clips["rotor"+String(i)] else { continue }
+                guard let clip = clips["rotor"+String(i % 3)] else { continue }
                 player.volume = 0
                 player.pan = cue.pan
                 motors[i].rate = cue.rate

@@ -323,7 +323,7 @@ final class ModelRenderer {
         Matrix.frustumM(projection,0,-width,width,-half,half,.04f,30);
         glUniformMatrix4fv(uProjection,1,false,projection,0);
         CoverDepth cover=f.cover();
-        if(cover!=null && f.bots()[18]>0) {
+        if(cover!=null && f.bots()[Blaster.DRONE_ZOOM]>0) {
             if(uploaded!=cover) {
                 glActiveTexture(GL_TEXTURE6);
                 glBindTexture(GL_TEXTURE_2D,coverTexture);
@@ -343,10 +343,10 @@ final class ModelRenderer {
                 glUniform2f(vLocation,uv[4]-uv[0],uv[5]-uv[1]);
                 uploaded=cover;
             }
-            glUniform3f(viewportLocation,f.pixelsX(),f.pixelsY(),f.bots()[18]);
+            glUniform3f(viewportLocation,f.pixelsX(),f.pixelsY(),f.bots()[Blaster.DRONE_ZOOM]);
         }
-        for (int i=0;i<9;i+=3) if (f.bots()[i+2]>0) {
-            glUniform1f(rangeLocation,cover==null ? 0 : f.bots()[15+i/3]);
+        for (int i=0;i<Blaster.DRONE_ANGLES;i+=3) if (f.bots()[i+2]>0) {
+            glUniform1f(rangeLocation,cover==null ? 0 : f.bots()[Blaster.DRONE_DEPTH+i/3]);
             aircraft(f,i);
         }
         glUniform1f(rangeLocation,0);
@@ -535,7 +535,7 @@ final class ModelRenderer {
         Matrix.setIdentityM(model,0);
         Matrix.translateM(model,0,(f.bots()[i]-f.width()/2)*units,(f.height()/2-f.bots()[i+1])*units,-2);
         Matrix.scaleM(model,0,scale,scale,scale);
-        int angle=9+2*(i/3);
+        int angle=Blaster.DRONE_ANGLES+2*(i/3);
         Matrix.rotateM(model,0,f.bots()[angle+1]*57.29578f,1,0,0);
         rotate(model,.12f,f.bots()[angle],-.04f+.065f*(float)Math.cos(f.now()*1.2+i));
         // In hull coordinates the player's eye is inverse(model) * [0,0,0,1].

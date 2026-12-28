@@ -16,7 +16,7 @@ final class DroneAudio {
             gain = (boss ? .39f : .235f) * reach * (1 - .32f*rear)
                     * (covered ? .34f : 1) * (1 + .35f*approach);
             pan = Math.min(.9f, Math.max(-.9f, 1.45f*lateral/distance));
-            rate = (boss ? .72f : .97f + .032f*(index-1)) * (1 + .13f*approach);
+            rate = (boss ? .72f : .97f + .032f*(index%3-1)) * (1 + .13f*approach);
         }
 
         float left() { return gain * (float)Math.cos((pan+1)*Math.PI/4); }
@@ -24,16 +24,19 @@ final class DroneAudio {
     }
 
     private final SoundPool pool;
-    private final int[] samples = new int[3], streams = new int[3];
-    private final Mix[] current = {new Mix(), new Mix(), new Mix()};
+    private final int[] samples = new int[TrainingRound.SLOTS], streams = new int[TrainingRound.SLOTS];
+    private final Mix[] current = new Mix[TrainingRound.SLOTS];
     private final int liftoff, spindown;
-    private final int[] tails = new int[3];
+    private final int[] tails = new int[TrainingRound.SLOTS];
     private int rise;
     private double next;
 
     DroneAudio(SoundPool pool, Map<String,Integer> cues) {
         this.pool = pool;
-        for (int i=0; i<samples.length; i++) samples[i] = cues.getOrDefault("rotor"+i, 0);
+        for (int i=0; i<samples.length; i++) {
+            current[i] = new Mix();
+            samples[i] = cues.getOrDefault("rotor"+(i%3), 0);
+        }
         liftoff = cues.getOrDefault("liftoff", 0);
         spindown = cues.getOrDefault("spindown", 0);
     }
@@ -54,6 +57,7 @@ final class DroneAudio {
         boolean adjust = now >= next;
         if (adjust) next = now + .032;
         for (int i=0; i<streams.length; i++) {
+            if (i >= cues.length) { stop(i); continue; }
             Mix cue = cues[i], voice = current[i];
             if (!(cue.gain > 0) || samples[i] == 0) {
                 stop(i);

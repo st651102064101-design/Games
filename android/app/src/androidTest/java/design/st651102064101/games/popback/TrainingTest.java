@@ -14,6 +14,9 @@ import static org.junit.Assume.assumeTrue;
 
 public class TrainingTest {
     @Test public void directionalFlight() {
+        assertTrue(MainActivity.channel(1,-90,false) > 10*MainActivity.channel(1,-90,true));
+        assertTrue(MainActivity.channel(1,90,true) > 10*MainActivity.channel(1,90,false));
+        assertTrue(MainActivity.channel(1,180,true) < MainActivity.channel(1,0,true));
         var mix = new DroneAudio.Mix();
         mix.set(0,2,2,false,0,false,1);
         float hover = mix.gain, idle = mix.rate;
@@ -65,10 +68,10 @@ public class TrainingTest {
     }
 
     @Test public void simulatedHour() {
-        for(int n=0;n<80;n++) {
+        for(int n=0;n<20;n++) {
             var round=new TrainingRound(Game.Weapon.MINI);
             int shots=0;
-            for(int f=0;f<1350;f++) {
+            for(int f=0;f<TrainingRound.LENGTH*30;f++) {
                 if(round.fire(-1)) shots++;
                 assertTrue(round.ammo>=0 && round.ammo<=round.weapon.capacity);
                 round.advance(1.0/30,true);
@@ -81,8 +84,8 @@ public class TrainingTest {
     @Test public void automaticOriginUsesCameraAndNoFloorHit() {
         float[] eye={1,2,3};
         assertNull(FloorView.origin(eye,new float[]{0,1,0}));
-        assertArrayEquals(new float[]{1,1.05f,1},FloorView.origin(eye,new float[]{0,0,1}),.0001f);
-        assertArrayEquals(new float[]{3,1.05f,3},FloorView.origin(eye,new float[]{-1,0,0}),.0001f);
+        assertArrayEquals(eye,FloorView.origin(eye,new float[]{0,0,1}),.0001f);
+        assertArrayEquals(eye,FloorView.origin(eye,new float[]{-1,0,0}),.0001f);
     }
 
     @Test public void incomingAndBlastTiming() {
@@ -160,27 +163,39 @@ public class TrainingTest {
         round.advance(1.2,false);
         round.advance(.7,true);
         assertEquals(480,round.hp);
-        round.advance(45,false);
+        round.advance(TrainingRound.LENGTH,false);
         assertTrue(round.finished());
         assertFalse(round.fire(0));
     }
 
     @Test public void wavesAndBoss() {
         TrainingRound r = new TrainingRound();
-        for (int n=1;n<=3;n++) {
+        for (int n=1;n<=TrainingRound.BOSS_WAVE;n++) {
             assertEquals(n,r.wave);
-            for(int i=0;i<3;i++) {
-                int hits=r.health[i]/25;
+            assertEquals(r.boss() ? 1 : n+2,java.util.Arrays.stream(r.health).filter(hp -> hp>0).count());
+            if (!r.boss()) {
+                boolean left=false, right=false, front=false, rear=false;
+                for (int i=0;i<n+2;i++) {
+                    float[] point=new float[4];
+                    r.offset(i,point);
+                    left |= point[0]<0; right |= point[0]>0;
+                    front |= point[2]<0; rear |= point[2]>0;
+                }
+                assertTrue(left && right && front && rear);
+            }
+            for(int i=0;i<r.health.length;i++) {
+                int hits=(r.health[i]+24)/25;
                 for(int j=0;j<hits;j++) {
-                    r.advance(r.ammo == 0 ? r.weapon.reload + .01 : .05,false);
+                    r.advance(r.ammo == 0 ? r.weapon.reload + .01 : .05,true);
                     assertTrue(r.fire(i));
                 }
             }
-            if(n<3) assertTrue(r.intermission());
-            r.advance(1.35,false);
+            if(!r.boss()) assertTrue(r.intermission());
+            r.advance(1.35,true);
+            r.advance(.05,true);
         }
         assertTrue(r.cleared() && r.finished());
-        assertEquals(7,r.score);
+        assertEquals(19,r.score);
     }
 
     @Test public void projectAndShoot() {
@@ -201,6 +216,7 @@ public class TrainingTest {
                 game.draw(canvas,720,360,Game.clock());
                 assertTrue(game.counting());
                 assertFalse(game.canFire());
+                game.round.heading=0;
                 game.round.advance(5,false);
                 game.draw(canvas,720,360,Game.clock());
                 assertTrue(game.canFire());
@@ -218,7 +234,7 @@ public class TrainingTest {
                 game.trigger(false);
                 assertEquals(1,game.round.score);
                 assertEquals(15,game.round.ammo);
-                game.round.advance(46,false);
+                game.round.advance(TrainingRound.LENGTH+1,false);
                 assertFalse(game.playing());
                 game.replay();
                 assertTrue(game.preparing());

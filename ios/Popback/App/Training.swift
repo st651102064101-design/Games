@@ -28,7 +28,12 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     @Published var lock: Int?
     @Published var lastEffect: Effect?
     @Published var stamp = -10.0
-    @Published var direction: String?
+    struct Indicator: Equatable {
+        let slot: Int
+        let x, y, angle: CGFloat
+        let attacking: Bool
+    }
+    @Published var indicators: [Indicator] = []
     @Published var tracked = false
     @Published var paused = false
     @Published var hurtAt = -10.0
@@ -63,8 +68,9 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     private var start = 0.0
     private var clock = PracticeClock()
     var time: Double { clock.reading(GameClock.now) }
-    private var feedback: (Effect) -> Void = { _ in }
+    private var feedback: (Effect, Double?) -> Void = { _,_ in }
     var flightSound: ([RotorMix?], Bool) -> Void = { _,_ in }
+    var zoom: () -> CGFloat = { 1 }
     var destroyed: (Int) -> Void = { _ in }
     private var audible = false
     private var lastTakeoff = 0
@@ -78,7 +84,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     let view = ARSCNView(frame: .zero)
     #endif
 
-    func open(feedback: @escaping (Effect) -> Void) {
+    func open(feedback: @escaping (Effect, Double?) -> Void) {
         guard !running else { return }
         running = true
         self.feedback = feedback
@@ -201,7 +207,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         let eye=camera.presentation.simdWorldPosition
         let forward=camera.presentation.simdWorldFront
         guard let origin=DroneOrigin.position(eye:eye,forward:forward) else { return }
-        let delta = eye-origin
+        let delta = -forward
         orb?.removeFromParentNode()
         orb = nil
         marks.clear()
@@ -216,7 +222,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         roomAnchor = anchor
         view.session.add(anchor:anchor)
         #endif
-        sentries = (0..<3).map { i in
+        sentries = (0..<TrainingRound.slots).map { i in
             let bot = makeDrone(i)
             arena.addChildNode(bot)
             return bot
@@ -232,7 +238,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         stamp = -10
         lastEffect = nil
         lock = nil
-        direction = nil
+        indicators = []
         phase = .playing
         UIApplication.shared.isIdleTimerDisabled = true
         move(start)
@@ -267,11 +273,8 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
             let speed = Float(round.wave-1)*0.22 + 0.86 + Float(i)*0.12 + min(0.55,t/75)
             node.isHidden = round.health[i] <= 0
             node.simdScale = SIMD3(repeating:round.size)
-            var point = SIMD3<Float>(offset*0.68 + sin(t*speed+offset)*0.23,
-                                       0.95 + sin(t*1.31+offset*2)*0.14 + offset*0.16,
-                                       cos(t*0.75+offset*2)*0.38 - 0.30)
-            // Fixed ingress in arena coordinates. Only the turret tracks the eye.
-            if round.attacking == i { point.z += 0.90*round.approach(now) }
+            guard !node.isHidden else { continue }
+            let point = round.offset(i,elapsed:t,approach:round.attacking == i ? round.approach(now) : 0)
             node.simdPosition = point
             if let hull = node.childNode(withName:"aircraft",recursively:false) {
                 hull.eulerAngles.y = 0.43 + 0.44*sin(t*speed+offset)
@@ -322,6 +325,44 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         audible = true
     }
 
+    private func bearing(to world: SIMD3<Float>) -> Double? {
+        guard let camera = view.pointOfView?.presentation else { return nil }
+        let p = camera.simdConvertPosition(world,from:nil)
+        return Double(atan2(p.x,-p.z)) * 180 / .pi
+    }
+
+    private func updateIndicators(zoom: CGFloat) {
+        guard let camera = view.pointOfView?.presentation else { return }
+        let bounds = view.bounds
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        var shown = Set<Int>()
+        var result: [Indicator] = []
+        let active = sentries.indices.filter { !sentries[$0].isHidden }
+        let order = active.filter { $0 == round.attacking } + active.filter { $0 != round.attacking }
+        for i in order {
+            let world = sentries[i].simdWorldPosition
+            let local = camera.simdConvertPosition(world,from:nil)
+            let point = view.projectPoint(SCNVector3(world))
+            let dx = (CGFloat(point.x)/bounds.width-0.5)*zoom
+            let dy = (CGFloat(point.y)/bounds.height-0.5)*zoom
+            let turn = atan2(local.x,-local.z)
+            let behind = local.z >= 0
+            if !behind && abs(dx) < 0.44 && abs(dy) < 0.38 { continue }
+            // The bottom marker means turn around. Offscreen drones in front
+            // use their projected direction, including targets above or below.
+            let x = behind ? CGFloat(sin(turn)) : dx
+            let y = behind ? CGFloat(max(0.15,-cos(turn))) : dy
+            guard x.isFinite, y.isFinite else { continue }
+            let angle = atan2(x,-y)
+            let sector = Int((angle / (.pi/4)).rounded())
+            guard shown.insert((sector+8)%8).inserted else { continue }
+            let scale = max(abs(x)/0.45,abs(y)/0.36,0.001)
+            result.append(Indicator(slot:i,x:0.5+x/scale,y:0.5+y/scale,angle:angle,
+                                    attacking:round.attacking == i || round.boss))
+        }
+        if indicators != result { indicators = result }
+    }
+
     private func target() -> Int? {
         guard tracked, let camera = view.pointOfView, view.bounds.width > 0 else { return nil }
         // Intersect an aim cone with the nearest active drone, rejecting geometry behind the camera.
@@ -329,24 +370,14 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         let forward = camera.presentation.simdWorldFront
         var nearest = Float.infinity
         var hit: Int?
-        var visible = false
         for (index,node) in sentries.enumerated() where !node.isHidden {
             let delta = node.simdWorldPosition-eye
             let depth = simd_dot(forward,delta)
             guard depth > 0.1 else { continue }
-            if view.isNode(node, insideFrustumOf: camera) { visible = true }
             guard depth < nearest, simd_length(delta-forward*depth) <= 0.155*round.size else { continue }
             nearest = depth
             hit = index
         }
-        var arrow: String?
-        if !visible && sentries.contains(where: { !$0.isHidden }) {
-            let local = camera.convertPosition(SCNVector3(0,0.95,0), from: arena)
-            if local.z >= 0 || abs(local.x) > abs(local.y) {
-                arrow = local.x < 0 ? "arrow.left" : "arrow.right"
-            } else { arrow = local.y < 0 ? "arrow.down" : "arrow.up" }
-        }
-        if direction != arrow { direction = arrow }
         #if !targetEnvironment(simulator)
         if hit != nil {
             guard let frame = view.session.currentFrame, RoomCover.fresh(frame),
@@ -404,6 +435,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         guard tracked && !paused else {
             silence()
             if lock != nil { lock = nil }
+            if !indicators.isEmpty { indicators = [] }
             return
         }
         let now = time
@@ -418,7 +450,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         }
         #endif
         let dodged = intercepted || simd_distance(eye, destination) > 0.35
-        if let e = round.tick(now, dodged:dodged) { hurtAt = now; feedback(e) }
+        if let e = round.tick(now, dodged:dodged) { hurtAt = now; feedback(e,bearing(to:shotStart)) }
         if field.hits == 3 && round.loadout.reserve == nil { swap() }
         move(now)
         if let due = round.impactAt, let attacker = round.attacking {
@@ -429,7 +461,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
                 ball.geometry?.firstMaterial?.diffuse.contents = UIColor.systemOrange
                 let muzzle=sentries[attacker].childNode(withName:"muzzle",recursively:true)
                 shotStart = (muzzle ?? sentries[attacker]).simdWorldPosition
-                feedback(.fire(.guest,.miss))
+                feedback(.fire(.guest,.miss),bearing(to:shotStart))
                 destination = eye
                 #if !targetEnvironment(simulator)
                 planeHit = RoomCover.planeFraction(view.session,from:shotStart,to:destination)
@@ -450,6 +482,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
             return
         }
         updateFlightSound(now)
+        updateIndicators(zoom:zoom())
         let hit = target()
         if lock != hit { lock = hit }
     }
@@ -461,7 +494,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
             if field.hits<3, let action=round.fire(at:nil,now:now) {
                 field.strike(now)
                 emit(action)
-                if round.ammo == 0 && !weapon.lob { feedback(.reload(.host)) }
+                if round.ammo == 0 && !weapon.lob { feedback(.reload(.host),nil) }
             }
             return
         }
@@ -498,13 +531,13 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         }
         if !reload { field.record(weapon,at:now,remote:false,hit:index != nil) }
         emit(action)
-        if round.ammo == 0 && !weapon.lob { feedback(.reload(.host)) }
+        if round.ammo == 0 && !weapon.lob { feedback(.reload(.host),nil) }
     }
 
     private func emit(_ effect: Effect) {
         lastEffect = effect
         stamp = time
-        feedback(effect)
+        feedback(effect,nil)
     }
 }
 
@@ -560,10 +593,11 @@ struct Training: View {
             deck.weapon=match.weapon
             deck.changed = match.changeTrainingWeapon
             deck.flightSound = match.flightSound
+            deck.zoom = { match.zoom }
             deck.destroyed = match.droneDestroyed
             match.numbers = []
             deck.onHit = { loss, point, time in match.confirmed(loss,point:point,now:time) }
-            deck.open { event in match.feedback(event) }
+            deck.open { event, direction in match.feedback(event,bearing:direction) }
         }
         .overlay {
             if !deck.paused && (deck.phase == .preparing || deck.phase == .playing) {
@@ -603,21 +637,31 @@ struct Training: View {
         } else {
             if !deck.paused {
                 VStack {
-                    Text(round.intermission ? (round.wave == 2 ? "บอสกำลังมา" : "ระลอก 2") :
-                            round.boss ? "BOSS" : "\(round.wave) / 3")
+                    Text(round.intermission ? (round.wave+1 == TrainingRound.bossWave ? "บอสกำลังมา" : "เตรียมระดับ \(round.wave+1)") :
+                            round.boss ? "BOSS" : "ระดับ \(round.wave) / \(TrainingRound.bossWave)")
                         .font(.headline.bold()).foregroundStyle(round.boss ? ember : .white)
                         .padding(.horizontal,17).padding(.vertical,8).background(ink.opacity(0.8),in:Capsule())
                     Spacer()
                 }.padding(.top,16).opacity(0.5).allowsHitTesting(false)
             }
             if !deck.paused {
+                GeometryReader { proxy in
+                    ForEach(deck.indicators,id:\.slot) { marker in
+                        Image(systemName:"arrow.up").font(.system(size:17,weight:.heavy))
+                            .foregroundStyle(marker.attacking ? ember : ice)
+                            .rotationEffect(.radians(marker.angle))
+                            .frame(width:30,height:30)
+                            .background(.black.opacity(0.72),in:Circle())
+                            .position(x:marker.x*proxy.size.width,y:marker.y*proxy.size.height)
+                    }
+                }.allowsHitTesting(false).accessibilityHidden(true)
                 FieldOverlay(field:deck.field,now:now,age:now-round.start,player:round.loadout,swap:deck.swap)
             }
             PlayHUD(match:match, hp:round.hp, ammo:round.ammo, now:now,
-                    seconds:max(0,min(45,Int(ceil(round.until-now)))), score:round.score,
+                    seconds:max(0,min(Int(TrainingRound.length),Int(ceil(round.until-now)))), score:round.score,
                     locked:deck.lock != nil, busy:round.refillAt != nil, paused:deck.paused,
                     hurt:now-deck.hurtAt, flash:now-deck.stamp, canShoot:deck.tracked,
-                    note:deck.tracked && deck.direction != nil ? "หันกลับไปทางเป้า" : nil,
+                    note:nil,
                     pause:{ deck.pause(!deck.paused) }, leave:close, reload:{ deck.trigger(reload:true) },
                     fire:{ deck.trigger() })
         }
