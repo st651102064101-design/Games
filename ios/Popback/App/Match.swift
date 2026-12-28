@@ -448,7 +448,7 @@ final class Match: ObservableObject {
               pendingSwap == nil, now-field.lastSwap>0.45 else { return }
         shots=ShotQueue()
         releaseTrigger()
-        pendingSwap=(player.reserve ?? Player.supply(player.weapon),max(now+1.5,peerLoadUntil),now)
+        pendingSwap=(player.reserve ?? field.selected(in:player.supplyChoices),max(now+1.5,peerLoadUntil),now)
         flushSwap()
     }
     private func flushSwap() {

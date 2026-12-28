@@ -3,7 +3,7 @@ import ImageIO
 
 // Product images are rendered from the meshes used in play. Keep the 40
 // full-size plates on disk and cache only presentation-sized decodes.
-private enum Plates {
+enum Plates {
     static let cache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
         cache.totalCostLimit = 9 * 1024 * 1024

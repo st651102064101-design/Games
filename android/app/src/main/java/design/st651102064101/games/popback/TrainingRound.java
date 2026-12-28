@@ -6,16 +6,19 @@ final class TrainingRound {
     static final int SLOTS = 6, BOSS_WAVE = 5;
     Game.Weapon weapon,reserve;
     private int reserveAmmo;
-    boolean exchange() {
+    final Game.Weapon[] drops;
+    boolean exchange() { return exchange(drops[0]); }
+    boolean exchange(Game.Weapon requested) {
         if(elapsed<8 || finished() || refill>0 || ammo<=0) return false;
-        Game.Weapon next=reserve==null?weapon.supply():reserve;
+        Game.Weapon next=reserve==null?requested:reserve;
+        if(reserve==null && !Game.Weapon.isDrop(drops,weapon,requested.ordinal())) return false;
         int count=reserve==null?next.capacity:reserveAmmo;
         reserve=weapon; reserveAmmo=ammo;
         weapon=next; ammo=count;
         return true;
     }
     TrainingRound() { this(Game.Weapon.P17); }
-    TrainingRound(Game.Weapon weapon) { this.weapon=weapon; ammo=weapon.capacity; }
+    TrainingRound(Game.Weapon weapon) { this.weapon=weapon; ammo=weapon.capacity; drops=Game.Weapon.rollSupply(weapon); }
     int hp = Game.HEALTH, ammo, score, attacking = -1;
     final int[] health = {50,50,50,0,0,0};
     float heading = (float)(Math.random()*.4-.2);

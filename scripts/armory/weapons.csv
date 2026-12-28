@@ -6,12 +6,12 @@ id,swift,java,name,group,rounds,damage,reload,ms,report,handling,action,finish,m
 4,smg,SMG,MP5,1,32,21,1.15,75,mp5,compact,mp,carbon,1.12,0.54
 5,shotgun,SHOTGUN,M870,3,8,72,1.60,690,pump,shotgun,pump,walnut,1.75,1.40
 6,grenade,GRENADE,M67,7,1,135,2.80,0,boom,pin,ball,olive,0,0
-7,colt,COLT,M1911,0,8,44,1.15,285,colt,mag,pistol,walnut,0.493,1.20
+7,colt,COLT,M1911,0,8,44,1.15,285,colt,mag,pistol,walnut,0.610,1.20
 8,python357,PYTHON357,R357,0,6,63,1.80,405,magnum,wheel,wheel,walnut,0.705,1.45
-9,snub,SNUB,R38,0,5,46,1.58,310,special,wheel,wheel,carbon,0.363,1.08
+9,snub,SNUB,R38,0,5,46,1.58,310,special,wheel,wheel,carbon,0.460,1.08
 10,eagle,EAGLE,DE-50,0,7,75,1.60,450,eagle,mag,pistol,titanium,0.639,1.68
-11,m9,M9,M9,0,15,29,1.00,205,nine,m9,pistol,carbon,0.472,0.94
-12,mac10,MAC10,MAC-10,1,30,18,1.22,66,mac10,ingram,mac,steel,0.915,0.60
+11,m9,M9,M9,0,15,29,1.00,205,nine,m9,pistol,carbon,0.585,0.94
+12,mac10,MAC10,MAC-10,1,30,18,1.22,66,mac10,ingram,mac,steel,1.012,0.60
 13,uzi,UZI,Uzi,1,25,23,1.20,98,uzi,mag,uzi,olive,1.001,0.56
 14,thompson,THOMPSON,M1928,1,50,31,2.05,113,thompson,rifle,drum,walnut,1.385,0.73
 15,mp7,MP7,MP7,1,30,17,1.03,69,mp7,compact,mp7,sand,0.934,0.43
@@ -20,7 +20,7 @@ id,swift,java,name,group,rounds,damage,reload,ms,report,handling,action,finish,m
 18,g3,G3,G3,2,20,51,1.67,125,g3,rifle,g3,olive,1.675,0.98
 19,famas,FAMAS,FAMAS,2,25,29,1.45,72,famas,rifle,bull,carbon,1.312,0.52
 20,scar,SCAR,SCAR-H,2,20,47,1.64,110,scar,rifle,scar,sand,1.515,0.90
-21,aks,AKS,AKS-74U,2,30,34,1.42,94,aks,rifle,ak,rose,1.085,0.78
+21,aks,AKS,AKS-74U,2,30,34,1.42,94,aks,rifle,ak,rose,1.190,0.78
 22,aug,AUG,AUG,2,30,35,1.59,89,aug,rifle,bull,olive,1.458,0.63
 23,spas,SPAS,SPAS-12,3,8,66,1.90,415,spas,pump,spas,olive,1.527,1.28
 24,auto12,AUTO12,AA-12,3,20,50,2.65,250,auto12,box,drum12,steel,1.55,0.98

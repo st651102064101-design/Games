@@ -35,12 +35,12 @@ final class Game {
         SMG("MP5", 1, 32, 21, 1.15, 75, "mp5", "compact", "mp", 1.12, 0.54),
         SHOTGUN("M870", 3, 8, 72, 1.60, 690, "pump", "shotgun", "pump", 1.75, 1.40),
         GRENADE("M67", 7, 1, 135, 2.80, 0, "boom", "pin", "ball", 0, 0),
-        COLT("M1911", 0, 8, 44, 1.15, 285, "colt", "mag", "pistol", 0.493, 1.20),
+        COLT("M1911", 0, 8, 44, 1.15, 285, "colt", "mag", "pistol", 0.610, 1.20),
         PYTHON357("R357", 0, 6, 63, 1.80, 405, "magnum", "wheel", "wheel", 0.705, 1.45),
-        SNUB("R38", 0, 5, 46, 1.58, 310, "special", "wheel", "wheel", 0.363, 1.08),
+        SNUB("R38", 0, 5, 46, 1.58, 310, "special", "wheel", "wheel", 0.460, 1.08),
         EAGLE("DE-50", 0, 7, 75, 1.60, 450, "eagle", "mag", "pistol", 0.639, 1.68),
-        M9("M9", 0, 15, 29, 1.00, 205, "nine", "m9", "pistol", 0.472, 0.94),
-        MAC10("MAC-10", 1, 30, 18, 1.22, 66, "mac10", "ingram", "mac", 0.915, 0.60),
+        M9("M9", 0, 15, 29, 1.00, 205, "nine", "m9", "pistol", 0.585, 0.94),
+        MAC10("MAC-10", 1, 30, 18, 1.22, 66, "mac10", "ingram", "mac", 1.012, 0.60),
         UZI("Uzi", 1, 25, 23, 1.20, 98, "uzi", "mag", "uzi", 1.001, 0.56),
         THOMPSON("M1928", 1, 50, 31, 2.05, 113, "thompson", "rifle", "drum", 1.385, 0.73),
         MP7("MP7", 1, 30, 17, 1.03, 69, "mp7", "compact", "mp7", 0.934, 0.43),
@@ -49,7 +49,7 @@ final class Game {
         G3("G3", 2, 20, 51, 1.67, 125, "g3", "rifle", "g3", 1.675, 0.98),
         FAMAS("FAMAS", 2, 25, 29, 1.45, 72, "famas", "rifle", "bull", 1.312, 0.52),
         SCAR("SCAR-H", 2, 20, 47, 1.64, 110, "scar", "rifle", "scar", 1.515, 0.90),
-        AKS("AKS-74U", 2, 30, 34, 1.42, 94, "aks", "rifle", "ak", 1.085, 0.78),
+        AKS("AKS-74U", 2, 30, 34, 1.42, 94, "aks", "rifle", "ak", 1.190, 0.78),
         AUG("AUG", 2, 30, 35, 1.59, 89, "aug", "rifle", "bull", 1.458, 0.63),
         SPAS("SPAS-12", 3, 8, 66, 1.90, 415, "spas", "pump", "spas", 1.527, 1.28),
         AUTO12("AA-12", 3, 20, 50, 2.65, 250, "auto12", "box", "drum12", 1.55, 0.98),
@@ -83,6 +83,23 @@ final class Game {
             if (rounds<=1 || 100*rounds<=15*capacity) return 0;
             if (100*rounds<=30*capacity) return 1;
             return 100*rounds<=50*capacity ? 2:3;
+        }
+        static Weapon[] rollSupply(Weapon primary) {
+            var candidates=new java.util.ArrayList<>(java.util.Arrays.asList(values()));
+            candidates.remove(primary);
+            java.util.Collections.shuffle(candidates);
+            return candidates.subList(0,3).toArray(new Weapon[0]);
+        }
+        static org.json.JSONArray encodeDrops(Weapon[] drops) {
+            if(drops==null) return null;
+            var array=new org.json.JSONArray();
+            for(Weapon weapon:drops) array.put(weapon.ordinal());
+            return array;
+        }
+        static boolean isDrop(Weapon[] drops,Weapon primary,int id) {
+            if(drops==null) return primary.supply().ordinal()==id;
+            for(Weapon drop:drops) if(drop.ordinal()==id) return true;
+            return false;
         }
         Weapon supply() { return this==MGL ? GRENADE : MGL; }
         boolean rifle() { return group!=0 && !lob(); }
@@ -118,6 +135,7 @@ final class Game {
     final Effect effect;
     final int sourceSeat,targetSeat;
     final Weapon sourceWeapon, reserve;
+    final Weapon[] drops;
 
     Game(JSONObject state) throws JSONException { this(state,false); }
     Game(JSONObject state, boolean host) throws JSONException {
@@ -136,6 +154,13 @@ final class Game {
         int secondary=duel.getJSONObject(host?"a":"b").optInt("reserve",-1);
         reserve=secondary>=0 && secondary<Weapon.values().length ? Weapon.values()[secondary]:null;
         me = new Player(duel.getJSONObject(host ? "a" : "b"));
+        var list=duel.getJSONObject(host?"a":"b").optJSONArray("drops");
+        var read=new java.util.ArrayList<Weapon>();
+        if(list!=null) for(int i=0;i<Math.min(3,list.length());i++) {
+            int id=list.optInt(i,-1);
+            if(id>=0 && id<Weapon.values().length && !read.contains(Weapon.values()[id])) read.add(Weapon.values()[id]);
+        }
+        drops=read.isEmpty()?new Weapon[]{me.weapon().supply()}:read.toArray(new Weapon[0]);
         friend = new Player(duel.getJSONObject(host ? "b" : "a"));
         seat=duel.optInt("seat",host?0:1);
         connected=duel.optInt("connected",3);

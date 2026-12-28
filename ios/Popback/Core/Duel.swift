@@ -90,12 +90,12 @@ enum Weapon: Int, CaseIterable, Codable {
         ("MP5", 1, 32, 21, 1.15, 75, "mp5", "compact", "mp", 1.12, 0.54),
         ("M870", 3, 8, 72, 1.60, 690, "pump", "shotgun", "pump", 1.75, 1.40),
         ("M67", 7, 1, 135, 2.80, 0, "boom", "pin", "ball", 0, 0),
-        ("M1911", 0, 8, 44, 1.15, 285, "colt", "mag", "pistol", 0.493, 1.20),
+        ("M1911", 0, 8, 44, 1.15, 285, "colt", "mag", "pistol", 0.610, 1.20),
         ("R357", 0, 6, 63, 1.80, 405, "magnum", "wheel", "wheel", 0.705, 1.45),
-        ("R38", 0, 5, 46, 1.58, 310, "special", "wheel", "wheel", 0.363, 1.08),
+        ("R38", 0, 5, 46, 1.58, 310, "special", "wheel", "wheel", 0.460, 1.08),
         ("DE-50", 0, 7, 75, 1.60, 450, "eagle", "mag", "pistol", 0.639, 1.68),
-        ("M9", 0, 15, 29, 1.00, 205, "nine", "m9", "pistol", 0.472, 0.94),
-        ("MAC-10", 1, 30, 18, 1.22, 66, "mac10", "ingram", "mac", 0.915, 0.60),
+        ("M9", 0, 15, 29, 1.00, 205, "nine", "m9", "pistol", 0.585, 0.94),
+        ("MAC-10", 1, 30, 18, 1.22, 66, "mac10", "ingram", "mac", 1.012, 0.60),
         ("Uzi", 1, 25, 23, 1.20, 98, "uzi", "mag", "uzi", 1.001, 0.56),
         ("M1928", 1, 50, 31, 2.05, 113, "thompson", "rifle", "drum", 1.385, 0.73),
         ("MP7", 1, 30, 17, 1.03, 69, "mp7", "compact", "mp7", 0.934, 0.43),
@@ -104,7 +104,7 @@ enum Weapon: Int, CaseIterable, Codable {
         ("G3", 2, 20, 51, 1.67, 125, "g3", "rifle", "g3", 1.675, 0.98),
         ("FAMAS", 2, 25, 29, 1.45, 72, "famas", "rifle", "bull", 1.312, 0.52),
         ("SCAR-H", 2, 20, 47, 1.64, 110, "scar", "rifle", "scar", 1.515, 0.90),
-        ("AKS-74U", 2, 30, 34, 1.42, 94, "aks", "rifle", "ak", 1.085, 0.78),
+        ("AKS-74U", 2, 30, 34, 1.42, 94, "aks", "rifle", "ak", 1.190, 0.78),
         ("AUG", 2, 30, 35, 1.59, 89, "aug", "rifle", "bull", 1.458, 0.63),
         ("SPAS-12", 3, 8, 66, 1.90, 415, "spas", "pump", "spas", 1.527, 1.28),
         ("AA-12", 3, 20, 50, 2.65, 250, "auto12", "box", "drum12", 1.55, 0.98),
@@ -205,13 +205,21 @@ struct Player: Equatable, Codable {
     var ready = false
     var refillAt: Double?
 
-    // One personal supply per round. The host retains both magazine counts.
+    // The host rolls personal drop choices and retains both magazine counts.
     var reserve: Weapon?
     var reserveAmmo: Int?
+    var drops: [Weapon]?
+    var supplyChoices: [Weapon] {
+        guard let drops, !drops.isEmpty else { return [Self.supply(weapon)] }
+        return Array(drops.prefix(3))
+    }
+    static func rollSupply(_ primary:Weapon) -> [Weapon] {
+        Array(Weapon.allCases.filter { $0 != primary }.shuffled().prefix(3))
+    }
     static func supply(_ primary:Weapon) -> Weapon { primary == .mgl ? .grenade : .mgl }
     @discardableResult mutating func exchange(_ requested:Weapon, elapsed:Double) -> Bool {
         guard elapsed >= 8, hp > 0, refillAt == nil, ammo > 0,
-              requested == (reserve ?? Self.supply(weapon)) else { return false }
+              (reserve.map { $0 == requested } ?? supplyChoices.contains(requested)) else { return false }
         let saved = (weapon,ammo)
         weapon = requested
         ammo = reserveAmmo ?? requested.capacity
@@ -384,6 +392,8 @@ struct Duel: Equatable, Codable {
                 if phase == .finished { round += 1 }
                 a = Player(weapon:a.weapon,ammo:a.weapon.capacity)
                 b = Player(weapon:b.weapon,ammo:b.weapon.capacity)
+                a.drops = Player.rollSupply(a.weapon)
+                b.drops = Player.rollSupply(b.weapon)
                 winner = nil
                 phase = .countdown
                 beginAt = now + Self.countdown
@@ -627,7 +637,7 @@ struct Squad {
             players[seat].ready = true
             if players.allSatisfy(\.ready) {
                 if phase == .finished { round += 1 }
-                players = players.map { Player(weapon:$0.weapon,ammo:$0.weapon.capacity) }
+                players = players.map { Player(weapon:$0.weapon,ammo:$0.weapon.capacity,drops:Player.rollSupply($0.weapon)) }
                 clocks = [FireClock](repeating:FireClock(),count:4)
                 credit = [[Int]](repeating:[],count:4)
                 winner = nil

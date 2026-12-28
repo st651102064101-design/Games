@@ -123,17 +123,19 @@ public class RefereeTest {
             double t=14+i;
             for(boolean p:new boolean[]{true,false}) r.apply(p,Game.Action.READY,Game.Zone.MISS,0);
             r.tick(5);
+            var drops=new Game(r.snapshot(5),seat).drops;
+            Game.Weapon drop=java.util.Arrays.stream(drops).filter(w->w.capacity>1).findFirst().orElse(drops[0]);
             for(boolean p:new boolean[]{true,false}) r.apply(p,Game.Action.HELD,Game.Zone.MISS,t);
             assertFalse(field.centered(t-5));
             for(int j=0;j<20;j++) field.lower(.30+i*.0016);
             assertTrue(field.centered(t-5));
             r.apply(seat,Game.Action.FIRE,Game.Zone.MISS,t+.01);
-            Game g=new Game(r.equip(seat,Game.Weapon.MGL.ordinal(),t+.02),seat);
-            assertEquals(Game.Weapon.MGL,g.me.weapon());
-            assertEquals(6,g.me.ammo());
-            r.apply(seat,Game.Action.FIRE,Game.Zone.MISS,t+.03);
+            Game g=new Game(r.equip(seat,drop.ordinal(),t+.02),seat);
+            assertEquals(drop,g.me.weapon());
+            assertEquals(drop.capacity,g.me.ammo());
+            if(drop.capacity>1) r.apply(seat,Game.Action.FIRE,Game.Zone.MISS,t+.03);
             assertEquals(16,new Game(r.equip(seat,Game.Weapon.P17.ordinal(),t+.04),seat).me.ammo());
-            assertEquals(5,new Game(r.equip(seat,Game.Weapon.MGL.ordinal(),t+.05),seat).me.ammo());
+            assertEquals(Math.max(1,drop.capacity-1),new Game(r.equip(seat,drop.ordinal(),t+.05),seat).me.ammo());
         }
     }
 
@@ -150,20 +152,28 @@ public class RefereeTest {
         move(true,Game.Action.HELD,12.9);
         move(false,Game.Action.HELD,12.9);
         move(true,Game.Action.FIRE,12.91);
-        assertNull(judge.equip(true,35,12.95));
-        assertNull(judge.equip(true,36,13));
-        Game supply=new Game(judge.equip(true,35,13.01),true);
+        var options=new Game(judge.snapshot(12.92),true).drops;
+        assertEquals(3,options.length);
+        assertEquals(3,java.util.Set.of(options).size());
+        var drop=java.util.Arrays.stream(options).filter(w->w.capacity>1).findFirst().orElse(options[0]);
+        var invalid=java.util.Arrays.stream(Game.Weapon.values())
+                .filter(w->w!=Game.Weapon.P17 && !java.util.Arrays.asList(options).contains(w)).findFirst().orElseThrow();
+        assertNull(judge.equip(true,drop.ordinal(),12.95));
+        assertNull(judge.equip(true,invalid.ordinal(),13));
+        Game supply=new Game(judge.equip(true,drop.ordinal(),13.01),true);
         assertEquals(Game.Weapon.P17,supply.reserve);
-        assertEquals(6,supply.me.ammo());
-        move(true,Game.Action.FIRE,13.02);
+        assertEquals(drop.capacity,supply.me.ammo());
+        if(drop.capacity>1) move(true,Game.Action.FIRE,13.02);
         assertEquals(16,new Game(judge.equip(true,0,13.03),true).me.ammo());
-        assertEquals(5,new Game(judge.equip(true,35,13.04),true).me.ammo());
-        move(true,Game.Action.RELOAD,13.05);
-        assertNull(judge.equip(true,0,13.06));
+        assertEquals(Math.max(1,drop.capacity-1),new Game(judge.equip(true,drop.ordinal(),13.04),true).me.ammo());
+        if(drop.capacity>1) {
+            move(true,Game.Action.RELOAD,13.05);
+            assertNull(judge.equip(true,0,13.06));
+        }
         var solo=new TrainingRound(Game.Weapon.MGL);
         solo.elapsed=8;
         assertTrue(solo.exchange());
-        assertEquals(Game.Weapon.GRENADE,solo.weapon);
+        assertEquals(solo.drops[0],solo.weapon);
         assertTrue(solo.exchange());
         var field=new CombatField();
         for(int i=0;i<12;i++) field.lower(.38);

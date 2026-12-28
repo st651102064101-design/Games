@@ -15,6 +15,7 @@ final class Practice {
     private final DroneAudio.Mix[] rotors = new DroneAudio.Mix[TrainingRound.SLOTS];
     private final float[] arrows = new float[8];
     private final boolean[] threats = new boolean[8];
+    private final float[] visibleMarkers = new float[TrainingRound.SLOTS*2];
     private final android.graphics.Path arrow = new android.graphics.Path();
     private int lastTakeoff;
     private final float[] projectile = new float[4];
@@ -29,7 +30,7 @@ final class Practice {
     final CombatField field=new CombatField();
     void exchange() {
         double now=Game.clock();
-        if(!canFire() || now-field.lastSwap<.45 || !round.exchange()) return;
+        if(!canFire() || now-field.lastSwap<.45 || !round.exchange(field.selected(round.drops))) return;
         field.lastSwap=now;
         owner.stopShots();
         owner.weapon=round.weapon;
@@ -253,6 +254,7 @@ final class Practice {
             blaster.cover=s.cover();
             float nearest = Float.POSITIVE_INFINITY;
             java.util.Arrays.fill(arrows,Float.NaN);
+            java.util.Arrays.fill(visibleMarkers,Float.NaN);
             float[] matrix = s.matrix();
             // ARCore's projection can have an off-centre principal point. Remove the
             // forward component of its horizontal row before computing stereo pan.
@@ -281,6 +283,13 @@ final class Practice {
                 float scale = zoom*focal/depth;
                 if (Math.abs(dx) >= .88f*x || Math.abs(dy) >= .76f*y) {
                     markDirection(dx/w,dy/h,threat);
+                }
+                if (Math.abs(dx)<.88f*x && Math.abs(dy)<.76f*y) {
+                    visibleMarkers[2*i]=x+dx;
+                    visibleMarkers[2*i+1]=y+dy;
+                }
+                if (covered && Math.abs(dx)<.88f*x && Math.abs(dy)<.76f*y) {
+                    label(c,"◇",x+dx,y+dy,19,threat?Hud.ORANGE:Hud.MINT);
                 }
                 if (Math.abs(dx) >= x+70 || Math.abs(dy) >= y+70) continue;
                 if (depth < nearest && depth <= s.obstacle()+CoverDepth.BIAS && Math.hypot(dx,dy) <= .155f*scale*round.size()) {
@@ -328,12 +337,18 @@ final class Practice {
                 }
             } else { start=end=null; intercepted=false; }
         }
+        if (!tracked && !paused && !round.intermission()) {
+            for (int i=0;i<round.health.length;i++) {
+                float px=visibleMarkers[2*i], py=visibleMarkers[2*i+1];
+                if(round.health[i]>0 && px>0 && py>0) label(c,"◇",px,py,19,Hud.MINT);
+            }
+        }
         last = now;
         blaster.paused=paused;
         blaster.draw(w,h,now,zoom>1 || paused,round.ammo);
         if (paused) return;
         overlay.effects(c,w,h,now,hurt,zoom,round.hp);
-        field.draw(c,w,h,now,round.elapsed,round.reserve==null?round.weapon.supply():null);
+        field.draw(owner,c,w,h,now,round.elapsed,round.reserve==null?field.selected(round.drops):null);
         overlay.clock(c,(int)Math.ceil(TrainingRound.LENGTH-round.elapsed),round.score,round.weapon);
         String stage = round.intermission() ? (round.wave+1 == TrainingRound.BOSS_WAVE ? "บอสกำลังมา" : "เตรียมระดับ "+(round.wave+1)) :
                     round.boss() ? "BOSS" : "ระดับ "+round.wave+" / "+TrainingRound.BOSS_WAVE;

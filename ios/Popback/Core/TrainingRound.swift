@@ -50,7 +50,7 @@ struct TrainingRound {
 
     init(start: Double, weapon: Weapon = .pistol, heading: Float = .random(in: -0.2...0.2)) {
         self.heading = heading
-        player = Player(weapon:weapon,ammo:weapon.capacity)
+        player = Player(weapon:weapon,ammo:weapon.capacity,drops:Player.rollSupply(weapon))
         self.start = start
         until = start + Self.length
         nextAttack = start + 2

@@ -136,7 +136,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
             if (room == null) return;
             room.tick();
             updateGrip();
-            if(hud.game!=null && hud.game.reserve==null && hud.field.hits==3) exchange(weapon.supply());
+            if(hud.game!=null && hud.game.reserve==null && hud.field.hits==3) exchange(hud.field.selected(hud.game.drops));
             flushSwap();
             if (hud.game != null && hud.game.drill && drill.expired(Game.clock())) {
                 updateDrill(Sight.EMPTY);

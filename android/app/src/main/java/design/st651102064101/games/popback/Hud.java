@@ -90,7 +90,11 @@ final class Hud extends FrameLayout {
             updateMuteLabel();
         });
         swap=button("⇄",()->{
-            if(practice!=null) practice.exchange();
+            if(practice!=null) {
+                if(practice.round.reserve==null) practice.field.cycle(practice.round.drops.length);
+                else practice.exchange();
+            }
+            else if(game!=null && game.reserve==null) field.cycle(game.drops.length);
             else if(canFire() && game.reserve!=null) owner.exchange(game.reserve);
         });
         swap.setVisibility(GONE);
@@ -474,7 +478,6 @@ final class Hud extends FrameLayout {
                 if (badge != null) c.drawBitmap(badge,null,roomFrame,null);
                 label(c,"รอเพื่อนเข้าห้อง",w/2+126,y-37,25,WHITE);
                 label(c,"เลือก สแกนเข้าห้อง แล้วส่องรหัสนี้",w/2+126,y+7,16,MINT);
-                label(c,"ใช้ Wi-Fi เดียวกัน",w/2+126,y+44,15,PALE);
             }
             case CREDITS -> credits(c);
             case SCAN -> scan(c, now);
@@ -502,7 +505,16 @@ final class Hud extends FrameLayout {
         boolean play = live && !paused && !recovering && !drill;
         blaster.visible(play || (paused && !drill && !recovering));
         Game.Weapon reserve=!play?null:solo?practice.round.reserve:game.reserve;
-        swap.setVisibility(reserve==null?GONE:VISIBLE);
+        boolean choices=play && reserve==null && (solo?practice.round.elapsed:supplyAge())>=8 &&
+                (solo?practice.round.drops.length:game.drops.length)>1;
+        swap.setVisibility(reserve==null && !choices?GONE:VISIBLE);
+        if(choices) {
+            var cargo=solo?practice.field:field;
+            var guns=solo?practice.round.drops:game.drops;
+            style(swap,"↻  "+cargo.selected(guns).title,GLASS,WHITE,cargo.hits==0);
+            swap.setContentDescription("เลือกปืนดรอป: "+cargo.selected(guns).title);
+            swap.setAlpha(.85f);
+        }
         if(reserve!=null) {
             style(swap,"⇄  "+reserve.title,GLASS,WHITE,solo?practice.canFire():canFire());
             swap.setAlpha(.65f);
@@ -625,7 +637,6 @@ final class Hud extends FrameLayout {
         text(c,"POP",x,y+12,size,MINT,title,false);
         float offset=p.measureText("POP");
         text(c,"BACK",x+offset,y+12,size,WHITE,title,false);
-        text(c,"ต่อ Wi-Fi เดียวกันเพื่อเล่นกับเพื่อน",x,y+53,15,PALE,regular,false);
         style(primary,"สแกนเข้าห้อง",WHITE,INK,true);
     }
 
@@ -728,7 +739,7 @@ final class Hud extends FrameLayout {
         if (!game.drill) blaster.draw(w,h,now,zoom>1 || game.paused,game.me.ammo());
         if (game.paused && !game.drill) return;
         overlay.effects(c,w,h,now,hurtAt,zoom,game.me.hp());
-        if (!game.drill) field.draw(c,w,h,now,supplyAge(),game.reserve==null && game.me.hp()>0?game.me.weapon().supply():null);
+        if (!game.drill) field.draw(owner,c,w,h,now,supplyAge(),game.reserve==null && game.me.hp()>0?field.selected(game.drops):null);
         if (!game.drill) overlay.clock(c,
                 (int)Math.max(0,Math.ceil(Game.DURATION-(now+offset-game.beginAt))),-1,game.me.weapon());
         if (game.drill) {

@@ -12,6 +12,7 @@ final class Squad {
     private static final class Member {
         Game.Weapon weapon=Game.Weapon.P17;
         Game.Weapon reserve;
+        Game.Weapon[] drops;
         int reserveAmmo;
         int hp=Game.HEALTH, ammo=weapon.capacity, serial;
         boolean ready,active;
@@ -19,7 +20,7 @@ final class Squad {
         final Game.FireClock cadence=new Game.FireClock();
         final ArrayList<Integer> hits=new ArrayList<>();
         JSONObject json() throws JSONException {
-            return new JSONObject().put("weapon",weapon.ordinal()).put("reserve",reserve==null?null:reserve.ordinal()).put("reserveAmmo",reserve==null?null:reserveAmmo).put("hp",hp).put("ammo",ammo)
+            return new JSONObject().put("weapon",weapon.ordinal()).put("drops",Game.Weapon.encodeDrops(drops)).put("reserve",reserve==null?null:reserve.ordinal()).put("reserveAmmo",reserve==null?null:reserveAmmo).put("hp",hp).put("ammo",ammo)
                 .put("hits",new JSONArray()).put("ready",ready).put("verified",true).put("refillAt",refill>0?refill:null);
         }
     }
@@ -83,7 +84,7 @@ final class Squad {
             for(Member m:players) if(!m.ready) return true;
             if(phase==Game.Phase.FINISHED) round++;
             for(Member m:players) {
-                m.reserve=null; m.refill=0; m.hp=Game.HEALTH; m.ammo=m.weapon.capacity; m.hits.clear(); m.cadence.reset(); m.ready=false;
+                m.reserve=null; m.drops=Game.Weapon.rollSupply(m.weapon); m.refill=0; m.hp=Game.HEALTH; m.ammo=m.weapon.capacity; m.hits.clear(); m.cadence.reset(); m.ready=false;
             }
             winner=-1;
             phase=Game.Phase.COUNTDOWN;
@@ -101,8 +102,8 @@ final class Squad {
         if(p.hp<=0) return changed;
         switch(action) {
             case EQUIP -> {
-                Game.Weapon next=p.reserve==null?p.weapon.supply():p.reserve;
-                if (!p.active || p.refill>0 || p.ammo<=0 || now-start<8 || arg!=next.ordinal()) return changed;
+                Game.Weapon next=p.reserve==null && Game.Weapon.isDrop(p.drops,p.weapon,arg) ? Game.Weapon.values()[arg] : p.reserve;
+                if (!p.active || p.refill>0 || p.ammo<=0 || now-start<8 || (next==null || arg!=next.ordinal())) return changed;
                 int count=p.reserve==null?next.capacity:p.reserveAmmo;
                 p.reserve=p.weapon; p.reserveAmmo=p.ammo;
                 p.weapon=next; p.ammo=count;

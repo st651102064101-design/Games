@@ -10,6 +10,7 @@ final class Referee {
     private static final class Player {
         Game.Weapon weapon=Game.Weapon.P17;
         Game.Weapon reserve;
+        Game.Weapon[] drops;
         int reserveAmmo;
         int hp = Game.HEALTH, ammo = weapon.capacity;
         double reload, held;
@@ -17,7 +18,7 @@ final class Referee {
         boolean verified=true, ready;
         final ArrayList<Integer> hits = new ArrayList<>();
         JSONObject json() throws JSONException {
-            return new JSONObject().put("weapon",weapon.ordinal()).put("reserve",reserve==null?null:reserve.ordinal()).put("reserveAmmo",reserve==null?null:reserveAmmo).put("hp",hp).put("ammo",ammo).put("verified",verified)
+            return new JSONObject().put("weapon",weapon.ordinal()).put("drops",Game.Weapon.encodeDrops(drops)).put("reserve",reserve==null?null:reserve.ordinal()).put("reserveAmmo",reserve==null?null:reserveAmmo).put("hp",hp).put("ammo",ammo).put("verified",verified)
                     .put("hits",new org.json.JSONArray(hits)).put("ready",ready)
                     .put("refillAt",reload > 0 ? reload : null);
         }
@@ -126,9 +127,9 @@ final class Referee {
         Player p=host?a:b;
         if (phase==Game.Phase.LIVE) {
             boolean dirty=advance(now);
-            Game.Weapon next=p.reserve==null?p.weapon.supply():p.reserve;
+            Game.Weapon next=p.reserve==null && Game.Weapon.isDrop(p.drops,p.weapon,index) ? Game.Weapon.values()[index] : p.reserve;
             if (phase!=Game.Phase.LIVE || paused || !active || a.hp<=0 || b.hp<=0 ||
-                    p.reload>0 || p.ammo<=0 || now-begin<8 || index!=next.ordinal())
+                    p.reload>0 || p.ammo<=0 || now-begin<8 || (next==null || index!=next.ordinal()))
                 return dirty?snapshot(now):null;
             int count=p.reserve==null?next.capacity:p.reserveAmmo;
             p.reserve=p.weapon; p.reserveAmmo=p.ammo;
@@ -166,6 +167,7 @@ final class Referee {
                 Game.Weapon left=a.weapon,right=b.weapon;
                 a = new Player(); b = new Player();
                 a.weapon=left; b.weapon=right;
+                a.drops=Game.Weapon.rollSupply(left); b.drops=Game.Weapon.rollSupply(right);
                 a.ammo=left.capacity; b.ammo=right.capacity;
                 a.verified = b.verified = true;
                 phase = Game.Phase.COUNTDOWN;

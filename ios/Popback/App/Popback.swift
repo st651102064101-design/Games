@@ -122,7 +122,6 @@ private struct Root: View {
                 HStack(spacing:0) { Text("POP").foregroundStyle(ice); Text("BACK") }
                     .font(.system(size:65,weight:.black,design:.rounded).italic())
                     .lineLimit(1).minimumScaleFactor(0.5)
-                Text("ต่อ Wi-Fi เดียวกันเพื่อเล่นกับเพื่อน").font(.subheadline).foregroundStyle(.white.opacity(0.76))
             }.frame(maxWidth:.infinity,alignment:.leading)
             VStack(spacing:13) {
                 Button { match.chooseSize = true } label: { Action(title:"สร้างห้อง",symbol:"",color:ice) }
@@ -166,7 +165,7 @@ private struct Root: View {
                 } else {
                     Text("ให้อีกเครื่องเลือก “สแกนเข้าห้อง”\nแล้วส่องรหัสนี้").font(.headline)
                 }
-                Text("ใช้ Wi-Fi เดียวกัน และอนุญาตให้แอปค้นหาอุปกรณ์ในเครือข่ายภายใน").font(.subheadline).foregroundStyle(.white.opacity(0.75))
+                Text("อนุญาตให้ Popback ค้นหาอุปกรณ์เมื่อระบบถาม").font(.subheadline).foregroundStyle(.white.opacity(0.75))
             }.frame(maxWidth:320,alignment:.leading)
         }.padding(.vertical,20).padding(.horizontal,54)
     }
@@ -427,7 +426,7 @@ private struct Arena: View {
         let busy = me.refillAt != nil
         return ZStack {
             if !game.paused {
-                FieldOverlay(field:match.field,now:now,age:match.supplyAge,player:me,swap:match.exchange)
+                FieldOverlay(field:match.field,now:now,age:match.supplyAge,player:me,choose:{ match.field.select($0) },swap:match.exchange)
             }
             PlayHUD(match:match,hp:me.hp,ammo:me.ammo,now:now,
                     seconds:max(0,Int(ceil(Duel.duration-((game.pausedAt ?? match.time)-game.beginAt)))),score:nil,
@@ -827,6 +826,12 @@ struct CombatField {
         guard let x=hurtEdge, (0..<0.48).contains(now-hurtAt) else { return nil }
         return (x,1-(now-hurtAt)/0.48)
     }
+    private var selectedDrop = 0
+    func selected(in choices:[Weapon]) -> Weapon { choices[min(selectedDrop,choices.count-1)] }
+    mutating func select(_ index:Int) {
+        guard hits == 0 && (0..<3).contains(index) else { return }
+        selectedDrop=index
+    }
     var lastSwap = -10.0
     private(set) var hits=0
     private(set) var struck = -10.0
@@ -852,7 +857,7 @@ struct CombatField {
     }
     mutating func strike(_ now:Double) { hits=min(3,hits+1); struck=now }
     private var down=0.0
-    mutating func reset() { flights.removeAll(); hits=0; strikeSerial=nil; requested = -10; struck = -10; hurtEdge=nil; lastSwap = -10 }
+    mutating func reset() { flights.removeAll(); selectedDrop=0; hits=0; strikeSerial=nil; requested = -10; struck = -10; hurtEdge=nil; lastSwap = -10 }
     mutating func lower(_ z:Double) { down += 0.35*(z-down) }
     func offset(_ age:Double) -> Double {
         max(-0.34,min(0.35,(0.38-down)*0.79))-0.48*pow(max(0,1-(age-8)/0.65),2)
@@ -871,6 +876,7 @@ struct FieldOverlay:View {
     let field:CombatField
     let now,age:Double
     let player:Player
+    var choose: (Int)->Void = { _ in }
     let swap:()->Void
     @Environment(\.accessibilityReduceMotion) var reduced
     var body:some View {
@@ -896,15 +902,31 @@ struct FieldOverlay:View {
                     .position(x:geo.size.width*0.5,y:geo.size.height-105)
             } else if age>=8 && player.hp>0 {
                 let ready=field.centered(age)
-                VStack(spacing:2) {
-                    Image(systemName:"shippingbox.fill").font(.title2)
-                    Text(ready ? "ยิง \(field.hits)/3" : Player.supply(player.weapon).title+" ↓").font(.caption.bold())
-                }.foregroundStyle(ready ? .black:.white).padding(7)
-                    .background(ready ? Color.mint:Color.black.opacity(0.6),in:RoundedRectangle(cornerRadius:10))
-                    .overlay(RoundedRectangle(cornerRadius:10).stroke(.orange,lineWidth:4)
-                        .opacity(max(0,1-(now-field.struck)/0.25)))
-                    .position(x:geo.size.width/2,y:geo.size.height*(0.5+field.offset(age)))
-                    .allowsHitTesting(false)
+                let selected = field.selected(in:player.supplyChoices)
+                VStack(spacing:6) {
+                    VStack(spacing:1) {
+                        Image(uiImage:Plates.image(selected,detail:false))
+                            .resizable().scaledToFit().frame(width:110,height:50)
+                        Text(ready ? "ยิง \(field.hits)/3" : selected.title)
+                            .font(.caption.bold())
+                    }.foregroundStyle(.white)
+                        .shadow(color:.black,radius:4)
+                        .overlay(Capsule().stroke(.orange,lineWidth:2)
+                            .opacity(max(0,1-(now-field.struck)/0.25)))
+                        .allowsHitTesting(false)
+                    if player.supplyChoices.count > 1 {
+                        HStack(spacing:6) {
+                            ForEach(Array(player.supplyChoices.enumerated()),id:\.offset) { index,item in
+                                Button { choose(index) } label: {
+                                    Image(uiImage:Plates.image(item,detail:false))
+                                        .resizable().scaledToFit().frame(width:57,height:44)
+                                        .background(.black.opacity(0.54),in:Capsule())
+                                        .overlay(Capsule().stroke(item == selected ? ice : .clear,lineWidth:2))
+                                }.buttonStyle(.plain).disabled(field.hits != 0).accessibilityLabel(item.title)
+                            }
+                        }.offset(y:16)
+                    }
+                }.position(x:geo.size.width/2,y:geo.size.height*(0.5+field.offset(age))+30)
             }
         }
     }

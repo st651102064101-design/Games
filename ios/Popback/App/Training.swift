@@ -14,7 +14,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     func swap() {
         let p=round.loadout
         guard tracked, !paused, time-field.lastSwap>0.45,
-              round.exchange(p.reserve ?? Player.supply(p.weapon),at:time) else { return }
+              round.exchange(p.reserve ?? field.selected(in:p.supplyChoices),at:time) else { return }
         field.lastSwap=time
         lastEffect=nil
         weapon=round.loadout.weapon
@@ -32,6 +32,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         let slot: Int
         let x, y, angle: CGFloat
         let attacking: Bool
+        var covered = false
     }
     @Published var indicators: [Indicator] = []
     @Published var tracked = false
@@ -340,6 +341,9 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         guard let camera = view.pointOfView?.presentation else { return }
         let bounds = view.bounds
         guard bounds.width > 0, bounds.height > 0 else { return }
+        #if !targetEnvironment(simulator)
+        let frame = view.session.currentFrame
+        #endif
         var shown = Set<Int>()
         var result: [Indicator] = []
         let active = sentries.indices.filter { !sentries[$0].isHidden }
@@ -352,7 +356,15 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
             let dy = (CGFloat(point.y)/bounds.height-0.5)*zoom
             let turn = atan2(local.x,-local.z)
             let behind = local.z >= 0
-            if !behind && abs(dx) < 0.44 && abs(dy) < 0.38 { continue }
+            if !behind && abs(dx) < 0.44 && abs(dy) < 0.38 {
+                #if !targetEnvironment(simulator)
+                if !tracked || frame.map({ cover.coversDrone($0,target:world) }) == true {
+                    result.append(Indicator(slot:i,x:0.5+dx,y:0.5+dy,angle:0,
+                                            attacking:round.attacking == i || round.boss,covered:true))
+                }
+                #endif
+                continue
+            }
             // The bottom marker means turn around. Offscreen drones in front
             // use their projected direction, including targets above or below.
             let x = behind ? CGFloat(sin(turn)) : dx
@@ -440,7 +452,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         guard tracked && !paused else {
             silence()
             if lock != nil { lock = nil }
-            if !indicators.isEmpty { indicators = [] }
+            if !paused { updateIndicators(zoom:zoom()) }
             return
         }
         let now = time
@@ -652,7 +664,7 @@ struct Training: View {
             if !deck.paused {
                 GeometryReader { proxy in
                     ForEach(deck.indicators,id:\.slot) { marker in
-                        Image(systemName:"arrow.up").font(.system(size:17,weight:.heavy))
+                        Image(systemName:marker.covered ? "eye.slash" : "arrow.up").font(.system(size:17,weight:.heavy))
                             .foregroundStyle(marker.attacking ? ember : ice)
                             .rotationEffect(.radians(marker.angle))
                             .frame(width:30,height:30)
@@ -660,7 +672,7 @@ struct Training: View {
                             .position(x:marker.x*proxy.size.width,y:marker.y*proxy.size.height)
                     }
                 }.allowsHitTesting(false).accessibilityHidden(true)
-                FieldOverlay(field:deck.field,now:now,age:now-round.start,player:round.loadout,swap:deck.swap)
+                FieldOverlay(field:deck.field,now:now,age:now-round.start,player:round.loadout,choose:{ deck.field.select($0) },swap:deck.swap)
             }
             PlayHUD(match:match, hp:round.hp, ammo:round.ammo, now:now,
                     seconds:max(0,min(Int(TrainingRound.length),Int(ceil(round.until-now)))), score:round.score,

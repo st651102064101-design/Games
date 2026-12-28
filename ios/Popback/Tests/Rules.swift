@@ -362,25 +362,29 @@ struct Rules {
     static func supplies() throws {
         var room=Referee()
         for s:Side in [.host,.guest] { _=room.apply(.ready,from:s,now:0) }
+        let choices=room.duel[.host].supplyChoices
+        precondition(choices.count == 3 && Set(choices).count == 3 && !choices.contains(.pistol))
+        let drop=choices.first { $0.capacity > 1 } ?? choices[0]
+        let rejected=Weapon.allCases.first { $0 != .pistol && !choices.contains($0) }!
         _=room.tick(5)
         for s:Side in [.host,.guest] { _=room.apply(.held,from:s,now:12.9) }
         _=room.apply(.fire(zone:.miss),from:.host,now:12.91)
-        _=room.apply(.equip(weapon:.mgl),from:.host,now:12.95)
+        _=room.apply(.equip(weapon:drop),from:.host,now:12.95)
         precondition(room.duel[.host].weapon == .pistol)
-        _=room.apply(.equip(weapon:.rpg),from:.host,now:13)
+        _=room.apply(.equip(weapon:rejected),from:.host,now:13)
         precondition(room.duel[.host].weapon == .pistol)
-        let pickup=room.apply(.equip(weapon:.mgl),from:.host,now:13.01)!
+        let pickup=room.apply(.equip(weapon:drop),from:.host,now:13.01)!
         let data=try JSONEncoder().encode(pickup)
         let copy=try JSONDecoder().decode(Snapshot.self,from:data)
-        precondition(copy.duel[.host].reserveAmmo==16 && copy.duel[.host].ammo==6)
-        _=room.apply(.fire(zone:.miss),from:.host,now:13.02)
+        precondition(copy.duel[.host].reserveAmmo==16 && copy.duel[.host].ammo==drop.capacity)
+        if drop.capacity > 1 { _=room.apply(.fire(zone:.miss),from:.host,now:13.02) }
         _=room.apply(.equip(weapon:.pistol),from:.host,now:13.03)
-        precondition(room.duel[.host].ammo==16 && room.duel[.host].reserveAmmo==5)
+        precondition(room.duel[.host].ammo==16 && room.duel[.host].reserveAmmo==max(1,drop.capacity-1))
         _=room.apply(.reload,from:.host,now:13.04)
-        _=room.apply(.equip(weapon:.mgl),from:.host,now:13.05)
+        _=room.apply(.equip(weapon:drop),from:.host,now:13.05)
         precondition(room.duel[.host].weapon == .pistol)
         var solo=TrainingRound(start:0,weapon:.mgl)
-        precondition(solo.exchange(.grenade,at:8))
+        precondition(solo.exchange(solo.loadout.supplyChoices[0],at:8))
         precondition(solo.exchange(.mgl,at:9))
         print("PASS supply, reserve persistence, reload and rejected swaps")
     }

@@ -127,7 +127,7 @@ final class RoomLink {
             }
             server.start(queue: .main)
             monitor()
-        } catch { fail("เปิดห้องไม่ได้ ลองเชื่อมต่อ Wi-Fi อีกครั้ง") }
+        } catch { fail("เปิดห้องไม่ได้ ลองเชื่อมต่ออีกครั้ง") }
     }
 
     func join(_ room: Room) {
@@ -330,12 +330,12 @@ final class RoomLink {
         if listener != nil {
             if !recovering {
                 if room?.androidOwner != true { deadline = nil }
-                else if (deadline ?? 0) <= clock { fail("ไม่พบห้อง ตรวจสอบ Wi-Fi แล้วสแกนอีกครั้ง") }
+                else if (deadline ?? 0) <= clock { fail("ไม่พบห้อง ลองสแกนอีกครั้ง") }
             }
             return
         }
         guard let room, recovering || (deadline ?? 0) > clock else {
-            fail("ไม่พบห้อง ตรวจสอบ Wi-Fi และสิทธิ์เครือข่ายภายในทั้งสองเครื่อง")
+            fail("ไม่พบห้อง ตรวจสอบการเชื่อมต่อและสิทธิ์ค้นหาอุปกรณ์ของทั้งสองเครื่อง")
             return
         }
         browser?.cancel()

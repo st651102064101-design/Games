@@ -108,7 +108,7 @@ final class RoomLink implements AutoCloseable {
     private boolean hosting() { return owner!=null || judge != null; }
     private final NsdManager.RegistrationListener registration = new NsdManager.RegistrationListener() {
         public void onServiceRegistered(NsdServiceInfo info) {}
-        public void onRegistrationFailed(NsdServiceInfo info,int error) { main.post(() -> fail("เปิดห้องไม่ได้ ตรวจ Wi-Fi")); }
+        public void onRegistrationFailed(NsdServiceInfo info,int error) { main.post(() -> fail("เปิดห้องไม่ได้ ตรวจการเชื่อมต่อ")); }
         public void onServiceUnregistered(NsdServiceInfo info) {}
         public void onUnregistrationFailed(NsdServiceInfo info,int error) {}
     };
@@ -139,7 +139,7 @@ final class RoomLink implements AutoCloseable {
                         multicast.acquire();
                         nsd.registerService(info,NsdManager.PROTOCOL_DNS_SD,registration);
                         registered = true;
-                    } catch (RuntimeException error) { fail("เปิดห้องไม่ได้ ตรวจ Wi-Fi"); }
+                    } catch (RuntimeException error) { fail("เปิดห้องไม่ได้ ตรวจการเชื่อมต่อ"); }
                 });
                 while (!closed) {
                     try (Socket tcp = local.accept()) {
@@ -167,7 +167,7 @@ final class RoomLink implements AutoCloseable {
                     }
                     main.post(this::lost);
                 }
-            } catch (IOException e) { main.post(() -> fail("เปิดห้องไม่ได้ ตรวจ Wi-Fi")); }
+            } catch (IOException e) { main.post(() -> fail("เปิดห้องไม่ได้ ตรวจการเชื่อมต่อ")); }
         },"Popback host").start();
     }
 
@@ -255,7 +255,7 @@ final class RoomLink implements AutoCloseable {
     private boolean searching, resolving;
     private int revision, serial;
     int nextInputSerial() { return hosting()?-1:serial+1; }
-    private static final String NOT_FOUND = "ไม่พบห้อง ลองต่อ Wi-Fi เดียวกันแล้วสร้างห้องใหม่";
+    private static final String NOT_FOUND = "ไม่พบห้อง ลองสแกนหรือสร้างห้องใหม่";
 
     RoomLink(Context context, Room room, Listener listener) {
         this.context=context;
@@ -278,7 +278,7 @@ final class RoomLink implements AutoCloseable {
             nsd.discoverServices(Room.SERVICE, NsdManager.PROTOCOL_DNS_SD, discovery);
             searching = true;
         } catch (RuntimeException e) {
-            fail("ค้นหาห้องไม่ได้ ตรวจสอบการเชื่อมต่อ Wi-Fi");
+            fail("ค้นหาห้องไม่ได้ ตรวจสอบการเชื่อมต่อ");
         }
     }
 

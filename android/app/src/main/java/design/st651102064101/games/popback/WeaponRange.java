@@ -113,7 +113,10 @@ final class WeaponRange extends Dialog {
         p.bottomMargin=px(32);
         aim=control("เล็ง",76,81,Gravity.START,17,false,this::zoom);
         aim.setContentDescription("เล็งขยาย 1.5 เท่า");
-        refill=control("↻",52,155,Gravity.START,25,false,this::reload);
+        refill=control("↻",52,88,Gravity.END,25,false,this::reload);
+        var reloadPosition=(FrameLayout.LayoutParams)refill.getLayoutParams();
+        reloadPosition.bottomMargin+=px(79);
+        refill.setLayoutParams(reloadPosition);
         refill.setContentDescription("รีโหลด");
         fire=control(item.lob() ? "ปา":"ยิง",90,88,Gravity.END,22,true,this::shoot);
         update();
@@ -271,7 +274,7 @@ final class WeaponRange extends Dialog {
             float cx=getWidth()*.5f,cy=getHeight()*.5f;
             if(item.group>=6) {
                 double now=Game.clock();
-                field.draw(canvas,getWidth(),getHeight(),now,0,null);
+                field.draw(getContext(),canvas,getWidth(),getHeight(),now,0,null);
                 if(now-lastShot<1.5) postInvalidateOnAnimation();
                 return;
             }

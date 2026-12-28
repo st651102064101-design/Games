@@ -55,7 +55,14 @@ def update():
     var group: Int { spec.group }
     var capacity: Int { spec.capacity }
     var power: Int { spec.power }
-    var reload: Double { spec.reload }
+    var reload: Double {
+        switch group {
+        case 0: return spec.reload + 0.75
+        case 1, 2: return spec.reload + 0.85
+        case 3, 4: return spec.reload + 1.0
+        default: return spec.reload
+        }
+    }
     var intervalMS: Int { spec.intervalMS }
     var report: String { spec.report }
     var handling: String { spec.handling }
@@ -79,7 +86,7 @@ def update():
         final float muzzle, recoil;
         Weapon(String name,int category,int size,int damage,double seconds,int interval,
                String shot,String refill,String animation,double length,double kick) {
-            title=name; group=category; capacity=size; power=damage; reload=seconds; intervalMS=interval;
+            title=name; group=category; capacity=size; power=damage; reload=seconds+(category==0?.75:category<=2?.85:category<=4?1.0:0); intervalMS=interval;
             report=shot; handling=refill; action=animation; muzzle=(float)length; recoil=(float)kick;
         }
         int intervalMS() { return intervalMS; }

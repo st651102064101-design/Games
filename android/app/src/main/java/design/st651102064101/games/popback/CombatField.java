@@ -26,6 +26,9 @@ final class CombatField {
     double lastSwap=-10, struck=-10;
     private double requested=-10;
     int hits;
+    private int drop;
+    Game.Weapon selected(Game.Weapon[] choices) { return choices[Math.min(drop,choices.length-1)]; }
+    void cycle(int choices) { if(hits==0 && choices>1) drop=(drop+1)%choices; }
     private int strikeSerial=-1;
     boolean requestStrike(double now) { return requestStrike(now,-1); }
     boolean requestStrike(double now,int serial) {
@@ -45,7 +48,7 @@ final class CombatField {
         return true;
     }
     void strike(double now) { hits=Math.min(3,hits+1); struck=now; }
-    void reset() { flights.clear(); hits=0; strikeSerial=-1; requested=struck=-10; hurtX=Float.NaN; lastSwap=-10; }
+    void reset() { flights.clear(); drop=0; hits=0; strikeSerial=-1; requested=struck=-10; hurtX=Float.NaN; lastSwap=-10; }
     void lower(double z) { down+=.35*(z-down); }
     double offset(double age) {
         return Math.max(-.34,Math.min(.35,(.38-down)*.79))-.48*Math.pow(Math.max(0,1-(age-8)/.65),2);
@@ -58,7 +61,7 @@ final class CombatField {
         flights.add(new Flight(gun,now,incoming,hit,point==null?.5f:.5f+(point.x-.5f)*zoom,
                 point==null?.5f:.5f+(point.y-.5f)*zoom,point!=null));
     }
-    void draw(Canvas c,float w,float h,double now,double elapsed,Game.Weapon supply) {
+    void draw(android.content.Context context,Canvas c,float w,float h,double now,double elapsed,Game.Weapon supply) {
         if(!Float.isNaN(hurtX) && now>=hurtAt && now-hurtAt<.48) {
             boolean rear=hurtX<0,front=rear || Math.abs(hurtX-.5f)<.12f;
             float x=front?w/2:(hurtX<.5f?0:w),y=rear?h:front?0:h/2;
@@ -114,13 +117,13 @@ final class CombatField {
             paint.setAlpha((int)(255*Math.max(0,1-(now-struck)/.25)));
             c.drawRoundRect(x-47,y-32,x+47,y+32,12,12,paint);
         }
-        paint.setColor(ready?Hud.MINT:0xb0000000);
-        c.drawRoundRect(x-43,y-28,x+43,y+28,10,10,paint);
-        paint.setColor(ready?Color.BLACK:Color.WHITE);
+        var plate=Armory.plate(context,supply,false);
+        paint.setColor(Color.WHITE);
+        if(plate!=null) c.drawBitmap(plate,null,new RectF(x-54,y-27,x+54,y+19),paint);
         paint.setTextAlign(Paint.Align.CENTER); paint.setTypeface(Typeface.DEFAULT_BOLD);
-        paint.setTextSize(19);
-        c.drawText("◈",x,y-4,paint);
+        paint.setShadowLayer(3,0,1,Color.BLACK);
         paint.setTextSize(13);
-        c.drawText(ready?"ยิง "+hits+"/3":supply.title+" ↓",x,y+17,paint);
+        c.drawText(ready?"ยิง "+hits+"/3":supply.title,x,y+27,paint);
+        paint.clearShadowLayer();
     }
 }
