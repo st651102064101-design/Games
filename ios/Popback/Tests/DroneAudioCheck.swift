@@ -3,7 +3,33 @@ import AVFoundation
 // Exercise the actual player, varispeed and pan nodes without opening a speaker.
 @main
 struct DroneAudioCheck {
+    static func discreteCheck() throws {
+        let e=AVAudioEngine(), spatial=DiscreteSurround()
+        let mono=AVAudioFormat(standardFormatWithSampleRate:44100,channels:1)!
+        let output=CombatSpatial.output(rate:44100,surround:true)
+        let node=spatial.node(format:output)
+        e.attach(node)
+        e.connect(node,to:e.outputNode,format:output)
+        try e.enableManualRenderingMode(.offline,format:output,maximumFrameCount:4096)
+        let b=AVAudioPCMBuffer(pcmFormat:output,frameCapacity:4096)!
+        let tone=AVAudioPCMBuffer(pcmFormat:mono,frameCapacity:2048)!
+        tone.frameLength=2048
+        for i in 0..<2048 { tone.floatChannelData![0][i]=0.15*sin(Float(i)*0.1) }
+        try e.start()
+        for (bearing, expected) in [(0.0,2),(-30,0),(30,1),(-90,4),(90,5),(-150,6),(150,7)] {
+          spatial.play(0,tone,bearing:bearing,volume:1,loop:true)
+          for _ in 0..<3 { _ = try e.renderOffline(4096,to:b) }
+          for channel in 0..<8 {
+            let samples = b.floatChannelData![channel]
+            let peak = (0..<4096).map { abs(samples[$0]) }.max()!
+            precondition(channel == expected ? peak > 0.1 : peak < 0.0001)
+          }
+        }
+        print("PASS: discrete 7.1 PCM output, front, side and rear channels")
+    }
+
     static func main() throws {
+        try discreteCheck()
         let engine = AVAudioEngine()
         let mono = AVAudioFormat(standardFormatWithSampleRate:44100,channels:1)!
         let stereo = AVAudioFormat(standardFormatWithSampleRate:44100,channels:2)!

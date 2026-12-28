@@ -7,9 +7,11 @@ import java.util.Map;
 final class DroneAudio {
     static final class Mix {
         float gain, pan, rate;
+        double bearing;
 
         // lateral and depth are camera-space metres, independent of projection and zoom.
         void set(float lateral, float depth, float range, boolean covered, float approach, boolean boss, int index) {
+            bearing=Math.toDegrees(Math.atan2(lateral,depth));
             float distance = Math.max(.1f, range);
             float rear = Math.max(0, -depth/distance);
             float reach = Math.min(1, 1.25f/distance);
@@ -24,6 +26,7 @@ final class DroneAudio {
     }
 
     private final SoundPool pool;
+    private final SurroundAudio surround;
     private final int[] samples = new int[TrainingRound.SLOTS], streams = new int[TrainingRound.SLOTS];
     private final Mix[] current = new Mix[TrainingRound.SLOTS];
     private final int liftoff, spindown;
@@ -32,7 +35,12 @@ final class DroneAudio {
     private double next;
 
     DroneAudio(SoundPool pool, Map<String,Integer> cues) {
-        this.pool = pool;
+        this(pool,cues,null);
+    }
+
+    DroneAudio(SoundPool pool, Map<String,Integer> cues, SurroundAudio surround) {
+        this.pool=pool;
+        this.surround=surround;
         for (int i=0; i<samples.length; i++) {
             current[i] = new Mix();
             samples[i] = cues.getOrDefault("rotor"+(i%3), 0);
@@ -42,23 +50,26 @@ final class DroneAudio {
     }
 
     void update(Mix[] cues, boolean takeoff, double now) {
+        boolean spatial=surround!=null && surround.available();
         if (takeoff && liftoff != 0) {
             Mix launch = new Mix();
             int count = 0;
             for (Mix cue : cues) if (cue.gain > 0) {
+                if(count==0) launch.bearing=cue.bearing;
                 launch.gain += cue.gain;
                 launch.pan += cue.pan;
                 count++;
             }
             launch.gain = Math.min(.26f, launch.gain*.7f);
             launch.pan /= Math.max(1, count);
-            if (count > 0) rise = pool.play(liftoff, launch.left(), launch.right(), 2, 0, 1);
+            if (count > 0) rise = play(liftoff,launch,2,false,1,1,spatial);
         }
         boolean adjust = now >= next;
         if (adjust) next = now + .032;
         for (int i=0; i<streams.length; i++) {
             if (i >= cues.length) { stop(i); continue; }
             Mix cue = cues[i], voice = current[i];
+            if (streams[i]!=0 && (streams[i]<0)!=spatial) stop(i);
             if (!(cue.gain > 0) || samples[i] == 0) {
                 stop(i);
                 continue;
@@ -71,10 +82,13 @@ final class DroneAudio {
             }
             voice.gain += (cue.gain - voice.gain) * .26f;
             voice.pan += (cue.pan - voice.pan) * .45f;
+            voice.bearing=cue.bearing;
             voice.rate += (cue.rate - voice.rate) * .30f;
             if (streams[i] == 0) {
                 // Permanent loops outrank short transients so a burst cannot evict them.
-                streams[i] = pool.play(samples[i], voice.left(), voice.right(), 5, -1, voice.rate);
+                streams[i] = play(samples[i],voice,5,true,voice.rate,1,spatial);
+            } else if(streams[i]<0) {
+                surround.update(streams[i],voice.bearing,voice.gain,voice.rate);
             } else {
                 pool.setVolume(streams[i], voice.left(), voice.right());
                 pool.setRate(streams[i], voice.rate);
@@ -82,8 +96,18 @@ final class DroneAudio {
         }
     }
 
+    private int play(int sample,Mix voice,int priority,boolean loop,float speed,float scale,boolean spatial) {
+        if(spatial) return surround.play(sample,voice.bearing,voice.gain*scale,loop,speed);
+        return pool.play(sample,voice.left()*scale,voice.right()*scale,priority,loop?-1:0,speed);
+    }
+
+    private void stopStream(int stream) {
+        if(stream<0) surround.stop(stream);
+        else if(stream>0) pool.stop(stream);
+    }
+
     private void stop(int i) {
-        if (streams[i] != 0) pool.stop(streams[i]);
+        if (streams[i] != 0) stopStream(streams[i]);
         streams[i] = 0;
     }
 
@@ -95,15 +119,16 @@ final class DroneAudio {
 
     void destroyed(int i) {
         if (streams[i] == 0) return;
+        boolean spatial=streams[i]<0;
         stop(i);
         Mix voice = current[i];
         if (spindown != 0)
-            tails[i] = pool.play(spindown, .85f*voice.left(), .85f*voice.right(), 2, 0, 1);
+            tails[i] = play(spindown,voice,2,false,1,.85f,spatial);
     }
 
     void stopLoops() {
         for (int i=0; i<streams.length; i++) stop(i);
-        if (rise != 0) pool.stop(rise);
+        if (rise != 0) stopStream(rise);
         rise = 0;
         next = 0;
     }
@@ -111,7 +136,7 @@ final class DroneAudio {
     void stop() {
         stopLoops();
         for (int i=0; i<tails.length; i++) {
-            if (tails[i] != 0) pool.stop(tails[i]);
+            if (tails[i] != 0) stopStream(tails[i]);
             tails[i] = 0;
         }
     }

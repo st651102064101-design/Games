@@ -25,6 +25,17 @@ public class TrainingTest {
         assertEquals(0,blaster.bankAt(3),0);
     }
 
+    @Test public void discreteSurroundSpeakers() {
+        int[] angle={0,-30,30,-90,90,-150,150};
+        int[] speaker={2,0,1,6,7,4,5};
+        for(int i=0;i<angle.length;i++) {
+            float[] gains=SurroundAudio.gains(angle[i],1);
+            for(int channel=0;channel<8;channel++) {
+                assertEquals(channel==speaker[i] ? 1 : 0,gains[channel],.0001f);
+            }
+        }
+    }
+
     @Test public void directionalFlight() {
         assertTrue(MainActivity.channel(1,-90,false) > 10*MainActivity.channel(1,-90,true));
         assertTrue(MainActivity.channel(1,90,true) > 10*MainActivity.channel(1,90,false));

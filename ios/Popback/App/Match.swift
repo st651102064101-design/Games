@@ -54,7 +54,7 @@ private final class WeaponAudio {
     func rotors(_ cues: [RotorMix?], takeoff: Bool) {
         queue.async { [weak self] in
             guard let self else { return }
-            if cues.isEmpty { self.loaded?.drones.stop(keepTails:true) }
+            if cues.isEmpty { self.loaded?.stopRotors() }
             else { self.bank.fly(cues, takeoff: takeoff) }
         }
     }
@@ -73,6 +73,10 @@ private final class WeaponAudio {
 private final class WeaponBank {
     private let engine = AVAudioEngine()
     let drones: DroneAudio
+    private let environment = AVAudioEnvironmentNode()
+    private let surround = DiscreteSurround()
+    private var discreteOutput: AVAudioSourceNode?
+    private var routeObserver: NSObjectProtocol?
     private static let shotCount = 11
     // The last two voices isolate local and remote M134s. A new round
     // extends the loop deadline without stacking another burst on top.
@@ -90,7 +94,16 @@ private final class WeaponBank {
     init(queue:DispatchQueue) {
         self.queue=queue
         try? AVAudioSession.sharedInstance().setCategory(.playback,options:[.mixWithOthers])
-        drones = DroneAudio(engine: engine, format: format)
+        let session = AVAudioSession.sharedInstance()
+        try? session.setActive(true)
+        engine.attach(environment)
+        CombatSpatial.configure(environment)
+        let useSurround = session.maximumOutputNumberOfChannels >= 8
+        if useSurround { try? session.setPreferredOutputNumberOfChannels(8) }
+        let surroundRate = session.sampleRate > 0 ? session.sampleRate : 48000
+        let output = CombatSpatial.output(rate:surroundRate,surround:useSurround && session.outputNumberOfChannels == 8)
+        engine.connect(environment,to:engine.mainMixerNode,format:CombatSpatial.output(rate:44100,surround:false))
+        drones = DroneAudio(engine:engine,format:format,environment:environment)
         let reports = Set(Weapon.allCases.flatMap { gun in
             [gun.report+"0", gun.report+"1"] + (gun.lob ? [] : ["load_"+gun.handling])
         }).union(["liftoff", "spindown", "rotor0", "rotor1", "rotor2"])
@@ -107,20 +120,87 @@ private final class WeaponBank {
         }
         for voice in voices {
             engine.attach(voice)
-            engine.connect(voice,to:engine.mainMixerNode,format:format)
+            engine.connect(voice,to:environment,format:format)
+        }
+        if output.channelCount == 8 { connectSurround(output) }
+        engine.prepare()
+        routeObserver = NotificationCenter.default.addObserver(forName:AVAudioSession.routeChangeNotification,
+            object:nil,queue:nil) { [weak self] _ in
+            self?.queue.async { [weak self] in self?.refreshRoute() }
+        }
+    }
+
+    deinit {
+        if let routeObserver { NotificationCenter.default.removeObserver(routeObserver) }
+    }
+
+    private func connectSurround(_ output: AVAudioFormat) {
+        let node = surround.node(format:output)
+        engine.attach(node)
+        engine.disconnectNodeOutput(engine.mainMixerNode)
+        engine.connect(node,to:engine.outputNode,format:output)
+        discreteOutput = node
+    }
+
+    private func refreshRoute() {
+        let session = AVAudioSession.sharedInstance()
+        let wantsSurround = session.maximumOutputNumberOfChannels >= 8
+        if wantsSurround && session.outputNumberOfChannels != 8 {
+            try? session.setPreferredOutputNumberOfChannels(8)
+        }
+        let surround = wantsSurround && session.outputNumberOfChannels == 8
+        guard (discreteOutput != nil) != surround else { return }
+        stop(keepFlight:false)
+        engine.stop()
+        if let node = discreteOutput { engine.detach(node); discreteOutput = nil }
+        if surround {
+            connectSurround(CombatSpatial.output(rate:session.sampleRate,surround:true))
+        } else {
+            engine.connect(engine.mainMixerNode,to:engine.outputNode,format:nil)
         }
         engine.prepare()
     }
 
     func destroyed(_ i: Int) {
-        drones.destroyed(i, clip:clips["spindown"])
+        if discreteOutput != nil {
+            surround.stop(100+i)
+            if let clip = clips["spindown"], let cue = rotorCues[i] {
+                surround.play(120+i,clip,bearing:cue.bearing,volume:cue.gain*0.85,loop:false)
+            }
+        } else { drones.destroyed(i, clip:clips["spindown"]) }
+    }
+
+    private var rotorCues = Array<RotorMix?>(repeating:nil,count:6)
+
+    func stopRotors() {
+        drones.stop(keepTails:true)
+        for i in 100...106 { surround.stop(i) }
     }
 
     func fly(_ cues: [RotorMix?], takeoff: Bool) {
         if !engine.isRunning {
             do { try engine.start() } catch { return }
         }
-        drones.update(cues, takeoff: takeoff, clips: clips)
+        guard discreteOutput != nil else {
+            drones.update(cues, takeoff: takeoff, clips: clips)
+            return
+        }
+        for i in rotorCues.indices {
+            let cue = cues.indices.contains(i) ? cues[i] : nil
+            rotorCues[i] = cue
+            guard let cue, let clip = clips["rotor"+String(i%3)] else {
+                surround.stop(100+i)
+                continue
+            }
+            if surround.playing(100+i) {
+                surround.update(100+i,bearing:cue.bearing,volume:cue.gain,speed:cue.rate)
+            } else {
+                surround.play(100+i,clip,bearing:cue.bearing,volume:cue.gain,loop:true,speed:cue.rate)
+            }
+        }
+        if takeoff, let cue = cues.compactMap({$0}).first, let clip = clips["liftoff"] {
+            surround.play(106,clip,bearing:cue.bearing,volume:0.21,loop:false)
+        }
     }
 
     func stop(keepFlight: Bool) {
@@ -129,9 +209,10 @@ private final class WeaponBank {
             deadlines[i]=nil
             looping[i]=false
         }
-        for voice in voices { voice.stop() }
+        for (id,voice) in voices.enumerated() { voice.stop(); surround.stop(id) }
         if keepFlight { return }
         drones.stop()
+        surround.clear()
         engine.pause()
     }
 
@@ -150,6 +231,7 @@ private final class WeaponBank {
         if sustained {
             let voice=voices[Self.shotCount+3+i]
             voice.stop()
+            surround.stop(Self.shotCount+3+i)
             schedule("brake",voice:voice,volume:level[i],bearing:motorBearing[i])
         }
     }
@@ -159,13 +241,16 @@ private final class WeaponBank {
         level[i]=volume
         motorBearing[i] = bearing
         if deadlines[i] != nil {
-            voice.pan = ShotDirection.pan(bearing)
+            surround.update(Self.shotCount+3+i,bearing:bearing,volume:volume)
+            CombatSpatial.place(voice,at:CombatSpatial.position(bearing),in:environment)
             voice.volume = volume * ShotDirection.gain(bearing)
         }
         if deadlines[i] == nil {
             schedule("spin",voice:voice,volume:volume,bearing:bearing)
             if preview, let loop=clips["burst"] {
-                voice.scheduleBuffer(loop,at:nil,options:.loops)
+                if discreteOutput != nil {
+                    schedule("burst",voice:voice,volume:volume,loop:true,bearing:bearing)
+                } else { voice.scheduleBuffer(loop,at:nil,options:.loops) }
                 looping[i]=true
             }
         } else if !looping[i] {
@@ -200,7 +285,11 @@ private final class WeaponBank {
         if !engine.isRunning {
             do { try engine.start() } catch { return }
         }
-        voice.pan = ShotDirection.pan(bearing)
+        if discreteOutput != nil, let id = voices.firstIndex(where:{$0 === voice}) {
+            surround.play(id,samples,bearing:bearing,volume:volume,loop:loop)
+            return
+        }
+        CombatSpatial.place(voice,at:CombatSpatial.position(bearing),in:environment)
         voice.volume = volume * ShotDirection.gain(bearing)
         voice.scheduleBuffer(samples, at:nil, options:loop ? [.interrupts,.loops]:.interrupts)
         if !voice.isPlaying { voice.play() }

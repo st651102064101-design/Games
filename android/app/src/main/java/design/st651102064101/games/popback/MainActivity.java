@@ -146,6 +146,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         }
     };
     private SoundPool audio;
+    private SurroundAudio surround;
     private DroneAudio drones;
     private boolean resumed;
     private int tag, hurtSound;
@@ -158,10 +159,28 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     private void loadCue(String key,String folder) {
         if (cues.containsKey(key)) return;
         try (var fd=getAssets().openFd("Sidearm/"+folder+"/"+key+".wav")) {
-            cues.put(key,audio.load(fd,1));
+            int sample=audio.load(fd,1);
+            cues.put(key,sample);
+            surround.load(sample,getAssets().open("Sidearm/"+folder+"/"+key+".wav"));
         } catch (java.io.IOException e) {
             android.util.Log.e("Popback","Cannot load "+key,e);
         }
+    }
+
+    private int playAudio(int sample,float volume,double bearing,int priority,boolean loop) {
+        int stream=surround.play(sample,bearing,volume,loop,1);
+        if(stream!=0) return stream;
+        return audio.play(sample,channel(volume,bearing,false),channel(volume,bearing,true),priority,loop?-1:0,1);
+    }
+
+    private void stopAudio(int stream) {
+        if(stream<0) surround.stop(stream);
+        else if(stream>0) audio.stop(stream);
+    }
+
+    private void positionAudio(int stream,float volume,double bearing) {
+        if(stream<0) surround.update(stream,bearing,volume,1);
+        else if(stream>0) audio.setVolume(stream,channel(volume,bearing,false),channel(volume,bearing,true));
     }
 
     // One attack, one loop and a brake per shooter. The watchdog also
@@ -170,24 +189,26 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     private final Motor[] motors={new Motor(),new Motor()};
     private final class Motor {
         private int attack,stream,brake;
-        private float left, right;
+        private float level;
+        private double direction;
         private boolean live;
         private final Runnable stop=this::release;
         private final Runnable begin=()->{
             if (!live || stream!=0) return;
             int sample=cues.getOrDefault("burst",0);
-            if (sample!=0) stream=audio.play(sample,left,right,2,-1,1);
+            if (sample!=0) stream=playAudio(sample,level,direction,2,true);
         };
 
         void shot(float level,boolean preview,double bearing) {
-            left=channel(level,bearing,false);
-            right=channel(level,bearing,true);
-            if (stream!=0) audio.setVolume(stream,left,right);
-            if (attack!=0) audio.setVolume(attack,left,right);
+            this.level=level;
+            direction=bearing;
+            if (stream<0 && !surround.available()) stream=0;
+            positionAudio(stream,level,bearing);
+            positionAudio(attack,level,bearing);
             if (!live) {
-                if (brake!=0) audio.stop(brake);
+                if (brake!=0) stopAudio(brake);
                 live=true;
-                attack=audio.play(cues.getOrDefault("spin",0),left,right,2,0,1);
+                attack=playAudio(cues.getOrDefault("spin",0),level,direction,2,false);
                 if (preview) motorTimer.postDelayed(begin,92);
             } else if (stream==0) begin.run();
             motorTimer.removeCallbacks(stop);
@@ -199,17 +220,17 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
             motorTimer.removeCallbacks(stop);
             motorTimer.removeCallbacks(begin);
             if (stream==0) return;
-            audio.stop(stream);
+            stopAudio(stream);
             stream=0;
-            brake=audio.play(cues.getOrDefault("brake",0),left,right,2,0,1);
+            brake=playAudio(cues.getOrDefault("brake",0),level,direction,2,false);
         }
 
         void silence() {
             motorTimer.removeCallbacks(stop);
             motorTimer.removeCallbacks(begin);
-            if (stream!=0) audio.stop(stream);
-            if (brake!=0) audio.stop(brake);
-            if (attack!=0) audio.stop(attack);
+            if (stream!=0) stopAudio(stream);
+            if (brake!=0) stopAudio(brake);
+            if (attack!=0) stopAudio(attack);
             stream=attack=brake=0;
             live=false;
         }
@@ -242,14 +263,15 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         int sample=cues.getOrDefault(key,0);
         if (sample==0) return;
         int slot=reload ? playing.length-1 : voice;
-        if (playing[slot]!=0) audio.stop(playing[slot]);
-        playing[slot]=audio.play(sample,channel(volume,bearing,false),channel(volume,bearing,true),reload?2:1,0,1);
+        if (playing[slot]!=0) stopAudio(playing[slot]);
+        playing[slot]=playAudio(sample,volume,bearing,reload?2:1,false);
         if (!reload) voice=(voice+1)%(playing.length-1);
     }
 
     void stopWeaponAudio() {
         if (drones != null) drones.stop();
         stopShots();
+        if (surround!=null) surround.drop();
     }
 
     void stopFlight() {
@@ -266,7 +288,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
 
     void stopShots() {
         for (Motor motor:motors) motor.silence();
-        for (int stream:playing) if (stream!=0) audio.stop(stream);
+        for (int stream:playing) if (stream!=0) stopAudio(stream);
         java.util.Arrays.fill(playing,0);
     }
     private boolean muted;
@@ -293,12 +315,19 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         setContentView(layout);
         AudioAttributes effect = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
+        surround = new SurroundAudio(this,effect);
         audio = new SoundPool.Builder().setMaxStreams(28).setAudioAttributes(effect).build();
         for (String key:new String[]{"liftoff","spindown","rotor0","rotor1","rotor2"}) loadCue(key);
-        drones = new DroneAudio(audio,cues);
+        drones = new DroneAudio(audio,cues,surround);
         for (String key:new String[]{"spin","burst","brake"}) loadCue(key,"Minigun");
         tag = audio.load(this,R.raw.tag,1);
         hurtSound = audio.load(this,R.raw.hurt,1);
+        try {
+            surround.load(tag,getResources().openRawResource(R.raw.tag));
+            surround.load(hurtSound,getResources().openRawResource(R.raw.hurt));
+        } catch(java.io.IOException e) {
+            android.util.Log.w("Popback","Surround impact cue unavailable",e);
+        }
         for (var item:Game.Weapon.values()) {
             loadCue(item.report+"0");
             loadCue(item.report+"1");
@@ -537,7 +566,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     void confirmed() { confirmed(Double.NaN); }
 
     void confirmed(double bearing) {
-        if (!muted) audio.play(tag,channel(.78f,bearing,false),channel(.78f,bearing,true),3,0,1);
+        if (!muted) playAudio(tag,.78f,bearing,3,false);
     }
 
     void zoom(float factor) {
@@ -602,7 +631,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
 
     void feedback(boolean hurt, boolean shot, boolean chargeNeeded, boolean mine, double bearing) {
         if (!muted) {
-            if (hurt) audio.play(hurtSound,channel(.93f,bearing,false),channel(.93f,bearing,true),4,0,1);
+            if (hurt) playAudio(hurtSound,.93f,bearing,4,false);
             if (shot) {
                 Game.Weapon gun=mine || hud.game==null ? weapon : hud.game.sourceWeapon;
                 playWeapon(gun,false,mine ? .72f : .34f,!mine,mine ? Double.NaN : bearing);
@@ -857,6 +886,7 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         if (tutorial != null) tutorial.stop();
         hud.blaster.close();
         stopWeaponAudio();
+        surround.drop();
         audio.release();
         super.onDestroy();
     }

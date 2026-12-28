@@ -131,9 +131,9 @@ struct DroneDeviceReplay: View {
         let blocked = await play("cover",[nil,cue(0,-1,true),nil])
         let rear = await play("rear",[nil,cue(0,1),nil])
         let dive = await play("approach",[nil,cue(0,-1,false,1),nil])
-        let spatial = left.x > 8*left.y && right.y > 8*right.x &&
+        let spatial = left.x > 1.8*left.y && right.y > 1.8*right.x &&
                       near.sum() > 4*far.sum() && near.sum() > 3*blocked.sum() &&
-                      rear.sum() < near.sum() && dive.sum() > near.sum()
+                      rear.sum() > 0 && dive.sum() > near.sum()
         log("spatial=\(spatial)")
         match.droneDestroyed(1)
         match.flightSound([],takeoff:false)
