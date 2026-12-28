@@ -29,7 +29,7 @@
 | Previews | ภาพพื้นโปร่งใส 760 × 328 จำนวน 40 ภาพที่ใช้ในเมนู |
 | Props | 13 ชิ้น เช่น ลังกระสุน กล่องลูกซอง แม็กกาซีน สายกระสุน กล้องเล็ง และอุปกรณ์ทีมสำหรับจัดฉาก |
 | Effects | แสงปากกระบอก 3 แบบ ปลอก 3 แบบ และแนวกระสุน รวม 7 โมเดลแยก |
-| Sounds | เสียงยิงหรือขว้าง 80 ไฟล์ สลับกัน 2 เสียงต่อรุ่น และเสียงเติมกระสุน 13 แบบ |
+| Sounds | เสียงยิงหรือขว้าง 80 ไฟล์ สลับกัน 2 เสียงต่อรุ่น เสียงเติมกระสุน 13 แบบ และเสียงโดรน 5 ไฟล์ |
 | range.jpg | ฉากเป้าจำลองในสนามลองยิง เรนเดอร์จาก Blender โดยวางจุดกึ่งกลางไว้ที่ศูนย์ปืน |
 | weapons.csv | รหัสอาวุธ ชื่อ หมวด ความจุ ดาเมจ ระยะเวลาต่อนัด และรหัสเสียงในเกม |
 
@@ -44,6 +44,7 @@ Each GLB is self-contained. Coordinates use +Y up and −Z forward in viewmodel 
 - Other firearms have separate moving parts with Idle, Draw, Walk, Fire, Reload and Aim. Throws replace the final three with Throw, Replenish and Ready.
 - The two presentations together have 495 animation clips. The 13 props and seven effects are static geometry. In the app the effect system places and moves the shot effects during play.
 - Each report uses `Sounds/<report>0.wav` and `Sounds/<report>1.wav`. Reloads use `Sounds/load_<handling>.wav`. For throwables the pin and delayed explosion are part of the same cue. WAV files are mono PCM16 at 44.1 kHz.
+- Practice uses the [DJI Mini 3 recording by DrinkingPeter](https://freesound.org/people/DrinkingPeter/sounds/706891/) (CC0). Rebuild `liftoff.wav`, `spindown.wav` and three independent rotor loops with `python3 scripts/armory/drone_sound.py /path/to/706891_14079947-hq.mp3`. Both clients mix these locally in camera space.
 - The game intervals in weapons.csv are for play balance. A press held still starts repeating after 145 ms. A tap produces one shot. Dragging moves a control and cancels repeat. Release, pause, loss of input or a reload ends that press.
 
 ### Credits and reuse

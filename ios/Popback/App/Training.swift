@@ -64,6 +64,10 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     private var clock = PracticeClock()
     var time: Double { clock.reading(GameClock.now) }
     private var feedback: (Effect) -> Void = { _ in }
+    var flightSound: ([RotorMix?], Bool) -> Void = { _,_ in }
+    var destroyed: (Int) -> Void = { _ in }
+    private var audible = false
+    private var lastTakeoff = 0
     private let scene = SCNScene()
     #if targetEnvironment(simulator)
     let view: SCNView = SCNView()
@@ -142,6 +146,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
     }
 
     func stop() {
+        silence()
         running = false
         motion.stopAccelerometerUpdates()
         tilt = TiltPause()
@@ -221,6 +226,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         paused = false
         hurtAt = -10
         start = time + Duel.countdown
+        lastTakeoff = 0
         field.reset()
         round = TrainingRound(start:start,weapon:weapon)
         stamp = -10
@@ -281,6 +287,39 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
             }
             node.childNode(withName:"alert",recursively:false)?.isHidden = round.attacking != i
         }
+    }
+
+    private func silence() {
+        guard audible else { return }
+        audible = false
+        flightSound([], false)
+    }
+
+    private func updateFlightSound(_ now: Double) {
+        guard !round.intermission, let camera = view.pointOfView?.presentation else {
+            silence()
+            return
+        }
+        #if !targetEnvironment(simulator)
+        let frame = view.session.currentFrame
+        #endif
+        let cues = sentries.enumerated().map { i, node -> RotorMix? in
+            guard round.health[i] > 0 else { return nil }
+            let point = node.simdWorldPosition
+            let local = camera.simdConvertPosition(point, from:nil)
+            guard simd_length_squared(local).isFinite else { return nil }
+            #if targetEnvironment(simulator)
+            let covered = false
+            #else
+            let covered = frame.map { cover.coversDrone($0, target:point) } ?? false
+            #endif
+            return RotorMix(position:local, covered:covered,
+                            approach:round.attacking == i ? round.approach(now) : 0,
+                            boss:round.boss, index:i)
+        }
+        flightSound(cues, lastTakeoff != round.wave)
+        lastTakeoff = round.wave
+        audible = true
     }
 
     private func target() -> Int? {
@@ -363,6 +402,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
         guard phase == .playing else { return }
         clock.track(tracked && !paused, at: GameClock.now)
         guard tracked && !paused else {
+            silence()
             if lock != nil { lock = nil }
             return
         }
@@ -404,10 +444,12 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
             orb = nil
         }
         if round.finished(now) {
+            silence()
             phase = .results
             UIApplication.shared.isIdleTimerDisabled = false
             return
         }
+        updateFlightSound(now)
         let hit = target()
         if lock != hit { lock = hit }
     }
@@ -438,6 +480,7 @@ private final class FlightDeck: NSObject, ObservableObject, ARSessionDelegate {
             onHit(before-round.health[index],CGPoint(x:CGFloat(p.x)/max(1,view.bounds.width),y:CGFloat(p.y)/max(1,view.bounds.height)),now)
         }
         if let index, round.health[index] <= 0 {
+            destroyed(index)
             let center = sentries[index].position
             sentries[index].isHidden = true
             lock = nil
@@ -515,7 +558,9 @@ struct Training: View {
         .onAppear {
             match.solo = true
             deck.weapon=match.weapon
-            deck.changed={ item in match.stopPreview(); match.weapon=item }
+            deck.changed = match.changeTrainingWeapon
+            deck.flightSound = match.flightSound
+            deck.destroyed = match.droneDestroyed
             match.numbers = []
             deck.onHit = { loss, point, time in match.confirmed(loss,point:point,now:time) }
             deck.open { event in match.feedback(event) }

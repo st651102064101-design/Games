@@ -13,6 +13,57 @@ import static org.junit.Assert.*;
 import static org.junit.Assume.assumeTrue;
 
 public class TrainingTest {
+    @Test public void directionalFlight() {
+        var mix = new DroneAudio.Mix();
+        mix.set(0,2,2,false,0,false,1);
+        float hover = mix.gain, idle = mix.rate;
+        assertEquals(.146875f, hover, .00001f);
+        assertEquals(mix.left(), mix.right(), .00001f);
+        mix.set(0,-2,2,false,0,false,1);
+        assertTrue(mix.gain > 0 && mix.gain < hover);
+        mix.set(0,2,2,true,0,false,1);
+        assertTrue(mix.gain > 0 && mix.gain < hover*.4f);
+        mix.set(0,5,5,false,0,false,1);
+        assertTrue(mix.gain < hover);
+        mix.set(-1,1,1.414f,false,1,false,1);
+        assertTrue(mix.gain > hover && mix.left() > 4*mix.right() && mix.rate > idle);
+        mix.set(1,1,1.414f,false,0,true,1);
+        assertTrue(mix.right() > 4*mix.left() && mix.rate < idle);
+    }
+
+    @Test public void flightSamplesAndLifecycle() throws Exception {
+        var assets = InstrumentationRegistry.getInstrumentation().getTargetContext().getAssets();
+        var loaded = new java.util.concurrent.CountDownLatch(5);
+        var cues = new java.util.HashMap<String,Integer>();
+        var pool = new android.media.SoundPool.Builder().setMaxStreams(4).build();
+        try {
+            pool.setOnLoadCompleteListener((bank,id,status) -> { if (status == 0) loaded.countDown(); });
+            for (String key:new String[]{"liftoff","spindown","rotor0","rotor1","rotor2"}) {
+                try (var file=assets.openFd("Sidearm/Sounds/"+key+".wav")) {
+                    cues.put(key,pool.load(file,1));
+                }
+            }
+            assertTrue(loaded.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            var audio = new DroneAudio(pool,cues);
+            DroneAudio.Mix[] swarm = {new DroneAudio.Mix(),new DroneAudio.Mix(),new DroneAudio.Mix()};
+            for (int i=0;i<3;i++) swarm[i].set(i-1,2,2.2f,false,0,false,i);
+            audio.update(swarm,true,0);
+            assertEquals(3,audio.activeRotors());
+            audio.destroyed(1);
+            assertEquals(2,audio.activeRotors());
+            swarm[1].gain=0;
+            audio.update(swarm,false,.04);
+            assertEquals(2,audio.activeRotors());
+            audio.stop();
+            assertEquals(0,audio.activeRotors());
+            audio.update(swarm,false,.08);
+            assertEquals(2,audio.activeRotors());
+            audio.stop();
+        } finally {
+            pool.release();
+        }
+    }
+
     @Test public void simulatedHour() {
         for(int n=0;n<80;n++) {
             var round=new TrainingRound(Game.Weapon.MINI);

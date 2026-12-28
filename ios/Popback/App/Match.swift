@@ -51,8 +51,20 @@ private final class WeaponAudio {
         queue.async { [weak self] in self?.bank.impact(received:received) }
     }
 
-    func stop() {
-        queue.async { [weak self] in self?.loaded?.stop() }
+    func rotors(_ cues: [RotorMix?], takeoff: Bool) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            if cues.isEmpty { self.loaded?.drones.stop(keepTails:true) }
+            else { self.bank.fly(cues, takeoff: takeoff) }
+        }
+    }
+
+    func destroyed(_ i: Int) {
+        queue.async { [weak self] in self?.loaded?.destroyed(i) }
+    }
+
+    func stop(keepFlight: Bool = false) {
+        queue.async { [weak self] in self?.loaded?.stop(keepFlight: keepFlight) }
     }
 }
 
@@ -60,6 +72,7 @@ private final class WeaponAudio {
 // for reloading, landing a hit and taking damage so none cuts off a shot.
 private final class WeaponBank {
     private let engine = AVAudioEngine()
+    let drones: DroneAudio
     private static let shotCount = 11
     // The last two voices isolate local and remote M134s. A new round
     // extends the loop deadline without stacking another burst on top.
@@ -76,9 +89,10 @@ private final class WeaponBank {
     init(queue:DispatchQueue) {
         self.queue=queue
         try? AVAudioSession.sharedInstance().setCategory(.playback,options:[.mixWithOthers])
+        drones = DroneAudio(engine: engine, format: format)
         let reports = Set(Weapon.allCases.flatMap { gun in
             [gun.report+"0", gun.report+"1"] + (gun.lob ? [] : ["load_"+gun.handling])
-        })
+        }).union(["liftoff", "spindown", "rotor0", "rotor1", "rotor2"])
         let directory = Bundle.main.bundleURL.appendingPathComponent("Sidearm/Sounds")
         let rotary:Set<String>=["spin","burst","brake"]
         for name in reports.union(["tag","hurt"]).union(rotary) {
@@ -97,13 +111,26 @@ private final class WeaponBank {
         engine.prepare()
     }
 
-    func stop() {
+    func destroyed(_ i: Int) {
+        drones.destroyed(i, clip:clips["spindown"])
+    }
+
+    func fly(_ cues: [RotorMix?], takeoff: Bool) {
+        if !engine.isRunning {
+            do { try engine.start() } catch { return }
+        }
+        drones.update(cues, takeoff: takeoff, clips: clips)
+    }
+
+    func stop(keepFlight: Bool) {
         for i in deadlines.indices {
             deadlines[i]?.cancel()
             deadlines[i]=nil
             looping[i]=false
         }
         for voice in voices { voice.stop() }
+        if keepFlight { return }
+        drones.stop()
         engine.pause()
     }
 
@@ -792,6 +819,19 @@ final class Match: ObservableObject {
     }
 
     func stopPreview() { arsenal.stop() }
+
+    func changeTrainingWeapon(_ item: Weapon) {
+        arsenal.stop(keepFlight: true)
+        weapon = item
+    }
+
+    func flightSound(_ cues: [RotorMix?], takeoff: Bool) {
+        if sound { arsenal.rotors(cues, takeoff: takeoff) }
+    }
+
+    func droneDestroyed(_ i: Int) {
+        if sound { arsenal.destroyed(i) }
+    }
 
     func feedback(_ e: Effect,source:Weapon? = nil) {
         let kind: UIImpactFeedbackGenerator.FeedbackStyle

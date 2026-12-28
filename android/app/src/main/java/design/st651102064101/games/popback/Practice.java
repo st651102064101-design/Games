@@ -12,6 +12,8 @@ final class Practice {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float[] projected = new float[4];
     private final float[][] bots = new float[3][4];
+    private final DroneAudio.Mix[] rotors = {new DroneAudio.Mix(),new DroneAudio.Mix(),new DroneAudio.Mix()};
+    private int lastTakeoff;
     private final float[] projectile = new float[4];
     private final MainActivity owner;
     private final Blaster blaster;
@@ -26,7 +28,7 @@ final class Practice {
         double now=Game.clock();
         if(!canFire() || now-field.lastSwap<.45 || !round.exchange()) return;
         field.lastSwap=now;
-        owner.stopWeaponAudio();
+        owner.stopShots();
         owner.weapon=round.weapon;
         blaster.select(round.weapon);
     }
@@ -54,6 +56,7 @@ final class Practice {
 
     void replay() {
         if (round!=null && round.finished()) {
+            owner.stopFlight();
             round=null;
             owner.marks.clear();
             owner.resetTilt();
@@ -65,6 +68,7 @@ final class Practice {
         owner.marks.clear();
         field.reset();
         round = new TrainingRound(owner.weapon);
+        lastTakeoff = 0;
         round.elapsed = -TrainingRound.COUNTDOWN;
         blaster.select(owner.weapon);
         hurt = flash = -10;
@@ -104,7 +108,10 @@ final class Practice {
         if (!reload && target >= 0) {
             overlay.hit(before-round.health[target],Game.clock(),hitX,hitY);
             owner.confirmed();
-            if (round.health[target] == 0) target = -1;
+            if (round.health[target] == 0) {
+                owner.droneDestroyed(target);
+                target = -1;
+            }
         }
         boolean charge = reload || round.ammo == 0;
         if (!reload) {
@@ -172,6 +179,7 @@ final class Practice {
         FloorView.Sample s = samples.get();
         tracked = s!=null && now-s.at() < .28 && s.tracked();
         if (round == null && tracked && s.anchored() && !owner.dark) reset(s);
+        if (!tracked || paused || !playing() || counting()) owner.stopFlight();
         if (round == null) return;
         if (round.finished()) {
             overlay.effects(c,w,h,now,hurt,zoom,round.hp);
@@ -208,11 +216,23 @@ final class Practice {
             blaster.cover=s.cover();
             float nearest = Float.POSITIVE_INFINITY;
             boolean visible = false;
+            float[] matrix = s.matrix();
+            // ARCore's projection can have an off-centre principal point. Remove the
+            // forward component of its horizontal row before computing stereo pan.
+            float shift = matrix[0]*matrix[3] + matrix[4]*matrix[7] + matrix[8]*matrix[11];
+            float rx = matrix[0]-shift*matrix[3], ry = matrix[4]-shift*matrix[7], rz = matrix[8]-shift*matrix[11];
+            float horizontal = (float)Math.sqrt(rx*rx + ry*ry + rz*rz);
             for (int i=0;i<3;i++) {
+                rotors[i].gain = 0;
                 if (round.health[i] == 0) continue;
                 position(s,i);
                 Matrix.multiplyMV(projected,0,s.matrix(),0,bots[i],0);
                 float depth = projected[3];
+                boolean covered = depth > .1f && s.cover()!=null &&
+                        s.cover().hides(projected[0]/depth,projected[1]/depth,depth);
+                // Recover camera-right metres before culling drones behind the player.
+                if (horizontal > .001f) rotors[i].set((projected[0]-shift*depth)/horizontal, depth, distance(s.eye(),bots[i]),
+                        covered, round.attacking == i ? round.approach() : 0, round.boss(), i);
                 if (depth <= .1f) continue;
                 float dx = zoom*x*projected[0]/depth, dy = -zoom*y*projected[1]/depth;
                 float scale = zoom*focal/depth;
@@ -229,8 +249,12 @@ final class Practice {
                 float heading=yaw-(float)Math.atan2(ex,ez)+.43f+.44f*(float)Math.sin(t*speed+i-1);
                 float elevation=(float)Math.atan2(ey,Math.hypot(ex,ez));
                 blaster.droneRange(i,depth,zoom);
-                boolean covered=s.cover()!=null && s.cover().hides(projected[0]/depth,projected[1]/depth,depth);
                 drone(c,x+dx,y+dy,scale*.0047f*round.size(),i,heading,elevation,covered);
+            }
+            if (round.finished() || round.intermission()) owner.stopFlight();
+            else {
+                owner.flightSound(rotors, lastTakeoff != round.wave, now);
+                lastTakeoff = round.wave;
             }
             if (!visible && !round.intermission() && !round.finished()) label(c,"หันกลับไปทางเป้า",x,h-50,16,Color.WHITE);
             if (round.impact > 0) {

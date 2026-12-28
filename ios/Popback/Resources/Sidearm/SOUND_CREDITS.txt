@@ -6,6 +6,12 @@ recording from the same family. Recordings, blanks and designed
 effects are used. A model name is not a claim of recording provenance.
 The authors do not endorse the app. CC BY requires retaining attribution.
 
+Drone flight / liftoff, spindown and rotor0-2
+Dji Mini 3 Idle, Takeoff, Hover, Landing Sound.flac by DrinkingPeter
+https://freesound.org/people/DrinkingPeter/sounds/706891/
+CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/
+Filtered takeoff, coast-down and three crossfaded hover loops with in-game speed and pan.
+
 Weapon       Shot      Reload
 P17          g17       mag
 P12          g19       compact

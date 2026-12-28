@@ -146,6 +146,8 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         }
     };
     private SoundPool audio;
+    private DroneAudio drones;
+    private boolean resumed;
     private int tag, hurtSound;
     private final java.util.Map<String,Integer> cues=new java.util.HashMap<>();
     private final java.util.Set<String> alternate=new java.util.HashSet<>();
@@ -243,6 +245,23 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
     }
 
     void stopWeaponAudio() {
+        if (drones != null) drones.stop();
+        stopShots();
+    }
+
+    void stopFlight() {
+        if (drones != null) drones.stopLoops();
+    }
+
+    void droneDestroyed(int i) {
+        if (!muted && resumed) drones.destroyed(i);
+    }
+
+    void flightSound(DroneAudio.Mix[] cues, boolean takeoff, double now) {
+        if (!muted && resumed) drones.update(cues, takeoff, now);
+    }
+
+    void stopShots() {
         for (Motor motor:motors) motor.silence();
         for (int stream:playing) if (stream!=0) audio.stop(stream);
         java.util.Arrays.fill(playing,0);
@@ -271,7 +290,9 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
         setContentView(layout);
         AudioAttributes effect = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
-        audio = new SoundPool.Builder().setMaxStreams(18).setAudioAttributes(effect).build();
+        audio = new SoundPool.Builder().setMaxStreams(22).setAudioAttributes(effect).build();
+        for (String key:new String[]{"liftoff","spindown","rotor0","rotor1","rotor2"}) loadCue(key);
+        drones = new DroneAudio(audio,cues);
         for (String key:new String[]{"spin","burst","brake"}) loadCue(key,"Minigun");
         tag = audio.load(this,R.raw.tag,1);
         hurtSound = audio.load(this,R.raw.hurt,1);
@@ -309,11 +330,13 @@ public final class MainActivity extends ComponentActivity implements RoomLink.Li
 
     @Override protected void onResume() {
         super.onResume();
+        resumed = true;
         if (tutorial != null) tutorial.resumeMovie();
     }
 
     void resetTilt() { tilt=new Sight.TiltPause(); }
     @Override protected void onPause() {
+        resumed = false;
         if(room!=null) room.keepPaused();
         resetTilt();
         stopWeaponAudio();

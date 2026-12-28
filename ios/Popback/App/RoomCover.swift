@@ -126,6 +126,21 @@ final class RoomCover {
         return estimate
     }
 
+    // One sample at the drone centre, using the same depth map as visual cover.
+    func coversDrone(_ frame: ARFrame, target: SIMD3<Float>) -> Bool {
+        let eye = frame.camera.transform.columns.3
+        let origin = SIMD3(eye.x,eye.y,eye.z)
+        if active(frame)?.blocked(origin:origin, target:target) == true { return true }
+        let p = frame.camera.transform.inverse * SIMD4<Float>(target,1)
+        guard -p.z > 0.05 else { return false }
+        let k = frame.camera.intrinsics, size = frame.camera.imageResolution
+        let u = CGFloat(k[2].x-k[0].x*p.x/p.z)/size.width
+        let v = CGFloat(k[2].y+k[1].y*p.y/p.z)/size.height
+        guard (0...1).contains(u), (0...1).contains(v),
+              let z = Self.distance(frame,x:u,y:v) else { return false }
+        return Float(z)+CoverDepth.bias < -p.z
+    }
+
     func blocksAim(_ frame: ARFrame, depth: Float) -> Bool {
         let eye = frame.camera.transform.columns.3, back = frame.camera.transform.columns.2
         let origin = SIMD3(eye.x,eye.y,eye.z)

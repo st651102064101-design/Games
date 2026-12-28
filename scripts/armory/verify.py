@@ -58,7 +58,8 @@ def audio():
     reloads = {'load_'+g['handling'] for g in GUNS if g['group'] != '7'}
     assert len(shots) == 2*len(GUNS)
     seen = set()
-    for path in names(SOUNDS, 'wav', shots | reloads):
+    drones = {'liftoff', 'spindown', 'rotor0', 'rotor1', 'rotor2'}
+    for path in names(SOUNDS, 'wav', shots | reloads | drones):
         with wave.open(str(path), 'rb') as wav:
             assert (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) == (44100, 1, 2), path
             pcm = wav.readframes(wav.getnframes())
@@ -68,11 +69,17 @@ def audio():
             assert .12 < level.max() < .95, path
             if path.stem in shots:
                 assert level[:int(.04*44100)].max() > .06, path
+            if path.stem in drones:
+                assert len(pcm) < 1_000_000 and max(level[0], level[-1]) < .01, path
+                if path.stem.startswith('rotor'):
+                    assert 5 < len(level)/44100 < 9, path
+                    assert min(np.mean(p) for p in np.array_split(level, 64)) > .04, path
     credits = (MOBILE / 'SOUND_CREDITS.txt').read_text()
+    assert 'DrinkingPeter/sounds/706891/' in credits
     for line in (HERE / 'sources.tsv').read_text().splitlines():
         _, title, author, url, terms = line.split('\t')
         assert all(s in credits for s in [title, author, url, terms]), url
-    print(f'{len(shots)} reports, {len(reloads)} reloads and source credits verified')
+    print(f'{len(shots)} reports, {len(reloads)} reloads, {len(drones)} drone cues and source credits verified')
 
 
 def minigun():
