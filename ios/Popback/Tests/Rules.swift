@@ -484,7 +484,27 @@ struct Rules {
         print("PASS: cover edges, missing depth, retreating cover and incoming hits at 15-120 Hz")
     }
 
+    static func sharedBodyAssociation() {
+        let first = SharedBodyAssociation.Alignment(origin:SIMD3(0,0,0),reference:SIMD3(0,0,-1))!
+        let second = SharedBodyAssociation.Alignment(origin:SIMD3(4,0,7),reference:SIMD3(5,0,7))!
+        precondition(first.position(SIMD3(1,1,-2)) == second.position(SIMD3(6,1,8)))
+        precondition(SharedBodyAssociation.Alignment(origin:.zero,reference:SIMD3(0,0,0.1)) == nil)
+        let body = SIMD3<Double>(1,1.45,2)
+        func seat(_ id: Int,_ x: Double,_ z: Double,age: Double = 0.1,aligned: Bool = true) -> SharedBodyAssociation.Seat {
+            .init(id:id,position:SIMD3(x,1,z),age:age,aligned:aligned)
+        }
+        let far = seat(3,2,3)
+        precondition(SharedBodyAssociation.identify(body:body,uncertainty:0.1,seats:[seat(1,1.12,2),seat(2,0,2),far]) == 1)
+        // IDs belong to devices, so exchanging their locations exchanges the result.
+        precondition(SharedBodyAssociation.identify(body:body,uncertainty:0.1,seats:[seat(2,1.12,2),seat(1,0,2),far]) == 2)
+        precondition(SharedBodyAssociation.identify(body:body,uncertainty:0.1,seats:[seat(1,1.12,2),seat(2,1.2,2),far]) == nil)
+        precondition(SharedBodyAssociation.identify(body:body,uncertainty:0.1,seats:[seat(1,1.12,2),seat(2,0,2,age:0.5),far]) == nil)
+        precondition(SharedBodyAssociation.identify(body:body,uncertainty:0.1,seats:[seat(1,1.12,2),seat(2,0,2,aligned:false),far]) == nil)
+        print("PASS: shared room body association, device swap, ambiguous and stale positions")
+    }
+
     static func main() throws {
+        sharedBodyAssociation()
         // One hour of simulated play at 30 updates per second.
         for n in 0..<20 {
             let start = Double(n)*45

@@ -830,3 +830,55 @@ struct WeaponBankAngle {
         return Float(angle)
     }
 }
+
+// Association in a gravity-aligned room frame. The camera layer supplies an
+// observed body position in metres after alignment to a shared reference.
+enum SharedBodyAssociation {
+    // Each handset measures the same two stationary reference points in order.
+    // Gravity already aligns the vertical axes of the AR coordinate systems.
+    struct Alignment {
+        let origin: SIMD3<Double>
+        let right: SIMD2<Double>
+        let forward: SIMD2<Double>
+
+        init?(origin: SIMD3<Double>, reference: SIMD3<Double>) {
+            let delta = reference - origin
+            let length = hypot(delta.x,delta.z)
+            guard origin.x.isFinite, origin.y.isFinite, origin.z.isFinite,
+                  delta.y.isFinite, (0.55...5).contains(length), abs(delta.y)<0.20 else { return nil }
+            self.origin = origin
+            forward = SIMD2(delta.x/length,delta.z/length)
+            right = SIMD2(-forward.y,forward.x)
+        }
+
+        func position(_ local: SIMD3<Double>) -> SIMD3<Double> {
+            let p = local-origin
+            return SIMD3(p.x*right.x+p.z*right.y,p.y,p.x*forward.x+p.z*forward.y)
+        }
+    }
+
+    struct Seat {
+        let id: Int
+        let position: SIMD3<Double>
+        let age: Double
+        let aligned: Bool
+    }
+
+    static func identify(body: SIMD3<Double>, uncertainty: Double, seats: [Seat]) -> Int? {
+        guard body.x.isFinite, body.y.isFinite, body.z.isFinite,
+              (0...0.45).contains(uncertainty), !seats.isEmpty,
+              Set(seats.map(\.id)).count == seats.count,
+              seats.allSatisfy({ $0.aligned && (0...0.30).contains($0.age) &&
+                  $0.position.x.isFinite && $0.position.y.isFinite && $0.position.z.isFinite }) else { return nil }
+        // The phone can be held above or below the camera's observed torso.
+        // Match horizontal distance and allow a bounded vertical offset.
+        let scores = seats.compactMap { seat -> (Int, Double)? in
+            let delta = seat.position - body
+            guard abs(delta.y) <= 0.95 else { return nil }
+            return (seat.id,hypot(delta.x,delta.z))
+        }.sorted { $0.1 < $1.1 }
+        guard let first = scores.first, first.1 <= 0.45+uncertainty else { return nil }
+        if scores.count > 1, scores[1].1-first.1 <= 0.30+2*uncertainty { return nil }
+        return first.0
+    }
+}

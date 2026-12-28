@@ -13,6 +13,24 @@ import static org.junit.Assert.*;
 import static org.junit.Assume.assumeTrue;
 
 public class TrainingTest {
+    @Test public void sharedRoomBodyAssociation() {
+        var a = SharedBodyAssociation.Alignment.from(new SharedBodyAssociation.Position(0,0,0),new SharedBodyAssociation.Position(0,0,-1));
+        var b = SharedBodyAssociation.Alignment.from(new SharedBodyAssociation.Position(4,0,7),new SharedBodyAssociation.Position(5,0,7));
+        assertNotNull(a);
+        assertNotNull(b);
+        assertEquals(a.position(new SharedBodyAssociation.Position(1,1,-2)),b.position(new SharedBodyAssociation.Position(6,1,8)));
+        var body = new SharedBodyAssociation.Position(1,1.45,2);
+        var near = new SharedBodyAssociation.Position(1.12,1,2);
+        var apart = new SharedBodyAssociation.Position(0,1,2);
+        var other = new SharedBodyAssociation.Seat(3,new SharedBodyAssociation.Position(2,1,3),.1,true);
+        var one = new SharedBodyAssociation.Seat(1,near,.1,true);
+        assertEquals(1,SharedBodyAssociation.identify(body,.1,java.util.List.of(one,new SharedBodyAssociation.Seat(2,apart,.1,true),other)));
+        assertEquals(2,SharedBodyAssociation.identify(body,.1,java.util.List.of(new SharedBodyAssociation.Seat(1,apart,.1,true),new SharedBodyAssociation.Seat(2,near,.1,true),other)));
+        assertEquals(-1,SharedBodyAssociation.identify(body,.1,java.util.List.of(one,new SharedBodyAssociation.Seat(2,near,.1,true),other)));
+        assertEquals(-1,SharedBodyAssociation.identify(body,.1,java.util.List.of(one,new SharedBodyAssociation.Seat(2,apart,.5,true),other)));
+        assertEquals(-1,SharedBodyAssociation.identify(body,.1,java.util.List.of(one,new SharedBodyAssociation.Seat(2,apart,.1,false),other)));
+    }
+
     @Test public void weaponFollowsScreenRoll() {
         var context=InstrumentationRegistry.getInstrumentation().getTargetContext();
         var blaster=new Blaster(context.getResources());
